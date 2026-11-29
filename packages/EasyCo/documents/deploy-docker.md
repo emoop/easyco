@@ -269,6 +269,21 @@ docker run --rm -v "$VOL":/data -v /var/backups/easyco:/backup alpine sh -c 'cd 
 
 ---
 
+## Приложение: HTTPS зад proxy · Appendix: HTTPS behind the proxy (COUR-DEV-HTTPS)
+
+TLS се прекратява в proxy-то (Coolify/Traefik); приложението получава обикновена `http` заявка. · TLS ends at the proxy (Coolify/Traefik); the app receives a plain `http` request.
+
+| Променлива · Variable | Задължително · Required | Какво прави · What it does |
+|---|---|---|
+| `APP_URL=https://<домейн>` | да · yes | **Единственото правило за схемата:** когато започва с `https://`, всеки генериран URL е `https` (админските стилове, скриптът на Livewire, favicon), независимо от заглавията на proxy-то (`App\Http\UrlScheme`, извиква се от `AppServiceProvider::boot`). Без име на домейн в кода. · **The one rule for the scheme:** when it starts with `https://` every generated URL is https (the admin stylesheets, Livewire's script, the favicon), whatever the proxy headers say. No host is named in the code. |
+| `TRUSTED_PROXIES=<IP/CIDR списък>` | да · yes | Мрежите на proxy-тата (`10.0.0.0/8,172.16.0.0/12,192.168.0.0/16`). За реалния IP на клиента (поръчки, лимити). **`*` се игнорира умишлено** (`TrustedProxyList`): не го слагайте и не разчитайте на него за схемата. · The proxies' networks. For the real client IP (orders, limits). **`*` is ignored on purpose**: do not set it and do not rely on it for the scheme. |
+| `STOREFRONT_SEARCH=true` | по желание · optional | Включва търсенето в хедъра (`config/storefront.php`). · Turns the header search on. |
+| `ASSET_URL` | не · no | **Не се чете** (в `config/app.php` няма `asset_url`). Не помага срещу `http://` адреси; правилото по-горе го прави. · **Not read** (`config/app.php` has no `asset_url`). It does not help against `http://` URLs; the rule above does. |
+
+**`config:cache` / `optimize` се пуска при СТАРТ на контейнера, не при build на образа** (`docker/entrypoint.sh`: `php artisan optimize` след `migrate`). Кешираната конфигурация зашива `APP_URL` и всички `env()`; build-ът няма сървърните променливи. След промяна на променлива: рестарт на контейнера (не ръчно `config:clear`). · **`config:cache` / `optimize` runs at container START, not at image build** (`docker/entrypoint.sh`: `php artisan optimize` after `migrate`). The cached config bakes in `APP_URL` and every `env()`; the build does not have the server's variables. After changing a variable: restart the container (not a manual `config:clear`).
+
+---
+
 ## Приложение: защита от ботове и режим на сигурност (P8d) · Appendix: bot protection and the security mode (P8d)
 
 | Променлива · Variable / команда · command | Ефект · Effect |
