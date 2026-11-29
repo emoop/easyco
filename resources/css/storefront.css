@@ -6244,6 +6244,14 @@ html:not(.js) .sf-bar-item:focus-within > .sf-sub {
    two arrow buttons (`hidden` until storefront.js shows them: without JavaScript the row still scrolls). CSS scroll-snap, no library: the scrollbar is hidden, the finger, the trackpad, shift + wheel and the
    keyboard (the track is focusable) scroll it, `scroll-behavior: smooth` only where the visitor accepts motion. Every choice is a class of a closed list that sets a variable (never an inline style); selectors are
    one or two classes. A product card (`.sf-car-card`) is ONE CELL of the product grid: the same columns (4 from 64rem, 3 from 48rem, the catalog's phone columns below) and the catalog's gap (GAP-1). */
+/* The gap is a registered LENGTH: the page design writes a zero gap as a bare `0` (`--sf-grid-gap-x: 0`), and a bare 0 inside the item width's calc() below is a number, not a length: the whole
+   width was thrown away and the cards collapsed. A registered <length> reads `0` as 0px. */
+@property --sf-car-gap {
+    syntax: '<length>';
+    inherits: true;
+    initial-value: 16px;
+}
+
 .sf-car {
     position: relative;
     --sf-car-gap: 16px;
