@@ -124,6 +124,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // An https APP_URL means https for every generated URL (the admin's stylesheets, Livewire's script), whatever the proxy headers say (App\Http\UrlScheme).
+        \App\Http\UrlScheme::forceFromAppUrl(app('url'), config('app.url'));
+
         // The named API rate limiters, in their one central place.
         ApiRateLimits::register();
 
