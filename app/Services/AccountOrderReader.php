@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Couriers\TrackingLinks;
 use App\Settings\StoreLocale;
 use App\Storefront\Orders\OrderReceivedReader;
 use EasyCo\Account\Persistence\Eloquent\AccountModel;
@@ -29,6 +30,7 @@ final class AccountOrderReader
         private readonly TransactionRepository $transactions,
         private readonly PriceDisplayFormatter $prices,
         private readonly StoreLocale $locale,
+        private readonly TrackingLinks $trackingLinks,
     ) {
     }
 
@@ -79,7 +81,7 @@ final class AccountOrderReader
         $row = OrderModel::query()
             ->where('account_id', $account->getKey())
             ->whereKey($number)
-            ->first(['id', 'status', 'placed_at', 'currency', 'total_minor', 'transaction_id', 'tracking_number', 'shipping_courier']);
+            ->first(['id', 'status', 'placed_at', 'currency', 'total_minor', 'transaction_id', 'tracking_number', 'shipping_courier', 'carrier_code']);
 
         $shown = $row === null ? null : $this->received->find($number);
 
@@ -124,10 +126,19 @@ final class AccountOrderReader
                 'bank' => $shown['payment']['bank'],
                 'cash_on_delivery_due' => $shown['payment']['cash_on_delivery_due'],
             ],
-            'tracking' => filled($row->tracking_number) ? ['number' => (string) $row->tracking_number, 'courier' => filled($row->shipping_courier) ? (string) $row->shipping_courier : null] : null,
+            // COUR-3a.1: `url` only when the order's courier has a confirmed public tracking page (an https address); the key is absent otherwise
+            'tracking' => filled($row->tracking_number) ? ['number' => (string) $row->tracking_number, 'courier' => filled($row->shipping_courier) ? (string) $row->shipping_courier : null] + $this->trackingUrl($row) : null,
             'note' => $shown['note'],
             'delivery_notice_email' => $shown['delivery_notice_email'],
         ];
+    }
+
+    /** @return array{url?: string} */
+    private function trackingUrl(OrderModel $row): array
+    {
+        $url = $this->trackingLinks->url($row->carrier_code, (string) $row->tracking_number);
+
+        return $url === null ? [] : ['url' => $url];
     }
 
     private function money(int $minor, string $currency): string

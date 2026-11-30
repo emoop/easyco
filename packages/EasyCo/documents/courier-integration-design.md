@@ -1085,7 +1085,7 @@ Each task is small, useful alone, ends with a report and the targeted tests list
 | BN-7 | Label: formats (A4 / A6), content type, `labels:search` request shape and maximum, label size, whether it is available at once after creation | 3a.3 |
 | BN-8 | Cancel: allowed states, the response, the result of cancelling twice, parcel vs delivery-request cancel | 3a.3 |
 | BN-9 | `GET origins`: the shape (id, name, address, contact) and whether `origin.contactName/Number/Email` are needed beside `locationId` | 3a.3 / 3a.5 |
-| BN-10 | Is the first parcel id the customer-facing and portal-visible number? The public tracking URL pattern | 3a.1 / 3a.3 |
+| BN-10 | Is the first parcel id the customer-facing and portal-visible number (the number the public tracking page takes)? **The public tracking URL is confirmed by the owner (2026-11-30): `https://boxnow.bg/?track=<number>`; whether the API's first parcel id is that number stays to verify.** | 3a.3 |
 | BN-11 | Rate limits; does a new auth session invalidate the old token? | 3a.3 |
 | BN-12 | Allowed characters and length of `orderNumber` (our `49#1`), and whether the customer sees it | 3a.3 |
 | BN-13 | Does `destination.locationId` equal the locker list's `id` that we store in `shipping_pickup_points.external_ref`? | 3a.3 |

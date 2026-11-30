@@ -147,6 +147,10 @@ Details: the "How to cancel an order" section. **Cancel** is not the same as the
 
 **Where:** the "Add note" button at the top, always visible. **What it does:** records an internal note in the order's history. Everyone who can view the order sees it. The customer does not. It changes nothing else.
 
+### Waybill number {#action-record-tracking}
+
+**Where:** the "Waybill number" button in the "Payment and shipping" section (not in the "Actions" menu). **When:** while the order is Placed, Confirmed or Shipped. **What it does:** saves the number of the waybill you made in the courier's own profile, so the order shows it and, when the courier has a public tracking page, links to it. The number is 4 to 40 letters, digits and hyphens. Saving a different number later is a correction: the history keeps both lines. It creates no shipment and changes no status.
+
 ### Edit order {#action-edit-order}
 
 **Where:** the "Edit order" button in the "Items" section (it is not in the "Actions" menu). **When:** only while the order is Placed or Confirmed **and the payment is not paid**.

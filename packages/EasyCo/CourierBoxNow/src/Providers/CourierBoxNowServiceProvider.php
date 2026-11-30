@@ -4,6 +4,8 @@ namespace EasyCo\CourierBoxNow\Providers;
 
 use EasyCo\CourierBoxNow\BoxNowCatalogue;
 use EasyCo\CourierBoxNow\BoxNowDescriptor;
+use EasyCo\CourierBoxNow\BoxNowOptions;
+use EasyCo\CourierBoxNow\BoxNowTrackingLink;
 use EasyCo\Shipping\Carrier\CarrierCapability;
 use EasyCo\Shipping\Carrier\CarrierRegistration;
 use EasyCo\Shipping\Carrier\CarrierRegistry;
@@ -22,6 +24,8 @@ class CourierBoxNowServiceProvider extends ServiceProvider
     {
         $this->app->bind(CarrierCapability::PICKUP->containerKey(BoxNowDescriptor::CODE), BoxNowCatalogue::class);
         $this->app->bind(CarrierRegistration::descriptorKey(BoxNowDescriptor::CODE), BoxNowDescriptor::class);
+        $this->app->bind(CarrierRegistration::optionsKey(BoxNowDescriptor::CODE), BoxNowOptions::class);
+        $this->app->bind(CarrierRegistration::trackingKey(BoxNowDescriptor::CODE), BoxNowTrackingLink::class);
     }
 
     public function boot(): void

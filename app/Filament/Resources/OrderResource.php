@@ -21,6 +21,7 @@ use App\Services\Exceptions\OperationKeyReusedException;
 use App\Services\Exceptions\PaymentReceiptRefusedException;
 use App\Services\Exceptions\PaymentReceiptUnreconciledException;
 use App\Services\Exceptions\PaymentReconcilePermissionDeniedException;
+use App\Services\Exceptions\TrackingRecordRefusedException;
 use App\Services\Exceptions\OrderAddLineRefusedException;
 use App\Services\Exceptions\OrderTransitionRefusedException;
 use App\Services\Exceptions\PendingPaymentRefundRuleException;
@@ -41,6 +42,7 @@ use App\Services\OrderAdminOrderView;
 use App\Services\OrderAdminReader;
 use App\Services\OrderAdminSaleLineView;
 use App\Services\OrderCurrentLinesResolver;
+use App\Couriers\TrackingLinks;
 use App\Services\OrderContextReader;
 use App\Services\OrderContextView;
 use App\Services\OrderEditFormMapper;
@@ -50,6 +52,7 @@ use App\Services\OrderNoteRecorder;
 use App\Services\OrderPaymentConfirmer;
 use App\Services\OrderRefundsReader;
 use App\Services\OrderStatusChanger;
+use App\Services\OrderTrackingRecorder;
 use App\Services\PanelStaffActor;
 use App\Services\PhoneNumbers;
 use App\Services\PriceDisplayFormatter;
@@ -936,8 +939,20 @@ class OrderResource extends Resource
                                 ->inlineLabel()
                                 ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
                                 ->visible(fn (OrderModel $record): bool => filled($record->tracking_number))
+                                // COUR-3a.1: a link to the courier's public tracking page when one is known (an https address from the courier's package,
+                                // both parts escaped here; plain text otherwise). Filament's own ->url() omits rel, so the anchor is built by hand.
+                                ->formatStateUsing(static function (string $state, OrderModel $record): string|HtmlString {
+                                    $url = app(TrackingLinks::class)->url($record->carrier_code, $state);
+
+                                    return $url === null
+                                        ? $state
+                                        : new HtmlString('<a href="'.e($url).'" target="_blank" rel="noopener noreferrer" title="'.e(__('orders.tracking.link_title')).'">'.e($state).'</a>');
+                                })
                                 ->copyable(),
                         ])
+                        // COUR-3a.1: the waybill number is typed HERE, beside the number it sets (like «Редактиране» sits in its own section), not in the
+                        // page's Actions menu: that menu holds the actions that change the order's status or its money.
+                        ->headerActions([static::recordTrackingAction()])
                         ->columns(1),
                     // The order-context fields: designed, not built. Read ONLY through OrderContextReader; a null is "n/a".
                     Section::make(__('orders.sections.order_details'))
@@ -1669,6 +1684,52 @@ class OrderResource extends Resource
                     $livewire,
                     fn () => app(OrderStatusChanger::class)->ship((string) $record->id, new DateTimeImmutable, $data['note'] ?? null),
                     __('orders.actions.ship_done'),
+                );
+            });
+    }
+
+    /**
+     * COUR-3a.1: «Номер на товарителница» — the waybill number from the courier's own profile, typed by hand (manual mode). One field, 4 to 40 letters, digits
+     * and hyphens; a second save is a correction (a new history line). It goes through OrderTrackingRecorder, the only writer of the column, and creates no
+     * shipment. Offered while the order's status allows a set (placed, confirmed, shipped).
+     */
+    public static function recordTrackingAction(): Action
+    {
+        return Action::make('record_tracking')
+            ->label(fn (OrderModel $record): string => filled($record->tracking_number) ? __('orders.tracking.action.label_edit') : __('orders.tracking.action.label'))
+            ->modalSubmitActionLabel(__('orders.tracking.action.submit'))
+            ->modalCancelActionLabel(__('orders.modal.close'))
+            ->color('gray')
+            ->icon('heroicon-o-hashtag')
+            ->modalHeading(fn (OrderModel $record): string => __('orders.tracking.action.heading', ['id' => $record->id]))
+            ->modalDescription(__('orders.tracking.action.description'))
+            ->fillForm(fn (OrderModel $record): array => ['number' => $record->tracking_number])
+            ->schema(HelpLink::append([
+                TextInput::make('number')
+                    ->label(__('orders.tracking.action.field'))
+                    ->helperText(__('orders.tracking.action.field_help'))
+                    ->required()
+                    ->trim()
+                    ->maxLength(40)
+                    ->regex(OrderTrackingRecorder::MANUAL_PATTERN)
+                    ->validationMessages(['regex' => __('orders.tracking.refused.number_invalid')]),
+            ], 'record_tracking'))
+            ->visible(fn (OrderModel $record): bool => static::staffHasPermission(Permission::ORDER_MANAGE)
+                && OrderTrackingRecorder::allowsSetIn((string) $record->status))
+            ->action(function (array $data, OrderModel $record, $livewire): void {
+                $recorder = app(OrderTrackingRecorder::class);
+
+                if (trim((string) $record->tracking_number) === trim((string) $data['number'])) {
+                    Notification::make()->title(__('orders.tracking.action.unchanged'))->warning()->send();
+
+                    return;
+                }
+
+                static::runOrderAction(
+                    $record,
+                    $livewire,
+                    fn () => $recorder->record((string) $record->id, (string) $data['number'], OrderTrackingRecorder::SOURCE_MANUAL, new DateTimeImmutable),
+                    __('orders.tracking.action.done'),
                 );
             });
     }
@@ -2950,7 +3011,7 @@ class OrderResource extends Resource
                 ->send();
 
             return;
-        } catch (RefundCapExceededException|RefundPermissionDeniedException|OperationKeyReusedException|PendingPaymentRefundRuleException|RefundTransitionRefusedException|MoneyOnlyRefundRefusedException|ReturnAnnouncedDateException|PaymentReceiptUnreconciledException|PaymentReconcilePermissionDeniedException $e) {
+        } catch (RefundCapExceededException|RefundPermissionDeniedException|OperationKeyReusedException|PendingPaymentRefundRuleException|RefundTransitionRefusedException|MoneyOnlyRefundRefusedException|ReturnAnnouncedDateException|PaymentReceiptUnreconciledException|PaymentReconcilePermissionDeniedException|TrackingRecordRefusedException $e) {
             // The refund caps, the money permission, a reused operation key, a money-only refusal and an
             // impossible announced day all carry their own translated sentence: shown as a refusal, never a 500.
             Notification::make()

@@ -3,8 +3,12 @@
 namespace App\Couriers;
 
 use EasyCo\Shipping\Carrier\CarrierRegistration;
+use EasyCo\Shipping\Carrier\CarrierCapability;
 use EasyCo\Shipping\Carrier\CarrierRegistry;
+use EasyCo\Shipping\Carrier\CourierOption;
 use EasyCo\Shipping\Contracts\CourierDescriptor;
+use EasyCo\Shipping\Contracts\CourierOptions;
+use EasyCo\Shipping\Contracts\TrackingLink;
 use Illuminate\Contracts\Container\Container;
 
 /**
@@ -33,6 +37,77 @@ final class CourierDirectory
         $descriptor = $this->container->make($key);
 
         return $descriptor instanceof CourierDescriptor ? $descriptor : null;
+    }
+
+    /** @return list<CourierOption> the merchant choices an INSTALLED courier declares (none for a courier without CourierOptions) */
+    public function optionsOf(string $code): array
+    {
+        $key = CarrierRegistration::optionsKey($code);
+
+        if ($this->descriptor($code) === null || ! $this->container->bound($key)) {
+            return [];
+        }
+
+        $provider = $this->container->make($key);
+
+        return $provider instanceof CourierOptions ? $provider->options() : [];
+    }
+
+    /** One declared option of an installed courier, or null. */
+    public function optionOf(string $code, string $key): ?CourierOption
+    {
+        foreach ($this->optionsOf($code) as $option) {
+            if ($option->key === $key) {
+                return $option;
+            }
+        }
+
+        return null;
+    }
+
+    /** The current value of a declared option (the stored one when allowed, else the default); null when the courier declares no such option. */
+    public function option(string $code, string $key): ?string
+    {
+        $option = $this->optionOf($code, $key);
+
+        return $option === null ? null : $this->settings->option($code, $option);
+    }
+
+    /** Can the courier create a waybill by itself: a shipment gateway is registered AND bound (none is, until COUR-3a.3). */
+    public function hasGateway(string $code): bool
+    {
+        $registration = $this->registry->find($code);
+
+        return $registration !== null
+            && $registration->provides(CarrierCapability::LABEL)
+            && $this->container->bound(CarrierCapability::LABEL->containerKey($code));
+    }
+
+    /**
+     * «Товарителници» as it BEHAVES: `one_click` only when it is stored AND a gateway exists; a stored `one_click` for a courier without a
+     * gateway reads as `manual` (the stored text is never rewritten). A courier without the option is `manual`.
+     */
+    public function waybillMode(string $code): string
+    {
+        $stored = $this->option($code, CourierOption::WAYBILLS);
+
+        return $stored === CourierOption::WAYBILLS_ONE_CLICK && $this->hasGateway($code) ? CourierOption::WAYBILLS_ONE_CLICK : CourierOption::WAYBILLS_MANUAL;
+    }
+
+    /** The courier's public tracking page for a waybill number, or null (no such courier, no page, or an unconfirmed pattern). */
+    public function trackingUrl(string $code, string $number): ?string
+    {
+        $key = CarrierRegistration::trackingKey($code);
+
+        if ($this->descriptor($code) === null || ! $this->container->bound($key)) {
+            return null;
+        }
+
+        $link = $this->container->make($key);
+        $url = $link instanceof TrackingLink ? $link->trackingUrl($number) : null;
+
+        // A courier's pattern is trusted for its host, not for its scheme: only an absolute https address is ever printed as a link.
+        return is_string($url) && preg_match("~^https://[^\\s\"'<>]+$~D", $url) === 1 ? $url : null;
     }
 
     /** @return list<CourierDescriptor> the installed couriers, in registration order */

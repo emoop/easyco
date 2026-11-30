@@ -20,6 +20,7 @@ use DateTimeImmutable;
 use EasyCo\Shipping\Carrier\CarrierRegistry;
 use EasyCo\Shipping\Carrier\CourierEnvironment;
 use EasyCo\Shipping\Carrier\CourierField;
+use EasyCo\Shipping\Carrier\CourierOption;
 use EasyCo\Shipping\Contracts\CourierDescriptor;
 use EasyCo\Shipping\Contracts\CourierHttp;
 use EasyCo\Staff\Enums\Permission;
@@ -115,15 +116,21 @@ class CouriersSettings extends Page
 
         $settings = app(SiteSettingsRepository::class);
         $vault = app(CourierSettings::class);
+        $directory = app(CourierDirectory::class);
         $data = [];
 
-        foreach (app(CourierDirectory::class)->installed() as $descriptor) {
+        foreach ($directory->installed() as $descriptor) {
             $code = $descriptor->code();
             $data[$code] = [
                 'enabled' => $vault->isEnabled($code),
                 'environment' => $vault->environment($code)->value,
                 'map_enabled' => $vault->mapEnabled($code),
             ];
+
+            // COUR-3a.1: the merchant choices (not per environment), as they BEHAVE (a stored one-click without a gateway shows «Ръчно»)
+            foreach ($directory->optionsOf($code) as $option) {
+                $data[$code]['options'][$option->key] = $this->effectiveOption($directory, $vault, $code, $option);
+            }
 
             foreach (CourierEnvironment::cases() as $environment) {
                 foreach ($descriptor->fields() as $field) {
@@ -217,6 +224,14 @@ class CouriersSettings extends Page
                 ->helperText(__('couriers.common.map_enabled_help')),
         ];
 
+        // COUR-3a.1: «Товарителници» and the cash-on-delivery receipt, declared by the courier's own package (none when it declares none)
+        $directory = app(CourierDirectory::class);
+        $options = array_map(fn (CourierOption $option): Component => $this->optionComponent($directory, $code, $option), $directory->optionsOf($code));
+
+        if ($options !== []) {
+            $components[] = Section::make(__('couriers.options.section'))->compact()->schema($options);
+        }
+
         foreach (CourierEnvironment::cases() as $environment) {
             $components[] = Section::make(__('couriers.common.section_'.$environment->value))
                 ->compact()
@@ -242,6 +257,31 @@ class CouriersSettings extends Page
         ])->key("sync-actions-{$code}");
 
         return Section::make($name)->schema($components);
+    }
+
+    /** The value a choice BEHAVES with: «Товарителници» is `manual` unless a stored one-click has a gateway behind it; any other is the stored or default value. */
+    private function effectiveOption(CourierDirectory $directory, CourierSettings $vault, string $code, CourierOption $option): string
+    {
+        return $option->key === CourierOption::WAYBILLS ? $directory->waybillMode($code) : $vault->option($code, $option);
+    }
+
+    private function optionComponent(CourierDirectory $directory, string $code, CourierOption $option): Component
+    {
+        $values = $option->values;
+        $hint = __('couriers.options.'.$option->key.'_help');
+
+        // One click is offered only where the courier can create the waybill itself (a shipment gateway); none can yet.
+        if ($option->key === CourierOption::WAYBILLS && ! $directory->hasGateway($code)) {
+            $values = array_values(array_diff($values, [CourierOption::WAYBILLS_ONE_CLICK]));
+            $hint = __('couriers.options.waybills_no_gateway');
+        }
+
+        return Select::make("{$code}.options.{$option->key}")
+            ->label(__('couriers.options.'.$option->key))
+            ->helperText($hint)
+            ->options(array_combine($values, array_map(static fn (string $value): string => (string) __('couriers.options.values.'.$value), $values)))
+            ->native(false)
+            ->selectablePlaceholder(false);
     }
 
     private function fieldComponent(string $code, CourierEnvironment $environment, CourierField $field): Component
@@ -285,9 +325,10 @@ class CouriersSettings extends Page
         $settings = app(SiteSettingsRepository::class);
         $vault = app(CourierSettings::class);
         $journal = app(ActivityLogger::class);
+        $directory = app(CourierDirectory::class);
         $firstSyncs = [];
 
-        foreach (app(CourierDirectory::class)->installed() as $descriptor) {
+        foreach ($directory->installed() as $descriptor) {
             $code = $descriptor->code();
             $input = is_array($data[$code] ?? null) ? $data[$code] : [];
             $changed = [];
@@ -322,6 +363,22 @@ class CouriersSettings extends Page
             $environment = CourierEnvironment::fromStored(is_scalar($input['environment'] ?? null) ? (string) $input['environment'] : null);
             $write($vault->key($code, CourierSettings::ENVIRONMENT), $environment->value, true);
             $write($vault->key($code, CourierSettings::MAP_ENABLED), ! empty($input['map_enabled']) ? '1' : null, true);
+
+            // COUR-3a.1: a changed choice is written (plain text, journalled with its value: never a secret); the default is stored as ABSENT;
+            // a value equal to what the choice already BEHAVES with is not rewritten (a stored one-click without a gateway stays as stored).
+            foreach ($directory->optionsOf($code) as $option) {
+                $posted = $input['options'][$option->key] ?? null;
+
+                if (! is_string($posted) || ! $option->accepts($posted)) {
+                    continue;
+                }
+
+                if ($posted === $this->effectiveOption($directory, $vault, $code, $option)) {
+                    continue;
+                }
+
+                $write($vault->key($code, $option->key), $posted === $option->default ? null : $posted, true);
+            }
 
             foreach (CourierEnvironment::cases() as $env) {
                 foreach ($descriptor->fields() as $field) {

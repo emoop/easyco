@@ -295,18 +295,27 @@ dropped, the `PICKUP_POINT` branch is untouched.
 **Tracking number (E6): one new nullable column, `orders.tracking_number`.**
 Placed beside `carrierCode` for the same reason `carrierCode` itself sits
 directly on `Order` rather than in a side table — one more fact about *how
-this parcel is travelling*, no new aggregate needed. Entered or corrected
-**only while `shipped`** (goods have left, the fact now exists to record; once
-`delivered` it is frozen — a delivered parcel's tracking history is closed
-the same way `confirmed_at` closes once set, §11 item 6's posture applied to
-a shipping fact instead of a money one). One new `App\Enums\OrderEventType`
-case, `TRACKING_RECORDED` — none of the six existing cases fit (not a
-transition, not a money fact, not a return, not a note) — both statuses
-`NULL` (nothing transitioned), `reason` carries the tracking number itself
-verbatim. A correction while still `shipped` writes a **second**
-`TRACKING_RECORDED` row rather than rewriting the first (append-only, same as
-every other event) — the admin view shows the latest one as *the* tracking
-number, exactly the "current payment" pattern §11 item 19 already
+this parcel is travelling*, no new aggregate needed. **Amended in COUR-3a.1
+(`courier-integration-design.md` §15.7):** the one writer is
+`App\Services\OrderTrackingRecorder`, outside the Order aggregate. A number
+is set or corrected **while `placed`, `confirmed` or `shipped`** (a courier
+voucher is normally made while `confirmed`, before «Изпратена», so the original
+«only while `shipped`» was too narrow); once `delivered`, `cancelled` or
+`refunded` it is frozen — a closed parcel's tracking history is closed the same
+way `confirmed_at` closes once set, §11 item 6's posture applied to a shipping
+fact instead of a money one. **One exception: a CLEAR caused by a cancelled
+courier voucher (source `shipment_cancelled`) is accepted in every status**,
+because an order may be cancelled first and its voucher cancelled afterwards.
+One new `App\Enums\OrderEventType` case, `TRACKING_RECORDED` — none of the six
+existing cases fit (not a transition, not a money fact, not a return, not a
+note) — both statuses `NULL` (nothing transitioned), `reason` carries a short
+Bulgarian line that **names** the number («Ръчно въведена товарителница № …»,
+«Поправена … (беше …)», «Създадена товарителница … № …», «Анулирана
+товарителница № …»); the column holds the CURRENT number. A correction writes a
+**second** `TRACKING_RECORDED` row rather than rewriting the first (append-only,
+same as every other event); writing the same number again writes nothing. The
+hook `order.tracking_recorded` is fired after the commit with that row as its
+context — exactly the "current payment" pattern §11 item 19 already
 establishes for `voided_at`/reissue.
 
 ---

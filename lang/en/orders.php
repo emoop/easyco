@@ -112,6 +112,34 @@ return [
         'bank_transfer' => 'Bank transfer',
     ],
 
+    // COUR-3a.1: the waybill number of an order (courier-integration-design.md §15.7). `reason` is the history line (always stored in Bulgarian, see lang/bg).
+    'tracking' => [
+        'reason' => [
+            'entered' => 'Waybill number entered by hand: :number',
+            'corrected' => 'Waybill number corrected: :number (was :previous)',
+            'cleared' => 'Waybill number removed: :number',
+            'shipment_created' => 'Waybill created:courier: :number',
+            'shipment_cancelled' => 'Waybill cancelled: :number',
+        ],
+        'refused' => [
+            'status_not_allowed' => 'The waybill number cannot be changed while the order is «:status».',
+            'number_invalid' => 'The number must be 4 to 40 characters: Latin letters, digits and hyphens.',
+            'order_not_found' => 'There is no order :id.',
+        ],
+        'action' => [
+            'label' => 'Waybill number',
+            'label_edit' => 'Change the waybill number',
+            'heading' => 'Waybill for order :id',
+            'description' => "The number from the courier's own profile. It is used for the tracking link. No shipment is created.",
+            'field' => 'Waybill number',
+            'field_help' => '4 to 40 characters: Latin letters, digits and hyphens.',
+            'submit' => 'Save the number',
+            'done' => 'The waybill number was saved.',
+            'unchanged' => 'That is already the waybill number.',
+        ],
+        'link_title' => "Track at the courier's site (new tab)",
+    ],
+
     'payment_status_options' => [
         'pending' => 'Pending',
         'captured' => 'Captured',
