@@ -1,0 +1,29 @@
+{
+    "name": "easyco/shipments",
+    "description": "EasyCo Shipments domain package — the Shipment aggregate (one courier waybill for one order, with its parcels and its history), its state machine and its persistence. No courier, no UI.",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "php": "^8.3"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "EasyCo\\Shipments\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "EasyCo\\Shipments\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "EasyCo\\Shipments\\Providers\\ShipmentsServiceProvider"
+            ]
+        }
+    }
+}
