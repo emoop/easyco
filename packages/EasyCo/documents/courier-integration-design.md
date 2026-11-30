@@ -808,3 +808,398 @@ No owner question is open. The answers, as applied in this document:
 - **Econt `getOffices` without credentials** is observed in the owner's live shop (P), not documented.
 - **Size estimates** (§3.1) are estimates.
 - **From the brief, not re-checked:** the owner's plugin behaviour (§2 of the brief).
+
+---
+
+## 15. COUR-3a design (BOX NOW vouchers and the per-courier «Товарителници» setting)
+
+**Status:** DESIGN ONLY (COUR-3a.0, 2026-11-30). No code, migration or test was written. Read before this section: §1, §2, §5, §6, §7.1, §8.1, §10–§13 (this file), and the built code of COUR-1a/1b/2a (`app/Couriers/*`, `packages/EasyCo/Shipping`, `CourierBoxNow`), `OrderResource`, `OrderStatusChanger`, `Order`, the `orders` / `payments` / `order_pickup_points` / `shipping_pickup_points` tables, `NeedsAttentionItem`, the scheduler and the queue.
+**What this section does:** §6 already designs the shipments domain (COUR-0, decided 2026-11-25). This section does **not** redo it. It (1) fixes what the built code changed or left open, (2) adds what the owner asked for after COUR-0: the per-courier «Товарителници» mode and the COD accounting setting, (3) decides the points §6 left open (lost response, errors, COD amount, order edits, cancel), and (4) cuts the stage into small coder tasks. **Where this section and §6 / §12 differ, this section wins**; the differences are listed in §15.2 so nothing is amended silently.
+**Reference.** The BOX NOW WordPress plugin (GPLv2, v3.0.0) supplied ideas only. No code from it is used; the adapter is written from BOX NOW's own documentation and a stage account (Q-BN1).
+**Markers** as at the top of this file; **VERIFY** = to be checked against BOX NOW's documentation or the stage account before the stage that needs it (list in §15.12).
+
+### 15.0 In plain words (for the owner)
+
+- **A new setting per courier, «Товарителници»:** «Ръчно (в профила на куриера)» (the default) or «С един клик от поръчката». With **manual**, nothing about waybills appears on the order except one optional field, «Номер на товарителница», that you type the number into; it is used for the tracking link and, later, the shipped mail. With **one click**, the BOX NOW block of §6.4 appears on the order (three size buttons, green number = the label, red cancel). Only BOX NOW can be set to one click now; Econt and Speedy show only «Ръчно» until their adapters exist (COUR-4).
+- **A shop that does nothing sees no change:** the default is manual, and a courier that is switched off has nothing.
+- **A second setting per courier, for cash on delivery:** who issues the receipt. It is only stored and shown in COUR-3a. For BOX NOW it is «Касов бон от магазина в пратката» (a hint on the order tells the packer to put the receipt in the parcel).
+- **A double click, a retry or a lost answer never creates two vouchers.** If BOX NOW may have accepted a request but we never saw the answer, the order shows «Неизвестен резултат» and the order also lands in «Нуждае се от внимание». You decide: «Създаден е» (you type the voucher number) or «Не е създаден» (you may press the button again). We never guess and never retry on our own.
+- **If a locker is full or closed:** the order shows the problem in plain Bulgarian and offers the nearest working lockers from our own list. You pick one and press the button again.
+- **Cancelling an order that has a voucher asks you first** («Анулирай и ваучера»). It is never silent.
+- **Your flow stays yours:** confirm → pick the goods → create the voucher → set «Изпратена» by hand from the order's menu. The program **never** sets «Изпратена» by itself. A voucher can be **created** only while the order is `confirmed`; after you mark it shipped the block still shows the number, the print button and the cancel button, but creating is no longer offered. Many orders at once is **not** part of this version (version 2).
+
+### 15.1 What I read, and where the code disagreed with this task's brief
+
+| # | The brief says | The code says (V) | Consequence |
+|---|---|---|---|
+| 1 | "decide the shipments domain for this stage" | §6 (+ §6.1–§6.8, §12) already is that design and the owner decided Q1–Q8 on 2026-11-25. | This section refines §6; it does not replace it (§15.2 lists the changes). |
+| 2 | "a per-courier «Товарителници» setting, manual by default" | §6.4 / §0 make the one-click block the only mode, always shown for BOX NOW. There is no per-courier mode, and no non-environment option in the settings code. `CourierDescriptor::fields()` returns `CourierField`s that are **all per environment** (`couriers.<code>.<env>.<field>`; kinds `TEXT`, `SECRET`, `HOST` only). | A new small mechanism for per-courier options (choice / yes-no / text, not per environment) is needed: §15.6. The one-click block moves behind the setting. |
+| 3 | "bulk create from the orders list" | `OrderResource` registers **no bulk action at all** (its docblock: "D1: strictly read-only", `OrderResource.php:236`, `:491`). | **Out of scope (owner, version 2).** `ShipmentService::create()` stays callable per order (one order id, one staff id, one source) so a later bulk can call it; nothing for bulk is built or designed here. |
+| 4 | "amounts from the order snapshot in integer cents" | V: `orders.*_minor` and `payments.amount_minor` are integers; `ShipmentRequest` already holds `goodsValueMinor` and `cashOnDeliveryMinor` as ints. The **COD amount** is the order's **pending `cash_on_delivery` payment**, not `total_minor`: order editing in `placed` / `confirmed` reissues that payment (`OrderEditor`, `Order::assertEditable()`). | The COD amount is read from the payment row at click time and stored on the shipment (§15.3). A later order edit would silently disagree with the voucher: §15.7 closes that. |
+| 5 | "Shipment request fields" | `ShipmentRequest` (built) has **one** weight, **no** parcel list, size, e-mail, origin, options, `serviceCode` is mandatory and non-empty. `CreatedShipment` has one tracking number plus `parcelIds`. | `ShipmentRequest` / `CreatedShipment` are widened (§15.3, additive; the existing constructor stays valid). BOX NOW has no service: the constant `locker` is sent as `serviceCode`. |
+| 6 | "origin: contact + locationId (warehouse)" | The settings page (§5, built in COUR-1a) has **no** sender profile and no warehouse. BOX NOW's fields are `api_host`, `partner_id`, `client_id`, `client_secret` only. | Sender profile and default warehouse are part of COUR-3a (§15.6). |
+| 7 | "phone (+359…)" | `orders.phone` is made E.164 by `PhoneNumbers::e164()` at checkout **but falls back to the raw text when it cannot parse** (`CheckoutController.php:162`). `PhoneNumbers::parse()` knows `isFixedLine`. | The service re-parses the phone before any call; a non-mobile or unparsable number is refused locally (`phone_invalid`), no request is sent. |
+| 8 | "contactEmail" | `orders.recipient_email` exists (ACC-3c; always filled: the buyer's e-mail when no second one was given). | Use `recipient_email`, not `email`. |
+| 9 | "destination.locationId = the locker id" | `order_pickup_points.point_id` is OUR point id (a snapshot row written at placement); `shipping_pickup_points.external_ref` is the courier's reference. An order with a typed (described) point has **no** snapshot row. | The locker comes from our table through `point_id`; an order without a row cannot use one click until staff choose a locker (§15.5). VERIFY that BOX NOW's `locationId` equals the locker list's `id`, which is what we store in `external_ref` (§15.12 BN-13). |
+| 10 | "«Изпратена» after voucher creation" | `OrderStatusChanger::ship()` runs `guardBankTransferSettled()` and can refuse (an unpaid bank-transfer order). | **Dropped (owner).** «Изпратена» is never set by a voucher; it stays the existing manual action in the order's dropdown, with its guard (§15.7). |
+| 11 | "tracking number on the order, M3 mail" | `orders.tracking_number` has **readers only** (admin infolist, account area, privacy export); no writer; `TRACKING_RECORDED` exists and is unused. **M3 is not built.** The account area prints the number and the courier name, no link. | The writer (§6.6; **decided**, owner 2026-11-30: `OrderTrackingRecorder`) is the first stage here; the link is built by one helper now; the mail stays M3's (§15.7). |
+| 12 | "queue / scheduler" | `QUEUE_CONNECTION=database`, `CACHE_STORE=database`, the persistent NSSM worker (CLAUDE.md). `Cache::lock` therefore works across processes; **a cached token would sit in the `cache` table in clear text.** | Locks are comfort only (the unique index is the guard, §15.4); the BOX NOW token is encrypted before it is cached (§15.8); every stage that changes a job class ends with `php artisan queue:restart`. |
+| 13 | "order number to BOX NOW" | Order ids are plain integers (`49`, `17`), so the reference `"<orderId>#<attempt>"` of `ShipmentRequest` is short and readable (e.g. `49#1`). | Sent as `orderNumber` as it is. VERIFY the allowed characters and whether the customer sees it (BN-12). |
+| 14 | "the `ShipmentGateway` contract" | `track()` and `trackingUrl()` are part of the interface, but BOX NOW tracks by webhook (COUR-3b). | BOX NOW's `track()` returns `[]`; `trackingUrl()` moves to its own small port so manual mode works for couriers that have no gateway yet (§15.7). |
+
+### 15.2 What changes in §6 / §12, in one place
+
+| Where | Was | Now |
+|---|---|---|
+| §6.4, §12 COUR-3a row | the BOX NOW block is always there | the block is shown only when the courier's **«Товарителници» = «С един клик»**, the courier is enabled and its gateway is installed |
+| §6.3 step 2 | "a shipment in `requesting | created | unknown | cancel_requested` exists → return it" (app check + `(order_id, attempt)` unique) | the same check **plus a database guard**: a generated `live_key` column with a unique index, so a second live shipment for one order is impossible even if the lock and the check are bypassed (§15.4) |
+| §6.1 `request_snapshot` | redacted, personal data kept for 90 days | recipient contact fields are **not stored at all** (the order is their source); the response snapshot is a **whitelist** (§15.3) |
+| §6.4 «Промени» | "locker via the same picker; order revised" | the locker change also rewrites `order_pickup_points` (our point id), not only `reviseDelivery()` (§15.5) |
+| §6.4 COD | "the order's open amount" | exactly: the amount of the order's single pending `cash_on_delivery` payment, read at click time (§15.3) |
+| §6.6 tracking writer | option (a) recommended, "needs a yes" | (a) is the **first stage**; the manual field uses it too (§15.7); Q4 is **decided** (owner, 2026-11-30): option (a) |
+| §6.8 | three sources | `ShipmentUnknownOutcomeSource` and `CourierAuthFailedSource` in COUR-3a; `ShipmentStuckSource` stays with COUR-3b/5 (it needs carrier events) |
+| §6.4 / §5 «Маркирай като изпратена при създаване» (the Q2 switch) | a per-courier option, default off | **dropped**: nothing in COUR-3a sets «Изпратена» |
+| §6.4 «Create» in `shipped` | not stated | creation only in `confirmed`; in `shipped` the block is shown for number, print and cancel (§15.5) |
+| §6.5 bulk, §12 | bulk create + merged PDF in COUR-3a | **removed** (version 2) |
+| §12 | one COUR-3a task | six small tasks (§15.9) |
+| Shipping §6.4 / order-editing §3 (E6) | to be amended "in COUR-3" | amended in the stages that build the matching code (3a.1 and 3a.4), as §6.3 and §6.6 say |
+
+### 15.3 The shipments domain for this stage (decisions)
+
+**D1. Tables: those of §6.1, with these changes** (names ≤ 64 chars, explicit, rule 5; checked with a length test in the migration task).
+
+| Table | Change to §6.1 | Why |
+|---|---|---|
+| `shipments` | add `live_key` varchar(40) **stored generated**: `CASE WHEN state IN ('requesting','created','unknown','cancel_requested') THEN order_id END`; unique `shp_one_live_uq (live_key)` (several NULLs are allowed in a unique index) | rule 2: "one live shipment per order" as a real constraint. MySQL/MariaDB and SQLite (3.31+) both support a stored generated column; the migration task proves it on MySQL with `SHOW CREATE TABLE` and on the SQLite test database. A collision is read with the **SQLSTATE 23000 + driver code (1062 / 19)** pattern of rule 3, never by message text |
+| `shipments` | `state` gets a CHECK (`requesting,created,cancel_requested,cancelled,failed,unknown`); `cod_minor`, `declared_value_minor`, `weight_grams` get `>= 0` CHECKs | rule 2 |
+| `shipments` | `declared_value_minor` is the **`invoiceValue` as sent**: the full order total for a COD order (equal to `cod_minor`), `0` for a prepaid order | the plugin sends `invoiceValue = amountToBeCollected` for COD and 0 for prepaid; followed until BOX NOW answers (BN-4); it is **not** an insurance value |
+| `shipments` | `options` json: `{"size_codes":[2],"allow_return":true,"origin_name":"…"}`; no contact data | |
+| `shipments` | `request_snapshot`: the request **without** `recipient/destination contact fields` (name, phone, e-mail), **without** any token or header, with the amounts as sent, the locker's `external_ref`, the origin id, the reference | the order already holds the contact data; a second copy is more personal data than needed and would need blanking at anonymisation. The 90-day prune (§11) stays for the rest |
+| `shipments` | `response_snapshot`: **a whitelist** of keys only: `id`, `parcels[].id`, `status`, error `code`, error field names; nothing else is stored | an unknown response field can never leak into the table |
+| `shipment_parcels` | as §6.1; `size_code` is BOX NOW's 1 / 2 / 3 | |
+| `shipment_events` | built **now** (cheap): `source` is `staff` or `system` in COUR-3a (the webhook / poll sources arrive in COUR-3b); one row per state change (`created`, `failed`, `unknown`, `resolved_created`, `resolved_not_created`, `cancel_requested`, `cancelled`, `label_stored`); `dedupe_key` = `<shipment id>:<transition>:<attempt of the transition>` | gives the status history now, an audit trail the order page can show, and the table R4b and the webhooks will join on |
+
+**D2. Money.** Amounts live as integer minor units in `orders`, `payments` and `shipments`. They are converted **only at the adapter's edge**, by one function that prints an integer as a decimal string with two decimals (`1250` → `"12.50"`) without floating point. The currency is checked first: the adapter declares the currencies it accepts (BOX NOW: `EUR`, VERIFY BN-4) and a different order currency is refused locally (`currency_unsupported`). No default currency is hardcoded (rule 8).
+
+**D3. Where each value comes from at click time** (the service reads the order and builds the `ShipmentRequest`; the Shipments package never imports `Order`, rule 9):
+
+| BOX NOW field | Source |
+|---|---|
+| `orderNumber` | the reference `"<orderId>#<attempt>"` |
+| `invoiceValue` | **COD order:** the full order total, equal to `amountToBeCollected` (the pending COD payment's amount). **Prepaid order:** `0`. This is what the BOX NOW plugin sends; it is followed **until BOX NOW answers** whether `invoiceValue` must equal `amountToBeCollected` (BN-4). It is computed inside the BOX NOW adapter from `cashOnDeliveryMinor`; `ShipmentRequest::goodsValueMinor` (the existing field) is still passed by the core and is **not** what BOX NOW's `invoiceValue` is built from |
+| `paymentMode`, `amountToBeCollected` | the order's **only** pending `cash_on_delivery` payment → `cod` and its `amount_minor`; any other order → `prepaid` and `0`. More than one pending COD payment, or a COD payment already confirmed: refused (`cod_state_unclear`), staff look at the order |
+| `origin` | the shop's sender profile (name, phone, e-mail from settings) + `locationId` = the warehouse chosen in «Промени» or the default one from settings |
+| `destination` | `Order::recipientFullName()`, `orders.phone` (re-parsed, must be a mobile), `orders.recipient_email`, `locationId` = the courier reference of OUR point `order_pickup_points.point_id` |
+| `items[]` | one per parcel: `value` (the same number as `invoiceValue`: a COD order is always one parcel, a prepaid order is `0`; VERIFY BN-4), `weight` from `orders.parcel_weight_grams` (MEAS-1), else **one documented constant** `BoxNowGateway::FALLBACK_WEIGHT_GRAMS = 1000` (a placeholder until the owner decides; **no** option for it), `compartmentSize` = the button pressed (1 / 2 / 3) |
+| `allowReturn` | the courier setting (default **on**, as in the shop today) |
+
+**D4. `ShipmentRequest` / `CreatedShipment` are widened additively** (sketch; the existing constructor stays valid, new members have defaults):
+
+```php
+// Shipping package — new value objects, no framework
+final class ParcelSpec { public function __construct(public readonly int $weightGrams, public readonly ?string $sizeCode = null) {} }
+// ShipmentRequest gains (all optional): list<ParcelSpec> $parcels, ?string $recipientEmail, ?string $originRef,
+//   ?string $originContactName/Phone/Email, array $options (no personal data)
+// CreatedShipment already has externalId, trackingNumber and parcelIds: BOX NOW fills externalId = delivery-request id,
+//   parcelIds = parcels[].id, trackingNumber = the first parcel id (VERIFY BN-10)
+```
+
+**D5. Who may create.** `created_by` is the staff id. `NULL` is reserved for a caller that acts without a staff session (none exists; a later bulk would still pass the staff member who asked). No automatic creation exists (Q3 of §13.1, still decided).
+
+### 15.4 Idempotency, locking, and the lost response (decisions)
+
+**Order of operations** (extends §6.3; nothing in it is dropped):
+1. **Local checks, no network, no attempt row:** courier enabled; mode = one click; the order is `confirmed` (§15.5); the order is a BOX NOW locker order with an offerable point (the same `OfferablePickupPoints` rule the checkout uses, including `features.state`); the phone is a mobile; the currency is accepted; the COD state is clear. A failure here shows a Bulgarian message and creates **no** shipment row (nothing was attempted).
+2. `Cache::lock("shipment:order:<id>", 30)`. A second click while it is held answers «Пратката се създава…». The lock is comfort only.
+3. One short DB transaction: if a live shipment exists, return it and stop; else insert attempt = max + 1 in `requesting`. **The guards are the unique `(order_id, attempt)` and the unique `live_key`**; a unique-violation is read by SQLSTATE 23000 + 1062/19 and is turned into "return the existing live shipment", never an error to the user.
+4. Outside any transaction: get the token (§15.8), send `POST /api/v1/delivery-requests` once (`HttpCall::write`, never retried by the client).
+5. Classify the outcome (table below), store the response snapshot (whitelist), write a `shipment_events` row, and only then fetch the label.
+
+**Outcome classification (the adapter returns a closed result; the service decides the state):**
+
+| What happened | State | Safe to press again? |
+|---|---|---|
+| a local check failed (step 1), or the token could not be obtained, or `HOST_NOT_ALLOWED` / `INVALID_REQUEST` from our own client | no row, or `failed` if the row was already inserted | yes (nothing was sent) |
+| **HTTP 2xx** with a parsable `id` and ≥ 1 `parcels[].id` | `created` | no |
+| 2xx but an unparsable or incomplete body | **`unknown`** (the courier may have created it) | no |
+| **4xx** (400, 401, 403, 404, 422, 429) | `failed` with a closed code (§15.6 table); a **401** is retried **once** with a fresh token before it is called `failed`, because a 401 proves the request was not processed | yes |
+| **409**, or any 4xx whose structured error says "already exists" (VERIFY BN-2) | **`unknown`** (a voucher for this `orderNumber` may exist) | no |
+| **5xx**, `TIMEOUT`, `CONNECTION`, `TOO_LARGE` (the request may have been delivered) | **`unknown`** | no |
+
+**"The courier rejects a repeated orderNumber" is not known** (Q-BN4, BN-2). The design therefore does **not** rely on it and does not rely on a lookup by `orderNumber` either. If BOX NOW offers either, it is used later as a stronger check («Провери при куриера»), never as a replacement for this table.
+
+**Resolving an `unknown` (all by staff, permission `order_manage`):** the block shows **«Неизвестен резултат при създаване на ваучер (дата, час)»**, who clicked and the same line in «Нуждае се от внимание». Two buttons:
+- **«Създаден е»** → a small form takes the **parcel number(s)** from the BOX NOW portal (the only identifiers BOX NOW's label and cancel calls use: `GET parcels/{id}/label.pdf`, `POST parcels/{id}:cancel`, VERIFY BN-8/BN-10). The shipment becomes `created` (`resolved_created` event), the label is fetched, the number is written to the order **if the recorder allows a set in the order's current status** (`placed`, `confirmed`, `shipped`); in any other status the shipment is still `created`, the number is not written and the block says «Номерът не е записан в поръчката (статус …)». We do not have the delivery-request id in this case; `external_id` is the first parcel id.
+- **«Не е създаден»** → `failed` (`resolved_not_created`); a new attempt is allowed.
+Both write an activity-journal entry with the shipment id and carrier, never the recipient. A newer attempt cannot be started while the shipment is `unknown`; the unique `live_key` forbids it.
+
+**Cancel timeouts:** cancelling twice cannot create anything, so a cancel that timed out leaves `cancel_requested` and the red button stays usable. The shipment is `cancelled` only after every parcel answered success (a partial result stays `cancel_requested`, shown as such).
+
+### 15.5 Flows (decisions)
+
+**Create, single (the one-click block).**
+- **When it is offered (owner decision Q1):** the order's `carrier_code` is `boxnow` and the delivery is a pick-up point. **Creation** (the three size buttons) is offered **only in status `confirmed`** and only when no live shipment exists. In **`shipped`** (and later) the block is **still shown**: the voucher number, the green print button and the red cancel button, **but no creation button**. In **`placed`** nothing is offered (no block). In `cancelled` / `refunded` the block is shown read-only, and the cancel button only while a live voucher exists (it is how a stale voucher is closed). The owner's flow: confirm → pick the goods → voucher → «Изпратена» by hand.
+- **Parcel count and size:** the three size buttons of §6.4 (1 / 2 / 3) create **one** parcel of that size. A prepaid order can have 1–10 parcels (count set in «Промени»; BOX NOW's own limit VERIFY BN-4). **A COD order always has exactly one parcel** (as in the shop today); whether BOX NOW would accept a COD order with several is VERIFY BN-3. The restriction is the shop's own, and it stays until BN-3 is answered.
+- **«Промени» (before creation only):** locker, warehouse, weight, parcel count. The values travel with the click and are stored only in the shipment row it creates (no draft row, §6.4). After `created` nothing is edited: cancel, then create again (possible only while the order is `confirmed`).
+- **A locker change** goes through the existing picker and server check (§4.5). It must rewrite **both** the order's delivery (`Order::reviseDelivery()`, allowed only in `placed` / `confirmed`) **and** the `order_pickup_points` snapshot (our point id, `PickupPointChoice::store()`), otherwise the next click would use the old locker. In `shipped` the locker is read-only, and so is everything in «Промени» (creation is not offered there): creation is possible only in `confirmed`, and no new order status is invented.
+- An order with a **typed (described) point and no snapshot row** shows «Автоматът не е избран от списъка» and the only enabled control is the locker picker.
+
+**Print.** A green button with the voucher number opens the stored PDF (`inline`, `no-store`, private disk, route gated by `order_manage`). The label is fetched once after creation; **if that fetch fails, the shipment stays `created`** and the button fetches it on first use (a label problem never undoes a voucher). «Печат на всички» for several parcels of one voucher uses `POST /api/v1/labels:search` (one merged PDF, a read call, retryable, VERIFY BN-7). Merged PDFs are made on demand and **not** stored.
+
+**Cancel.** The red «Анулирай ваучера» asks for confirmation and runs one `:cancel` per parcel (`HttpCall::write`). Result: `cancelled`; the number leaves the order (via the recorder, source `shipment_cancelled`; this clear is accepted in **every** order status, including `cancelled` and `refunded`, §15.7); the order status is **not** moved; **in `confirmed`** the size buttons come back and the next click is attempt + 1 (in any other status creation is not offered, §15.5). A refusal (the parcel is already handed over or in transit; VERIFY BN-8) maps to `cannot_cancel`: «Ваучерът не може да се анулира — пратката вече е приета».
+
+**Locker unavailable → suggestions.** Two sources of the problem:
+1. **Our own table, before any request:** the point is gone, deactivated, no longer offerable, or its `features.state` is not deliverable (`only-delivery` etc.). The message is shown at once.
+2. **A 4xx from BOX NOW** that points at the destination. Order of detection: the structured error field, if the answer names one (VERIFY BN-5), then the error `code`; **keyword matching on the message is the last resort** and is limited to a short, fixed list kept in the adapter, never used to decide `created` vs `failed`.
+
+Either way the block shows «Автоматът не е наличен» and the **five nearest active lockers of the same courier**, from `shipping_pickup_points` (`carrier_code = boxnow`, `kind = locker`, `is_active`, offerable, not the current one): first those with the same `settlement_id`, then by straight-line distance from the current locker's `latitude/longitude` within about 1 km (the plugin's radius), sorted by distance. The table holds under ~1,000 BOX NOW rows, so the distance is computed in PHP after a plain `WHERE`; no index and no new column. Clicking one runs the locker change above; the staff member then presses the size button again (**never automatic**).
+
+**Bulk: not in this version (owner, version 2).** No bulk action, no batch table, no chunked job. `ShipmentService::create()` takes an order id, a staff id and a source and does everything for one order (lock, live guard, classification, hooks), so a later bulk can call it per order without changing it.
+
+### 15.6 Errors, messages, and the per-courier settings
+
+**Closed error codes of the BOX NOW adapter** (stored in `shipments.error_code`, shown through `lang/bg/shipments.php` + `lang/en/shipments.php`; the adapter never returns the courier's text, a body or a URL; a numeric/short `code` from BOX NOW is stored only when it matches `[a-z0-9_.-]{1,40}`):
+
+| Closed code | Source | Bulgarian message to staff |
+|---|---|---|
+| `not_configured` | missing credentials / sender / warehouse | «Липсват настройки за BOX NOW (идентификатори, склад или данни на подателя).» |
+| `auth_failed` | token refused, or 401 after one refresh | «BOX NOW не прие идентификаторите. Проверете ги в «Куриери».» (also raises the attention item **once**) |
+| `account_disabled` | 403 | «Акаунтът ви в BOX NOW няма право на тази операция.» |
+| `rate_limited` | 429 | «BOX NOW иска да изчакате. Опитайте след минута.» |
+| `phone_invalid` | local | «Телефонът на получателя не е български мобилен номер. Поправете го в поръчката.» |
+| `currency_unsupported` | local | «BOX NOW приема само поръчки в евро.» |
+| `cod_state_unclear` | local | «Плащането при доставка по поръчката е неясно (няколко чакащи или вече потвърдено).» |
+| `locker_unavailable` | local table or a destination 4xx | «Автоматът не е наличен.» + nearby lockers |
+| `invalid_origin` | 4xx naming the origin | «Складът не е валиден. Изберете друг в «Промени».» |
+| `rejected` | any other 4xx | «BOX NOW отказа заявката (код …). Данните не са променени.» |
+| `cannot_cancel` | cancel refused | see §15.5 |
+| `unknown_outcome` | timeout / 5xx / 409 / bad body | «Неизвестен резултат — проверете в профила на BOX NOW.» (state `unknown`) |
+| `label_unavailable` | label fetch failed | «Етикетът не е готов. Опитайте отново.» (the shipment stays `created`) |
+
+**The per-courier «Товарителници» setting (item 6).**
+- **Mechanism (decision):** a small optional contract in the Shipping package, bound at `shipping.carrier.<code>.options` (like the descriptor), so the core lists no courier:
+
+```php
+interface CourierOptions            // optional; a courier without it has no options
+{
+    /** @return list<CourierOption> non-secret, NOT per environment */
+    public function options(): array;
+}
+final class CourierOption { /* key, kind: choice|yes_no|text, list<string> values, default, label key */ }
+```
+
+  Stored as plain site settings `couriers.<code>.<key>` (`CourierSettings::key()`), read by `CourierSettings` with the default when absent or when the stored value is not in the list.
+- **BOX NOW's options (COUR-3a):** `waybills` (`manual` default | `one_click`), `cod_accounting` (§ below), `allow_return` (default yes), `label_format` (A4 default, Q7; only the formats BOX NOW offers, VERIFY BN-7), and the **sender profile**: `sender_name`, `sender_phone`, `sender_email` and `default_origin` (a warehouse id). **Not options:** a default size, a default weight and «mark shipped on create» (all dropped by the owner). A missing weight uses the one constant of D3.
+- **«Товарителници» values:** `manual` | `one_click`. `one_click` is offered in the form **only** when the courier has a `shipmentGateway` (BOX NOW now); a stored `one_click` for a courier whose gateway is missing behaves as `manual`. The page shows, for Econt and Speedy, «Ръчно» and the hint «Автоматично създаване ще има по-късно».
+- **Warehouses:** the page loads `GET /api/v1/origins` through the same allowlisted client (a read, cached 1 h as §7.1) to fill the default-warehouse choice. If the call fails the stored id stays and the page says so.
+- **Manual mode:** one optional field «Номер на товарителница» (§15.7).
+- **Settings page save** is the existing «Куриери» page; its permission stays `settings_manage`; saving a changed choice writes a journal line "changed", no value for secrets (§10.1).
+
+**COD accounting (item 7), per courier, stored in COUR-3a, sent in COUR-4.**
+
+| Courier | Setting `cod_accounting` | Values (default first) | What COUR-3a does with it | What COUR-4 will do (**not built now**) |
+|---|---|---|---|---|
+| BOX NOW | `cod_accounting` | `merchant_receipt` «Касов бон от магазина в пратката» | stores it; on a COD order the block and the packing hint say: «Сложете касов бон в пратката» | nothing (BOX NOW has no receipt field) |
+| Speedy | `cod_accounting` | `courier_receipt` «Касов бон от куриера» | stores it | `fiscalReceiptItems` with the VAT group setting (default «Б»), the delivery as its own line, `includeShippingPrice` off |
+| Econt | `cod_accounting` | `cod_agreement` «по споразумение за наложен платеж» | stores it | `cdPayOptionsTemplate` from the profile; no receipt lines sent |
+
+The lists have exactly the agreed value each today: one value is a real, closed list that a later owner decision can widen. Each courier's option list is declared in its own package, so the setting appears when that package is installed.
+
+**«Нуждае се от внимание».** `ShipmentUnknownOutcomeSource` (any `unknown`, and a `cancel_requested` older than 10 minutes) uses `NeedsAttentionItem` with the order id and no amount. `CourierAuthFailedSource` has **no order**, one row per courier (`subject` = the courier, the shape COUR-1a built): it is raised **once** when an operation ends with `auth_failed`, kept as `couriers.<code>.auth_failed_at`, and cleared by the next successful token or «Провери връзката». A failed/rejected attempt (`failed`) is shown on the order's block, not in the list: the staff member who clicked saw it.
+
+### 15.7 Effects on the order (decisions)
+
+**Tracking writer (item 5 and §6.6).** `OrderTrackingRecorder` in `app/Services` (option **a**), the only writer of `orders.tracking_number`: in one transaction it sets or clears the number and appends one `TRACKING_RECORDED` event (reason «Създадена товарителница BOX NOW № …», «Анулирана товарителница …» or «Ръчно въведена товарителница …»). **Setting a number, or editing it by hand,** is allowed while `placed`, `confirmed` or `shipped` and refused once `delivered`, `cancelled` or `refunded` (this widens order-editing §3 E6, as §6.6 flagged; amended in stage 3a.1). **One exception, a clear:** in **any** status, including `delivered`, `cancelled` and `refunded`, the recorder accepts a write that **only clears** the number and carries the source `shipment_cancelled` (the cancel of a live voucher, §15.5). It is needed because the order may be cancelled **first** and its voucher cancelled afterwards (Q3 below), and a voucher can be cancelled in any status where the block still shows its cancel button. A clear with any other source, and any set, stays refused in those statuses. The event is the same `TRACKING_RECORDED`, reason «Анулирана товарителница …». **It is the first stage**, because it is useful alone: the manual field and the link need it.
+
+**Manual field.** «Номер на товарителница»: one small action on the order, visible when no live shipment exists and the status allows it. Plain text, `[A-Za-z0-9-]{4,40}`, one number per order, correcting it is a new event. In manual mode it **creates no shipment row**: a typed number is a fact about the order, not a courier object we can cancel or print. R4b and COUR-5 join on `external_id` for created shipments and on `orders.tracking_number` for manual ones.
+
+**The tracking link.** A new small port in the Shipping package, bound at `shipping.carrier.<code>.tracking`: `trackingUrl(string $number): ?string`, pure, **no credentials**, so it works for manual mode and for couriers without a gateway. One app helper (`TrackingLinks`) resolves it from the order's `carrier_code`; the admin order view and the account order page show a link when one exists (today they show only the number). BOX NOW's URL pattern is VERIFY BN-10. The shipped **mail** is M3's: COUR-3a only provides the number and the helper (M3's idempotency key `order.shipped:{orderId}:{tracking}` already covers a later number).
+
+**«Изпратена» (owner decision).** It is **never set automatically**. The order's own «Маркирай като изпратена» action in the Actions dropdown stays the only way, with its existing rules and guard (`guardBankTransferSettled`). Creating, cancelling or resolving a voucher never changes the order's status. The owner will review the whole process (create, return, cancel, courier actions, accounting documents) once all couriers work, and only then optimise steps.
+
+**Order edits while a voucher is live (decision, Q2).** A change that alters the amount or the delivery of an order with a live shipment (`OrderEditor`: lines, discount, shipping, delivery) is **refused** with «Първо анулирайте ваучера». The COD amount, the locker and the parcels are facts at the courier; silently editing the order would make them disagree and, for COD, mean the courier collects a wrong sum. Notes, the customer note, status moves, refunds and payment confirmation are unaffected. Enforcing it is a guard in the app-layer editor services, not in the Order aggregate.
+
+**Cancelling the order (decision, Q3).** The order's «Откажи» dialog shows, when a live shipment exists, a tick «Анулирай и ваучера» (**ticked by default**). The order is cancelled **first** (its transaction does not wait for a courier); then, outside it, the voucher cancel runs, and its clear of the tracking number is accepted although the order is now `cancelled` (the recorder's one exception, above). A live shipment in state `unknown` **cannot** be cancelled through the API (its parcel ids are not known): the dialog then shows no tick but the warning «Има ваучер с неизвестен резултат — проверете го в профила на BOX NOW», and the order is still cancelled; the `unknown` row stays in «Нуждае се от внимание» until staff resolve it. If that fails, the order stays cancelled and the shipment appears in «Нуждае се от внимание» as `cancel_requested`. Never automatic and never silent. A voucher whose parcel is already in a locker is reported by `cannot_cancel`.
+
+**Hooks:** see §15.13 (`shipment.created`, `shipment.creation_failed`, `shipment.cancelled`, `order.tracking_recorded`; `shipment.status_changed` and `shipment.cod_remitted` reserved).
+
+### 15.8 Security (item 8)
+
+- **Credentials:** BOX NOW's `client_id`/`client_secret` stay as built (encrypted, write-only, per environment). The stage and production credentials are separate keys: switching the environment never sends one to the other.
+- **Token:** `POST /api/v1/auth-sessions` (a read, retryable). The token is cached for `expires_in − 60 s` under a key of a hash of the client id and the environment, **encrypted with `Crypt` before it goes to the cache** (the cache store is the database). The token port lives in the Shipping package (`TokenStore`, adapter-neutral); the app implements it. A token is never logged, never in a snapshot, never in a queue payload. VERIFY BN-11: whether a new session invalidates the old token (it decides whether concurrent requests may share one).
+- **Hosts:** unchanged. `BoxNowDescriptor::hosts()` already allows the API host (default `api-production.boxnow.bg`, `api-stage.boxnow.bg`, editable only within `boxnow.bg` / `boxnow.gr`) and the list host; the allowlist is per calling courier and refuses redirects. The paths `/api/v1/delivery-requests`, `/api/v1/parcels/{id}/label.pdf`, `/api/v1/parcels/{id}:cancel`, `/api/v1/labels:search`, `/api/v1/origins` pass the existing path check (`:` is allowed; `..` and `//` are not).
+- **Timeouts and retries:** create and cancel: `CallKind::ADMIN` (15 s), `HttpCall::write` (never retried by the client). Token, origins, label, `labels:search`: `HttpCall::read` (retried twice on connect errors and 502/503/504, not on a timeout). A label is binary: the 5 MB response cap is enough for a label; a merged PDF of the parcels of one voucher (at most 10) stays well under it (VERIFY the size of one label, BN-7).
+- **Never a blind retry of `delivery-requests`:** by §15.4 only a 401, after a token refresh, is repeated, once.
+- **Logging:** only the client's existing line (carrier, operation name, status, duration, correlation id). The service logs the shipment id, the state and the closed error code; **never a URL, body, header, name, phone or e-mail.**
+- **Snapshots:** the request snapshot is stored without contact fields and without any header (§15.3); the response snapshot is a whitelist; both pass `CourierRedactor` (built in COUR-1b.1) as the last net. Pruned at 90 days (§11, `shipments:prune-snapshots`, a daily schedule entry).
+- **Files:** labels are on the **private** disk (`shipments/<yyyy>/<mm>/<id>.pdf`), served only through a controller that checks `order_manage` and sends `Content-Disposition: inline`, `Cache-Control: no-store`. A label holds a name and a locker, so it is **pruned with the snapshots, 90 days after the shipment reached a final state**; a reprint after that fetches it again from BOX NOW (`label.pdf` is a read, BN-7).
+- **Permissions:** create, cancel, print, manual number, resolving `unknown`: `order_manage` (as §6.7; no new permission). Courier settings: `settings_manage`. A merchant without `order_manage` sees no block and the label route answers 403.
+- **Audit:** every create, cancel, resolve, manual number and locker change writes an activity-journal entry with the shipment id and carrier; never the recipient.
+
+### 15.9 Stages (coder tasks)
+
+Each task is small, useful alone, ends with a report and the targeted tests listed. None commits without the owner. Never the full suite; one test process at a time. Migrations: run on the dev database and read back with `SHOW CREATE TABLE` (CLAUDE.md); check for partial state before re-running a failed one (rule 6). Short names are checked before writing (rule 5).
+
+| Stage | Goal (useful alone) | Main files | Targeted tests | Must not touch |
+|---|---|---|---|---|
+| **COUR-3a.1 — Tracking writer, the setting, the manual field** | `OrderTrackingRecorder` (+ amended E6 text), the `CourierOptions` mechanism, the per-courier `waybills` (default `manual`) and `cod_accounting` options on the «Куриери» page, the manual «Номер на товарителница» action, `TrackingLinks` + the port, the link in the admin and account order views. **Alone it already gives the owner the manual field and the link.** | `app/Services`, `app/Couriers/CourierSettings`, `CouriersSettings` page, `OrderResource` (one action + one infolist entry), Shipping (2 small contracts), `CourierBoxNow` (options + tracking URL) | recorder: set / manual edit allowed in `placed`, `confirmed`, `shipped` and refused in `delivered`, `cancelled`, `refunded`; a clear with source `shipment_cancelled` accepted in **every** status (also `cancelled`, `refunded`), and a clear with another source refused there; event written once; option default, unknown stored value → default, `one_click` hidden without a gateway; the field validates the pattern, one number per order; the link is built and escaped; no secret in the form | the Order package, checkout, shipments |
+| **COUR-3a.2 — Shipments package and tables** | the package (aggregate, states that refuse bad transitions, repository, persistence), the tables of §15.3 with the generated `live_key`, `shipment_events`; no courier, no UI | `packages/EasyCo/Shipments`, migrations, `composer.json` path repo | each transition and each refusal; unique `(order_id, attempt)` and `live_key` both reject a second live shipment (read by SQLSTATE + driver code, **on MySQL and SQLite**); a cancelled / failed shipment allows attempt + 1; CHECKs; identifier lengths; `SHOW CREATE TABLE` read back | everything outside the package and its migrations |
+| **COUR-3a.3 — BOX NOW gateway** | `ShipmentRequest` / `CreatedShipment` widened, `BoxNowGateway` (token, origins, create, cancel, label, merged labels), the `TokenStore` port (app: encrypted cache), the money edge function, the closed-error mapper, the redacted snapshots | `Shipping` contracts, `CourierBoxNow`, `app/Couriers` (token store) | recorded stage responses through a fake `CourierHttp`: every row of the §15.4 table, 401 → one refresh, money formatting without floats, currency refusal, a response with extra fields is whitelisted, no secret in any exception or snapshot, the allowlist accepts the new paths and refuses others | the service, the UI |
+| **COUR-3a.4 — ShipmentService** | `ShipmentService::create / cancel / resolve`, the lock, the attempt row before the call, classification, label storage on the private disk, the tracking recorder call, hooks + Hook Reference, journal; works against a fake gateway; `create()` takes one order id + staff id + source (bulk-ready, no bulk built) | `app/Services` or `app/Shipments`, `routes` (label stream), Hook Reference doc | double click → one shipment; a concurrent pair → one (two processes against the DB); timeout → `unknown`, no second call; 4xx → `failed`, a new attempt allowed; resolve both ways; label failure leaves `created`; cancel clears the number; snapshots carry no contact field | the Order package, UI |
+| **COUR-3a.5 — The order block** | the one-click block (three sizes, «Промени», locker change with the snapshot rewrite, nearby-locker suggestions, green number, red cancel, the `unknown` resolution, the COD receipt hint), the sender profile and warehouse on the settings page, `lang/bg|en/shipments.php` | `OrderResource` (the block), `CouriersSettings`, lang | the block only when mode = one click + enabled + gateway + BOX NOW locker order; **creation buttons only in `confirmed`**; in `shipped` the block shows number, print and cancel and **no** creation button; in `placed` no block; in `cancelled` / `refunded` read-only (cancel only for a live voucher); buttons disabled after `created`, enabled after cancel; the locker change rewrites both stores; suggestions are active, offerable, same courier, sorted; every closed code has a message in both languages; permission gate; the Playwright check on a real order (local) | checkout, other couriers |
+| **COUR-3a.6 — Order interplay and attention** | the order-edit guard (**refuse edits while a voucher is live**); the cancel dialog tick «Анулирай и ваучера» (**ticked by default**); `ShipmentUnknownOutcomeSource`, `CourierAuthFailedSource`. **Nothing sets «Изпратена».** | `OrderResource` (cancel dialog), the order editor services, 2 sources, `AppServiceProvider` tag | an edit of lines, discount, shipping or delivery with a live voucher is refused and allowed after cancel; notes, status moves, refunds and payment confirmation are unaffected; **creating, cancelling or resolving a voucher never changes the order status**; cancel with the tick runs the voucher cancel after the order's commit, **the order is then `cancelled` and the tracking number is cleared (the recorder's `shipment_cancelled` exception), with `order.tracking_recorded` fired once** (`source = shipment_cancelled`, `number = null`); a voucher cancelled in a `refunded` order clears it the same way; a failed voucher cancel leaves the order cancelled and raises the item; auth failure raises the item once and clears | the Order aggregate |
+
+**Hooks (item 11):** two small order-side tasks, **ORD-H1** (event context on the existing order hooks) and **ORD-H2** (Hook Reference corrections), are cut in §15.13.7; they have no courier dependency and should precede 3a.1. Every stage above also carries one hook test per event it adds (§15.13.7). **Bulk is not a stage** (version 2).
+
+**COUR-3b (webhooks / statuses) stays after launch.** It is **not cheap and not needed now**: BOX NOW's signature scheme, the registration of the URL and the event list are unknown (Q-BN3), and in COUR-3a statuses are staff-driven. What COUR-3a leaves for it is free: the `shipment_events` table, `source = webhook`, the `carrier_status` column, and the dedupe key.
+
+### 15.10 Hook Reference additions
+
+**Superseded by §15.13** (the full event design: the existing order and refund hooks, the gaps, the rules, the four events built here and the two reserved).
+
+### 15.11 Owner decisions (2026-11-30) and what is left
+
+| Q | Decision | Where it is applied |
+|---|---|---|
+| Q1 | A voucher can be **created only in `confirmed`**. In `shipped` the block is still shown (number, print, cancel) but creation is not offered; in `placed` nothing is offered | §15.5, 3a.5 |
+| Q2 | **Refuse** edits of lines, discount, shipping or delivery while a voucher is live | §15.7, 3a.6 |
+| Q3 | The order's cancel dialog has a **ticked «Анулирай и ваучера»** | §15.7, 3a.6 |
+| Q4 | **`OrderTrackingRecorder`** in `app/Services`; the waybill number is an order field shown in the admin and the account area | §15.7, 3a.1 |
+| Q5 | **Bulk is out of scope** (version 2); `ShipmentService::create()` stays per-order callable | §15.5, §15.9 |
+| Q6 | **Dropped**: no default size or weight options; a missing weight uses one documented constant (`FALLBACK_WEIGHT_GRAMS = 1000`, a placeholder) | §15.3 D3, §15.6 |
+| — | «Изпратена» is **never** set automatically; `mark_shipped_on_create` is dropped | §15.7 |
+| — | `invoiceValue` = `amountToBeCollected` = the full order total for COD, `0` for prepaid, as the plugin does, until BOX NOW answers | §15.3 D3, BN-4 |
+
+**No owner question is open.** Already decided before and kept: mode default **manual**; no automatic creation (Q3 of §13.1); labels **A4**; snapshots **90 days**. One reminder: the weight constant (1000 g) is a placeholder, documented in the code and here until the owner picks a rule.
+
+### 15.12 For BOX NOW: VERIFY items (the stage account answers most of them)
+
+| # | To verify | Needed by |
+|---|---|---|
+| BN-1 | API hosts and a stage account; the exact `auth-sessions` request and response (`access_token`, `expires_in`, header `Authorization: Bearer`) | 3a.3 |
+| BN-2 | Does `delivery-requests` reject or de-duplicate a repeated `orderNumber` (which status, which structured error)? Is there a lookup by `orderNumber`? (Q-BN4) | 3a.3 / 3a.4 |
+| BN-3 | May a COD request carry several `items`? How is `amountToBeCollected` applied then? | 3a.5 |
+| BN-4 | **Must `invoiceValue` equal `amountToBeCollected` for a COD order, and may it be `0` for a prepaid one?** (we follow the plugin: equal / 0). What is `items[].value` for? Money format (string or number, decimals), the currency field and accepted currencies, weight unit, `compartmentSize` values, maximum items per request | 3a.3 |
+| BN-5 | The error body: field names, the list of `code`s, the code and status for a locker that is full, closed or unknown, for an invalid origin, for an invalid phone | 3a.3 |
+| BN-6 | Phone and e-mail rules (E.164 only? mobile only? e-mail required?), name length | 3a.3 |
+| BN-7 | Label: formats (A4 / A6), content type, `labels:search` request shape and maximum, label size, whether it is available at once after creation | 3a.3 |
+| BN-8 | Cancel: allowed states, the response, the result of cancelling twice, parcel vs delivery-request cancel | 3a.3 |
+| BN-9 | `GET origins`: the shape (id, name, address, contact) and whether `origin.contactName/Number/Email` are needed beside `locationId` | 3a.3 / 3a.5 |
+| BN-10 | Is the first parcel id the customer-facing and portal-visible number? The public tracking URL pattern | 3a.1 / 3a.3 |
+| BN-11 | Rate limits; does a new auth session invalidate the old token? | 3a.3 |
+| BN-12 | Allowed characters and length of `orderNumber` (our `49#1`), and whether the customer sees it | 3a.3 |
+| BN-13 | Does `destination.locationId` equal the locker list's `id` that we store in `shipping_pickup_points.external_ref`? | 3a.3 |
+| BN-14 | What a locker's `state` (`boxnow-ready` / `only-delivery`) means for a **new** delivery request | 3a.5 |
+
+### 15.13 Hooks (domain events) for later modules
+
+**Why:** the owner wants order documents, the N-18 audit file, reports and tracking pixels to be separate modules that **react** to facts, never code that sits inside the courier or order code. This section supersedes §15.10 and the hook lines of §6.7 (those listed `shipment.created` / `shipment.cancelled` only).
+
+#### 15.13.1 What already exists (V)
+
+- **The mechanism.** `EasyCo\Extensibility` (`Hook::fire()` for actions, `Hook::apply()` for filters, `HookRegistry`). Actions are **contained** (P8a, hooks doc §4): every listener runs in its own `try/catch`, a throw is logged without the arguments and the next listener still runs; the caller never sees it. Hooks are fired from `app/` only, never from a domain package (CLAUDE.md rule 10), **after the transaction closed** (V: `OrderStatusChanger.php:416-438`, `ShippingZoneWriter::create()`). Listeners run **synchronously**; the only real listener today is `SendOrderConfirmation`, which merely dispatches a queued job.
+- **Order and refund facts that are already hooks** (rows in the Hook Reference of `extensibility-design-and-hooks.md` §3):
+
+| Fact a document / the audit file needs | Existing hook | What the payload gives | Verdict |
+|---|---|---|---|
+| order placed | `order.placed(Order)` | the aggregate | covered |
+| any status change | `order.status_changed(Order, from, to)` | both statuses, the order after the change | covered, no actor, time or reason |
+| cancelled (before the goods left) | `order.cancelled(Order, ?reason)` | the reason text | covered; no previous status, no actor, no time |
+| **refused whole order** (the parcel came back) | **none of its own.** The model has no separate "refused" status: a refusal is a cancellation **from `shipped`** (order-lifecycle §1: `cancelled` = called off, refused or lost). It fires `order.status_changed(shipped → cancelled)`, `order.returned` and `order.cancelled` in **one call** | see the three | **derivable, not a gap in events**; a gap in correlation (G1) |
+| partial or full return | `order.returned(Order, Transaction)` | the REFUND `SaleLine`s the call wrote: quantity, amount, `priceableId`, `originatingSaleLineId` (the line returned) | covered for lines, quantities and amounts; no reason, actor or time |
+| refund decided | `order.refund_recorded(Order, PaymentRefund)` | amount, `channel` (cash / bank), breakdown, reason, `refundedBy`, status, `paymentId` (the payment method is one read away) | covered; **`PaymentRefund` has no "recorded at" date** (G3) |
+| refund paid out / cancelled | `order.refund_paid_out`, `order.refund_cancelled` | `paidOutAt`, reference, by whom / `cancelledAt`, reason | covered |
+| payment received, receipt, mismatch | `order.payment_confirmed`, `order.payment_receipt_recorded`, `…_corrected`, `…_mismatch_accepted` | the payment / receipt aggregates | covered |
+| order edited, anonymised | `order.edited(Order, revision)`, `order.anonymised(orderId)` | | covered |
+
+#### 15.13.2 Gaps, each with its fix
+
+| # | Gap | Fix | Task |
+|---|---|---|---|
+| G1 | The status, return and refund hooks carry **no "when / who / why" and no id of the history row**, and the three hooks of one refusal cannot be tied together. A document module would query `order_events` and guess the row. | A small plain value `HookEventContext` (`eventKey` = the `order_events` row id as `oe:<id>`, `occurredAt`, `staffId` (id, not name), `reason`) added as a **trailing** argument to `order.status_changed`, `order.returned`, `order.cancelled`, `order.refund_recorded`, `order.refund_paid_out`, `order.refund_cancelled`. The same context object goes to every hook of one call, so one refusal is one `eventKey` seen three times. Extra trailing arguments change nothing for the one existing listener (it takes fewer parameters), and no signature is removed. | **ORD-H1** |
+| G2 | "Refused" has no event of its own. | **None added** (a second event would duplicate three). The Hook Reference gets one sentence: refused = `order.status_changed` with `from = shipped`, `to = cancelled`, plus `order.returned`. | ORD-H2 (docs) |
+| G3 | `PaymentRefund` has no recorded date (V: no such accessor). | Solved by G1: `occurredAt` of the context. No change to `PaymentRefund`. | ORD-H1 |
+| G4 | Existing hooks pass **aggregates** (`Order`, `PaymentRefund`), which a queued job should not serialise. | A documented rule: a listener passes **ids** to its job (`$order->id()`, `$refund->id()`), exactly as `SendOrderConfirmation` does. The new shipment hooks pass a plain, serialisable snapshot (below). | ORD-H2 (docs) |
+| G5 | The Hook Reference row of `order.payment_confirmed` still says "the exception propagates, per §4", but §4 (P8a) says actions are contained. | Correct the row. | ORD-H2 (docs) |
+| G6 | A refund's **method**: only the channel is on the refund. | Not a gap: the payment method is `Payment` by `paymentId()`; documented in the row. | ORD-H2 |
+
+Nothing else is missing for documents or the N-18 file: **cancelled, refused, partially returned (lines, quantities, amounts) and refunded (channel, amount, date through the context)** are all covered once ORD-H1 is in.
+
+#### 15.13.3 Rules for every new hook (R1–R7)
+
+1. **Fired by the app layer** (`ShipmentService`, `OrderTrackingRecorder`, later the R4b importer), never by the `Shipments` package or an adapter.
+2. **After commit, always.** The firing is wrapped in `DB::afterCommit()`: with no transaction open it runs at once; inside an outer transaction (a test, a future caller) it waits for the outermost commit and is **dropped on a rollback**. The service itself never holds a transaction across a courier call (§6.3), so a hook can never describe something the database does not hold.
+3. **Once per fact, and safe to receive twice.** Each hook carries `eventKey`: the id of the history row written in the same transaction (`shpe:<id>` from `shipment_events`, `oe:<id>` from `order_events`). The key is unique and stable. Listeners **must** key their work on it (a queued job can be retried; a module can be registered twice).
+4. **A failing listener changes nothing.** The registry already contains a throw (P8a). The admin action has finished before the hook fires.
+5. **A slow listener must not hold the request.** PHP cannot bound a synchronous listener, so the rule is: **a listener validates and dispatches a queued job, nothing else** (the `SendOrderConfirmation` pattern). A listener that does real work inline fails review. The queue is the database queue; after changing a job class `php artisan queue:restart` is run (CLAUDE.md).
+6. **Payload = ids and a plain snapshot.** Never credentials, a token or a header. **No recipient name, phone or e-mail**, no address: a listener that needs them reads the order by `orderId` through the order's own reader and gets the anonymised values automatically after retention (§11). Staff are ids, not names.
+7. **Registered in `HookRegistry` and written in the Hook Reference in the same commit** as the call site (CLAUDE.md rule 10); a small test fails when a `shipment.*` / `order.tracking_recorded` name is fired in `app/` and has no row in the document.
+
+**The two plain payload values** (sketch; both are `final readonly`, JSON-serialisable, no framework):
+
+```php
+// app/Hooks — shared by the order hooks (ORD-H1) and the shipment hooks
+final readonly class HookEventContext { public string $eventKey; public DateTimeImmutable $occurredAt; public ?string $staffId; public ?string $reason; }
+
+// Shipments package — the only thing a shipment hook passes about the shipment
+final readonly class ShipmentSnapshot {
+    public string $id; public string $orderId; public string $carrierCode; public int $attempt; public string $reference;
+    public string $state;                 // created | failed | unknown | cancelled
+    public ?string $externalId; public ?string $trackingNumber;
+    public string $destinationKind; public ?string $destinationRef;   // a locker reference is a public location, not personal data
+    public ?int $codMinor; public string $currency; public ?int $declaredValueMinor;
+    public int $weightGrams; public int $parcelCount;
+    /** @var list<array{seq:int, externalParcelId:?string, trackingNumber:?string, sizeCode:?string, weightGrams:int}> */
+    public array $parcels;
+    public ?string $errorCode; public ?string $createdBy; public DateTimeImmutable $createdAt;
+}
+```
+
+#### 15.13.4 The events built in COUR-3a
+
+| Hook (`Hook::fire`) | Signature | Fires when | Does **not** fire when | `eventKey` |
+|---|---|---|---|---|
+| **`shipment.created`** | `(ShipmentSnapshot $shipment, string $source, HookEventContext $ctx)`; `$source` = `click` \| `resolved` (a later bulk would add `bulk`) | the shipment reached `created` and was committed: a size button, or staff resolving an `unknown` as «Създаден е». One call **per shipment**, with all its parcels in the snapshot | a refusal, `failed`, `unknown`; **not held back by a label failure** (the label is a separate step); creating a voucher never touches the order's status | `shpe:<id>` of the `created` / `resolved_created` event |
+| **`shipment.creation_failed`** | `(ShipmentSnapshot $shipment, string $outcome, string $source, HookEventContext $ctx)`; `$outcome` = `failed` \| `unknown`; `$source` = `click` \| `resolved` | an attempt row existed and ended `failed` or `unknown`, **and** when staff resolve an `unknown` as «Не е създаден» (`failed`, source `resolved`). `errorCode` in the snapshot is a **closed code** (§15.6), never the courier's text | a local refusal before any row (bad phone, locker gone, COD unclear): nothing was attempted, the admin sees a message only | `shpe:<id>` |
+| **`shipment.cancelled`** | `(ShipmentSnapshot $shipment, HookEventContext $ctx)` | every parcel answered cancel and the shipment became `cancelled`. `ctx` holds who and when | a partial or timed-out cancel (state `cancel_requested`: no fact yet); a refused cancel | `shpe:<id>` |
+| **`order.tracking_recorded`** | `(string $orderId, ?string $carrierCode, ?string $number, ?string $previous, string $source, ?string $shipmentId, HookEventContext $ctx)`; `$source` = `manual` \| `shipment_created` \| `shipment_cancelled` | `OrderTrackingRecorder` committed a **change** of `orders.tracking_number`: a number typed in **manual mode** (the "waybill number entered manually" event), a number set by a created voucher, a number cleared by a voucher cancel (accepted in **every** order status, also `cancelled` / `refunded`, as the recorder's one exception), or a manual correction (only in `placed`, `confirmed`, `shipped`). This is the **order-side** fact, because manual mode creates no shipment row | the same number written again (no change); a refused write (a set or a manual edit in `delivered` / `cancelled` / `refunded`) | `oe:<id>` of the `TRACKING_RECORDED` event |
+
+**Why `order.tracking_recorded` and not `shipment.waybill_entered`:** in manual mode there is no shipment, so a shipment hook could not fire; and the recorder is the one place that writes the number, so one hook there covers manual entry, creation and cancellation without a second code path. A module that wants "a voucher was made" listens to `shipment.created`; one that wants "the order now has / lost a tracking number" (a tracking pixel, the shipped mail M3) listens to `order.tracking_recorded`.
+
+**Label printed: not built, on purpose.** The server only knows a label was **opened** (an inline PDF); it cannot know it was printed, and every reprint would fire it. The history row `label_stored` in `shipment_events` records that the file exists. A `shipment.label_opened` hook can be added later if a module really needs "who opened it".
+
+#### 15.13.5 Reserved, not built, not fired in COUR-3a
+
+| Hook | Signature (fixed now so modules can plan) | Owner stage |
+|---|---|---|
+| `shipment.status_changed` | `(ShipmentSnapshot $shipment, ?string $from, string $to, string $source, HookEventContext $ctx)`; `$source` = `webhook` \| `poll` \| `staff`; fired once per **forward** change of `carrier_status`, after commit, `eventKey` = `shpe:<id>` | COUR-3b (BOX NOW webhooks), COUR-5 |
+| `shipment.cod_remitted` | `(ShipmentSnapshot $shipment, CodRemittance $remittance, HookEventContext $ctx)`; `CodRemittance` = `reportId`, `collectedMinor`, `feeMinor`, `netMinor`, `remittedOn`; fired by the **R4b importer** once per shipment per courier report line, `eventKey` = `rem:<reportId>:<externalId>` | R4b (§9.2) |
+
+**The link to R4b.** `shipment.cod_remitted` is the courier-side fact ("the courier paid us for shipment X in report Y"). The **money fact for the order** is not duplicated: the R4b importer confirms the order's COD payment through the existing `OrderPaymentConfirmer`, which already fires `order.payment_confirmed`. The facts R4b needs are already in the design: `shipments.external_id`, `shipment_events.cod_collected_minor`, and `shipment_events.source`. A reserved hook is **not** added to the Hook Reference table (the table lists call sites that exist); it is listed here until it is built.
+
+#### 15.13.6 Hook Reference rows to add (same commit as the code)
+
+| Hook | Type | Fired from | Signature | Purpose |
+|---|---|---|---|---|
+| `shipment.created` | Action | `App\Shipments\ShipmentService::create()` / `::resolveCreated()`, after commit | `(ShipmentSnapshot, string $source, HookEventContext)` | A voucher exists. One call per shipment with its parcels. No listener registered. Listeners key on `$ctx->eventKey` and dispatch a queued job. |
+| `shipment.creation_failed` | Action | `App\Shipments\ShipmentService::create()` / `::resolveNotCreated()`, after commit | `(ShipmentSnapshot, string $outcome, string $source, HookEventContext)` | An attempt ended `failed` or `unknown`; closed error code only. No listener registered. |
+| `shipment.cancelled` | Action | `App\Shipments\ShipmentService::cancel()`, after commit | `(ShipmentSnapshot, HookEventContext)` | A voucher was cancelled at the courier. No listener registered. |
+| `order.tracking_recorded` | Action | `App\Services\OrderTrackingRecorder`, after commit | `(string $orderId, ?string $carrierCode, ?string $number, ?string $previous, string $source, ?string $shipmentId, HookEventContext)` | The order's tracking number changed (manual entry, voucher created, voucher cancelled, correction). No listener registered. |
+
+ORD-H1 also edits the six existing rows listed in G1 (a trailing `HookEventContext` argument) and ORD-H2 edits the rows of G2, G4, G5, G6.
+
+#### 15.13.7 Changes to the stage cut and the targeted tests
+
+Two small order-side tasks are **new** (they have no courier dependency and can run before or beside COUR-3a):
+
+| Stage | Goal | Targeted tests | Must not touch |
+|---|---|---|---|
+| **ORD-H1 — Event context on the order hooks** | `HookEventContext` (app) and a trailing argument on `order.status_changed`, `order.returned`, `order.cancelled`, `order.refund_recorded`, `order.refund_paid_out`, `order.refund_cancelled`; the recorder/changer return the `order_events` row ids they write so the context is built from the real row | one test **per hook**: it fires once, after commit, with the documented payload and a context whose `eventKey` is the real `order_events` row id, `occurredAt` and `staffId` match that row; a refusal (full cancel from `shipped`) gives the **same** `eventKey` on `status_changed`, `returned` and `cancelled`; a rolled-back call fires nothing; a throwing listener leaves the order change in place | the Order and Payment packages, the order flow's behaviour |
+| **ORD-H2 — Hook Reference corrections** | the docs of G2, G4, G5, G6; the small "every fired `shipment.*` / `order.tracking_recorded` name has a row" test | the coverage test; no other test | code |
+
+In the existing COUR-3a stages (§15.9) one **hook test per new event** is added to the targeted tests (each asserts: fires **once**, **after commit** (not when an outer transaction rolls back), with the **documented payload** and no personal field, with a stable `eventKey`; and that a throwing listener leaves the action done):
+- **3a.1:** `order.tracking_recorded` for manual entry (`source = manual`), a correction, and the no-op (no event).
+- **3a.6:** cancelling an order with the tick fires `order.tracking_recorded` **once** (`source = shipment_cancelled`, `number = null`) although the order is already `cancelled`; a set or manual edit in `cancelled` / `refunded` fires nothing.
+- **3a.4:** `shipment.created` (`click` and `resolved`), `shipment.creation_failed` (`failed`, `unknown`, resolved-not-created), `shipment.cancelled`, and `order.tracking_recorded` with `shipment_created` / `shipment_cancelled`; no `shipment.created` after a refusal or a label failure.
+
+**Not in COUR-3a:** `shipment.status_changed` and `shipment.cod_remitted` (reserved), a `shipment.label_*` hook, and the `shipment.request` filter of §6.7 (no real user yet).
