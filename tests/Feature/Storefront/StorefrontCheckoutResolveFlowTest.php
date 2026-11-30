@@ -51,6 +51,12 @@ class StorefrontCheckoutResolveFlowTest extends TestCase
             'picker_resolve_nopoints_says_the_courier_has_nothing_in_the_place',
             'picker_resolve_a_typed_office_is_sent_under_the_courier_code',
             'place_key_and_confident_match',
+            // COUR-2a.7
+            'acct_resolve_one_match_without_a_saved_point_seeds_the_place_of_the_saved_street_address_for_an_office',
+            'acct_resolve_one_match_without_a_saved_point_seeds_the_place_for_a_locker',
+            'acct_resolve_one_match_without_a_saved_point_does_not_seed_over_the_customers_own_typing',
+            'acct_resolve_one_match_without_a_saved_point_does_not_seed_after_new_address_is_pressed',
+            'acct_resolve_without_a_saved_point_a_seed_without_a_confident_match_is_taken_back',
         ];
 
         return array_combine($names, array_map(static fn (string $name): array => [$name], $names));

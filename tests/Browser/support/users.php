@@ -11,6 +11,7 @@
  *       two          two saved street addresses (Харманли, and Стара Загора 6000), the first one the default
  *       nopost       one saved street address WITHOUT a postcode (the account's address form allows it)
  *       savedoffice  one saved street address plus one saved Speedy office address (COUR-2a.5, Step 0)
+ *       haskovo      ONE saved street address (Хасково, 6300, Хасково) and NO saved pick-up address: COUR-2a.7
  *       odd          one saved street address whose city is only the START of a place name («Харман»): no confident match, the hint
  *       ambiguous_a  one saved street address in the FIRST of two same-named places (postcode and region of that one)
  *       ambiguous_b  the same for the SECOND place
@@ -121,6 +122,7 @@ try {
     $nopost = $makeCustomer('nopost');
     $savedoffice = $makeCustomer('office');
     $odd = $makeCustomer('odd');
+    $haskovo = $makeCustomer('haskovo');
     $ambiguousA = $makeCustomer('ambia');
     $ambiguousB = $makeCustomer('ambib');
     $ambiguousNone = $makeCustomer('ambin');
@@ -147,6 +149,7 @@ try {
         ),
     ]);
 
+    $saveAll($haskovo, [$street($haskovo['account_id'], 'Хасково', '6300', 'Хасково', 'ул. Тестова 1')]);
     $saveAll($odd, [$street($odd['account_id'], 'Харман', '6450', 'Хасково', 'ул. Тестова 1')]);
 
     // two settlements with the same name in different regions, both with a Speedy office: the postcode (and the region) tell them apart
@@ -176,6 +179,7 @@ try {
         'nopost' => ['email' => $nopost['email'], 'password' => $nopost['password']],
         'savedoffice' => ['email' => $savedoffice['email'], 'password' => $savedoffice['password']],
         'odd' => ['email' => $odd['email'], 'password' => $odd['password']],
+        'haskovo' => ['email' => $haskovo['email'], 'password' => $haskovo['password']],
         'ambiguous_a' => ['email' => $ambiguousA['email'], 'password' => $ambiguousA['password']],
         'ambiguous_b' => ['email' => $ambiguousB['email'], 'password' => $ambiguousB['password']],
         'ambiguous_none' => ['email' => $ambiguousNone['email'], 'password' => $ambiguousNone['password']],
