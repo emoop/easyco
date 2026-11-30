@@ -6,7 +6,9 @@ use App\Enums\OrderEventType;
 use App\Services\Exceptions\OperationKeyReusedException;
 use App\Services\Exceptions\RefundTransitionRefusedException;
 use DateTimeImmutable;
-use EasyCo\Extensibility\Hook;
+use App\Hooks\AfterCommit;
+use App\Hooks\HookEventContext;
+use App\Models\OrderEventModel;
 use EasyCo\OperationalSales\Contracts\TransactionRepository;
 use EasyCo\OperationalSales\Enums\Channel;
 use EasyCo\OperationalSales\Enums\SaleLineType;
@@ -78,7 +80,7 @@ final class RefundStatusChanger
     {
         $hash = $operationKey !== null ? RefundOperationFingerprint::forPayout($refundId, $paidOutAt, $reference, $note) : null;
 
-        return $this->run($refundId, $operationKey, $hash, function (PaymentRefund $refund, Order $order) use ($paidOutAt, $reference, $note, $occurredAt, $operationKey, $hash): void {
+        return $this->run($refundId, $operationKey, $hash, function (PaymentRefund $refund, Order $order) use ($paidOutAt, $reference, $note, $occurredAt, $operationKey, $hash): OrderEventModel {
             $staff = $this->staffActor->current();
 
             try {
@@ -89,7 +91,7 @@ final class RefundStatusChanger
 
             $this->refunds->save($refund);
 
-            $this->events->record(
+            return $this->events->record(
                 orderId: $order->id(),
                 type: OrderEventType::REFUND_PAID_OUT,
                 fromStatus: null,
@@ -113,7 +115,7 @@ final class RefundStatusChanger
     {
         $hash = $operationKey !== null ? RefundOperationFingerprint::forCancellation($refundId, $reason) : null;
 
-        return $this->run($refundId, $operationKey, $hash, function (PaymentRefund $refund, Order $order) use ($reason, $occurredAt, $operationKey, $hash): void {
+        return $this->run($refundId, $operationKey, $hash, function (PaymentRefund $refund, Order $order) use ($reason, $occurredAt, $operationKey, $hash): OrderEventModel {
             $staff = $this->staffActor->current();
 
             // The state and the reason are checked by the domain BEFORE anything is written.
@@ -127,7 +129,7 @@ final class RefundStatusChanger
 
             $this->refunds->save($refund);
 
-            $this->events->record(
+            return $this->events->record(
                 orderId: $order->id(),
                 type: OrderEventType::REFUND_CANCELLED,
                 fromStatus: null,
@@ -147,7 +149,7 @@ final class RefundStatusChanger
      * permission, replay, then run $transition (which changes the refund and writes
      * its one event) — all in one transaction; the hook fires after the commit.
      *
-     * @param  callable(PaymentRefund, Order): void  $transition
+     * @param  callable(PaymentRefund, Order): OrderEventModel  $transition  returns the order_events row it wrote (ORD-H1: the hook's context)
      */
     private function run(string $refundId, ?string $operationKey, ?string $hash, callable $transition, string $hook, bool $afterDuplicateKey = false): OrderReturnResult
     {
@@ -175,9 +177,9 @@ final class RefundStatusChanger
                     }
                 }
 
-                $transition($refund, $order);
+                $event = $transition($refund, $order);
 
-                return ['replayed' => false, 'refund' => $refund, 'order' => $order];
+                return ['replayed' => false, 'refund' => $refund, 'order' => $order, 'context' => HookEventContext::fromEvent($event)];
             });
         } catch (QueryException $exception) {
             // The UNIQUE (order_id, operation_key) is the backstop behind the lock: a concurrent
@@ -193,7 +195,7 @@ final class RefundStatusChanger
             return OrderReturnResult::replayed($result['refund']);
         }
 
-        Hook::fire($hook, $result['order'], $result['refund']);
+        AfterCommit::fire($hook, $result['order'], $result['refund'], $result['context']);
 
         return OrderReturnResult::performed($result['refund']);
     }

@@ -11,7 +11,8 @@ use App\Services\Exceptions\ReturnAnnouncedDateException;
 use App\Settings\StoreTimezone;
 use Closure;
 use DateTimeImmutable;
-use EasyCo\Extensibility\Hook;
+use App\Hooks\AfterCommit;
+use App\Hooks\HookEventContext;
 use EasyCo\OperationalSales\Contracts\SaleLineRepository;
 use EasyCo\OperationalSales\Enums\SaleLineType;
 use EasyCo\OperationalSales\SaleLine;
@@ -393,7 +394,7 @@ final class OrderStatusChanger
         $operationKey = $refundRequest?->operationKey;
 
         try {
-            /** @var array{replayed?: bool, refundId?: ?string, order?: Order, returnTransaction?: ?Transaction, from?: ?OrderStatus, to?: ?OrderStatus, outcome?: ?OrderRefundOutcome} $result */
+            /** @var array{replayed?: bool, refundId?: ?string, order?: Order, returnTransaction?: ?Transaction, from?: ?OrderStatus, to?: ?OrderStatus, outcome?: ?OrderRefundOutcome, context?: ?HookEventContext} $result */
             $result = DB::transaction(fn (): array => $this->performReturnLocked($orderId, $occurredAt, $reason, $refundRequest, $operationKey, $payloadHash, $legalStartingStatuses, $refusalException, $resolveLines));
         } catch (QueryException $exception) {
             // The UNIQUE (order_id, operation_key) is the backstop behind the order
@@ -412,15 +413,21 @@ final class OrderStatusChanger
             );
         }
 
+        // ORD-H1: ONE call = ONE context, built from the order_events row this call wrote (the status change when there is one,
+        // else the return): the same eventKey on every hook below, so one refusal is recognisable as one fact. AfterCommit: the
+        // hooks wait for the outermost transaction and are dropped on a rollback (with none open they fire at once, as before).
+        /** @var HookEventContext $context */
+        $context = $result['context'];
+
         if ($result['returnTransaction'] !== null) {
-            Hook::fire('order.returned', $result['order'], $result['returnTransaction']);
+            AfterCommit::fire('order.returned', $result['order'], $result['returnTransaction'], $context);
         }
 
         if ($result['to'] !== null) {
-            Hook::fire('order.status_changed', $result['order'], $result['from'], $result['to']);
+            AfterCommit::fire('order.status_changed', $result['order'], $result['from'], $result['to'], $context);
 
             if ($result['to'] === OrderStatus::CANCELLED) {
-                Hook::fire('order.cancelled', $result['order'], $reason);
+                AfterCommit::fire('order.cancelled', $result['order'], $reason, $context);
             }
         }
 
@@ -432,10 +439,10 @@ final class OrderStatusChanger
         $recorded = $result['outcome']?->refund();
 
         if ($recorded !== null) {
-            Hook::fire('order.refund_recorded', $result['order'], $recorded);
+            AfterCommit::fire('order.refund_recorded', $result['order'], $recorded, $context);
 
             if ($recorded->status() === PaymentRefundStatus::COMPLETED) {
-                Hook::fire('order.refund_paid_out', $result['order'], $recorded);
+                AfterCommit::fire('order.refund_paid_out', $result['order'], $recorded, $context);
             }
         }
 
@@ -530,6 +537,7 @@ final class OrderStatusChanger
         $entries = $resolveLines($order, $saleLines);
 
         $returnTransaction = null;
+        $returnedEvent = null;
         $keyWritten = false;
         $zero = Money::zero($order->currency());
         $totalRefundAmount = $zero;
@@ -578,7 +586,7 @@ final class OrderStatusChanger
             );
             $totalRefundAmount = $breakdown->total();
 
-            $this->events->record(
+            $returnedEvent = $this->events->record(
                 orderId: $orderId,
                 type: OrderEventType::RETURNED,
                 fromStatus: null,
@@ -607,6 +615,7 @@ final class OrderStatusChanger
 
         $from = null;
         $to = null;
+        $statusEvent = null;
 
         if ($allEmptied) {
             $from = $lockedStatus;
@@ -620,7 +629,7 @@ final class OrderStatusChanger
 
             $this->orders->save($order);
 
-            $this->events->record(
+            $statusEvent = $this->events->record(
                 orderId: $orderId,
                 type: OrderEventType::STATUS_CHANGED,
                 fromStatus: $from,
@@ -696,6 +705,8 @@ final class OrderStatusChanger
             'from' => $from,
             'to' => $to,
             'outcome' => $outcome,
+            // ORD-H1: the one context of this call: the status change when the call wrote one, else the return
+            'context' => ($statusEvent ?? $returnedEvent) === null ? null : HookEventContext::fromEvent($statusEvent ?? $returnedEvent),
         ];
 }
 
@@ -723,7 +734,7 @@ final class OrderStatusChanger
             throw new InvalidArgumentException('OrderStatusChanger: orderId must not be empty.');
         }
 
-        /** @var array{order: Order, from: OrderStatus, to: OrderStatus, confirmedPayment: ?Payment}|null $result */
+        /** @var array{order: Order, from: OrderStatus, to: OrderStatus, confirmedPayment: ?Payment, context: HookEventContext}|null $result */
         $result = DB::transaction(function () use ($orderId, $target, $occurredAt, $note, $guard, $afterTransition): ?array {
             $order = $this->orders->findByIdForUpdate($orderId);
 
@@ -759,7 +770,7 @@ final class OrderStatusChanger
 
             $this->orders->save($order);
 
-            $this->events->record(
+            $event = $this->events->record(
                 orderId: $orderId,
                 type: OrderEventType::STATUS_CHANGED,
                 fromStatus: $from,
@@ -771,7 +782,7 @@ final class OrderStatusChanger
 
             $confirmedPayment = $afterTransition !== null ? $afterTransition($order) : null;
 
-            return ['order' => $order, 'from' => $from, 'to' => $target, 'confirmedPayment' => $confirmedPayment];
+            return ['order' => $order, 'from' => $from, 'to' => $target, 'confirmedPayment' => $confirmedPayment, 'context' => HookEventContext::fromEvent($event)];
         });
 
         if ($result === null) {
@@ -781,10 +792,11 @@ final class OrderStatusChanger
         // AFTER the commit, and only after it (§12): always for the
         // transition itself; additionally for the payment, only when R10
         // actually confirmed one.
-        Hook::fire('order.status_changed', $result['order'], $result['from'], $result['to']);
+        AfterCommit::fire('order.status_changed', $result['order'], $result['from'], $result['to'], $result['context']);
 
         if ($result['confirmedPayment'] !== null) {
-            Hook::fire('order.payment_confirmed', $result['confirmedPayment']);
+            // after the same commit and in the same order as the transition hook above (ORD-H1: AfterCommit keeps both together)
+            AfterCommit::fire('order.payment_confirmed', $result['confirmedPayment']);
         }
     }
 

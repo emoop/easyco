@@ -6,7 +6,8 @@ use App\Enums\OrderEventType;
 use App\Services\Exceptions\MoneyOnlyRefundRefusedException;
 use App\Services\Exceptions\OperationKeyReusedException;
 use DateTimeImmutable;
-use EasyCo\Extensibility\Hook;
+use App\Hooks\AfterCommit;
+use App\Hooks\HookEventContext;
 use EasyCo\Order\Contracts\OrderRepository;
 use EasyCo\Payment\Contracts\PaymentRefundRepository;
 use EasyCo\Payment\Enums\PaymentRefundStatus;
@@ -112,7 +113,7 @@ final class MoneyOnlyRefunder
                 $outcome = $this->refunder->refundMoneyOnly($orderId, $breakdown, trim($request->reason), $request->channel);
                 $refund = $outcome->refund();
 
-                $this->events->record(
+                $event = $this->events->record(
                     orderId: $orderId,
                     type: $refund->status() === PaymentRefundStatus::OWED ? OrderEventType::REFUND_OWED : OrderEventType::REFUNDED,
                     fromStatus: null,
@@ -125,7 +126,7 @@ final class MoneyOnlyRefunder
                     paymentRefundId: $refund->id(),
                 );
 
-                return ['replayed' => false, 'order' => $order, 'refund' => $refund];
+                return ['replayed' => false, 'order' => $order, 'refund' => $refund, 'context' => HookEventContext::fromEvent($event)];
             });
         } catch (QueryException $exception) {
             // The UNIQUE (order_id, operation_key) is the backstop behind the lock: a concurrent
@@ -141,10 +142,11 @@ final class MoneyOnlyRefunder
             return OrderReturnResult::replayed($result['refundId'] !== null ? $this->paymentRefunds->findById($result['refundId']) : null);
         }
 
-        Hook::fire('order.refund_recorded', $result['order'], $result['refund']);
+        // ORD-H1: one context for both hooks, from the refund's own order_events row; after the outermost commit only
+        AfterCommit::fire('order.refund_recorded', $result['order'], $result['refund'], $result['context']);
 
         if ($result['refund']->status() === PaymentRefundStatus::COMPLETED) {
-            Hook::fire('order.refund_paid_out', $result['order'], $result['refund']);
+            AfterCommit::fire('order.refund_paid_out', $result['order'], $result['refund'], $result['context']);
         }
 
         return OrderReturnResult::performed($result['refund']);

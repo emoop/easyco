@@ -95,6 +95,9 @@ final class OrderEventRecorder
      * `$paymentId` / `$paymentReceiptId` (refunds R4a) point a payment-receipt event at its payment and
      * its receipt (real FKs, like `$paymentRefundId`).
      *
+     * Returns the row it wrote, so a caller that fires a hook can build the hook's HookEventContext from the REAL row
+     * (ORD-H1: `oe:<id>`, `occurred_at`, `staff_id`, `reason`). Callers that only record may ignore it.
+     *
      * @throws InvalidArgumentException If only one of the two statuses is set,
      *   or if a NOTE_ADDED event carries a status change or a blank note,
      *   or if an announced-return day is given to any event but RETURNED.
@@ -113,7 +116,7 @@ final class OrderEventRecorder
         ?string $announcedReturnOn = null,
         ?string $paymentId = null,
         ?string $paymentReceiptId = null,
-    ): void {
+    ): OrderEventModel {
         if ($announcedReturnOn !== null && $type !== OrderEventType::RETURNED) {
             throw new InvalidArgumentException('OrderEventRecorder: an announced-return date belongs to a returned event only.');
         }
@@ -147,7 +150,7 @@ final class OrderEventRecorder
 
         $staff = $this->staffActor->current();
 
-        OrderEventModel::create([
+        return OrderEventModel::create([
             'order_id' => $orderId,
             'type' => $type->value,
             'from_status' => $fromStatus?->value,
