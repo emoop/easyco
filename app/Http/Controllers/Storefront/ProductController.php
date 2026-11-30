@@ -79,7 +79,7 @@ final class ProductController extends Controller
             'below' => \App\Storefront\Below\BelowView::forProduct(
                 $belowCompiled,
                 $context,
-                static fn (string $source, ?int $entity, string $sort, int $count, string $sizes): array => $reader->homeProducts($source, $entity, $sort, $count, $sizes, null, (int) $product->id),
+                static fn (string $source, ?int $entity, string $sort, int $count, string $sizes): array => $reader->homeProducts($source, $entity, $sort, $count, $sizes, null, (int) $product->id, (int) $product->id),
                 $appearance->catalogGapX(),
                 $appearance->catalogColumns()['phone'],
                 $sections,
