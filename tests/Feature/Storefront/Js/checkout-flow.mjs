@@ -2797,6 +2797,137 @@ const scenarios = {
         cases.forEach((text, i) => assert.equal(placeKey(text), keys[i], JSON.stringify(text)));
     },
 
+    // ----------------------------------------------------------------------------------------------------------------------------------- COUR-2a.7
+    // The form is in «Нов адрес» ONLY because the saved street address does not fit the chosen pick-up method, and the place is empty: it is seeded from the saved
+    // street address chosen just before (its city, never the street / postcode / recipient) and resolved by the one rule. Customer input always wins.
+    // (The harness puts the form in the empty-place state without an input event: what a customer's own typing or «Нов адрес» does is tested separately below.)
+
+    async acct_resolve_one_match_without_a_saved_point_seeds_the_place_of_the_saved_street_address_for_an_office() {
+        const omni = courierRows().find((r) => r.text.startsWith('Омни'));
+        const city = form.elements.city;
+
+        choose(omni.radio);
+        chooseKind('7:address');
+        rowsOf(q('[data-sf-saved-list]'))[1].radio.dispatch('click');   // the second saved street address: Plovdiv 4000
+        await flush();
+        assert.equal(city.value, 'Plovdiv');
+        const street = form.elements.address_line_1.value;
+        const postcode = form.elements.postal_code.value;
+
+        set('city', '');   // an empty place, no input event
+        chooseKind('7:office');
+        await flush();
+
+        assert.equal(city.value, 'Plovdiv', 'the city of the saved street address is seeded');
+        assert.equal(placeSearchRequests().length, 1, 'resolved by the ONE rule: one search');
+        assert.equal(city.attrs['data-settlement-id'], '77');
+        assert.match(pointRequests().at(-1).path, /carrier=speedy&kind=office&settlement=77/);
+        assert.equal(pointRadios().length, 2, 'the offices list opens for the place');
+        assert.equal(form.elements.pickup_point_id.value, '', 'nothing pre-selected');
+        assert.equal(placeOrder.disabled, true);
+        assert.equal(form.elements.address_line_1.value, street, 'the street is not touched');
+        assert.equal(form.elements.postal_code.value, postcode, 'neither is the postcode');
+        assert.equal(form.elements.recipient_first_name.value, 'Мария', 'the recipient carries over as before');
+
+        // back to an address: a saved street address is selectable again
+        chooseKind('7:address');
+        await flush();
+        assert.equal(form.attrs['data-sf-saved-mode'], 'saved');
+        assert.equal(rowsOf(q('[data-sf-saved-list]')).some((r) => r.radio.checked), true);
+    },
+
+    async acct_resolve_one_match_without_a_saved_point_seeds_the_place_for_a_locker() {
+        const omni = courierRows().find((r) => r.text.startsWith('Омни'));
+
+        choose(omni.radio);
+        chooseKind('7:address');
+        rowsOf(q('[data-sf-saved-list]'))[1].radio.dispatch('click');
+        await flush();
+        set('city', '');
+        chooseKind('7:locker');
+        await flush();
+
+        assert.equal(form.elements.city.value, 'Plovdiv');
+        assert.match(placeSearchRequests().at(-1).path, /kind=locker&carrier=speedy/);
+        assert.match(pointRequests().at(-1).path, /kind=locker&settlement=77/);
+        assert.equal(pointRadios().length, 2);
+        assert.equal(form.elements.pickup_point_id.value, '');
+    },
+
+    // the customer's own typing wins: a field they touched (even to clear it) is never seeded
+    async acct_resolve_one_match_without_a_saved_point_does_not_seed_over_the_customers_own_typing() {
+        const omni = courierRows().find((r) => r.text.startsWith('Омни'));
+        const city = form.elements.city;
+
+        choose(omni.radio);
+        chooseKind('7:address');
+        rowsOf(q('[data-sf-saved-list]'))[1].radio.dispatch('click');
+        await flush();
+
+        city.value = '';
+        city.dispatch('input');   // the customer cleared it ON PURPOSE
+        chooseKind('7:office');
+        await flush();
+
+        assert.equal(city.value, '', 'a place the customer cleared is not seeded again');
+        assert.equal(placeSearchRequests().length, 0);
+        assert.ok(q('[data-sf-picker]').textContent.includes(T('ck_pick_choose_place')), 'the usual line');
+
+        // a non-empty place of their own is never replaced
+        city.value = 'Нещо';
+        city.dispatch('input');
+        chooseKind('7:locker');
+        await flush();
+        assert.equal(city.value, 'Нещо');
+    },
+
+    // «Нов адрес» pressed by the customer is their choice, not "nothing fits": no seed
+    async acct_resolve_one_match_without_a_saved_point_does_not_seed_after_new_address_is_pressed() {
+        const omni = courierRows().find((r) => r.text.startsWith('Омни'));
+
+        choose(omni.radio);
+        chooseKind('7:address');
+        rowsOf(q('[data-sf-saved-list]')).at(-1).radio.dispatch('click');   // «Нов адрес»
+        await flush();
+        assert.equal(form.elements.city.value, '');
+
+        chooseKind('7:office');
+        await flush();
+
+        assert.equal(form.elements.city.value, '');
+        assert.equal(placeSearchRequests().length, 0);
+    },
+
+    // no confident match (two places with that name, no region to tell them apart): nothing is guessed, the field is empty again with the existing hint, and it is not tried over and over
+    async acct_resolve_without_a_saved_point_a_seed_without_a_confident_match_is_taken_back() {
+        const omni = courierRows().find((r) => r.text.startsWith('Омни'));
+        const city = form.elements.city;
+
+        choose(omni.radio);
+        chooseKind('7:address');
+        rowsOf(q('[data-sf-saved-list]'))[1].radio.dispatch('click');
+        await flush();
+        set('city', '');
+        chooseKind('7:office');
+        await flush();
+
+        assert.equal(placeSearchRequests().length, 1, 'one search for the seeded city');
+        assert.equal(city.value, '', 'two places, no region: not guessed, the field is empty again');
+        assert.equal(city.attrs['data-settlement-id'], undefined);
+        assert.equal(placeOptions().length, 0, 'no list opened for a text the customer never typed');
+        assert.ok(q('[data-sf-picker]').textContent.includes(T('ck_pick_choose_place')), 'the usual hint, not the «choose from the list» one');
+        assert.equal(pointRequests().length, 0);
+
+        // the same row and method are not tried again (a quote or a re-render does not loop)
+        const asked = placeSearchRequests().length;
+        chooseKind('7:locker');
+        await flush();
+        chooseKind('7:office');
+        await flush();
+        assert.equal(city.value, '');
+        assert.equal(placeSearchRequests().length, asked + 1, 'only the other kind (locker) asked once; the office is not asked again');
+    },
+
     async acct_logout_posts_and_reloads_the_page() {
         q('[data-sf-logout]').dispatch('click');
         await flush();

@@ -626,6 +626,9 @@ function initCheckout(root) {
     var savedMode = 'new';     // 'saved' = a saved row is chosen and shown without its fields | 'edit' = «Промени» (fields shown) | 'new' = typed
     var savedId = null;
     var savedAuto = false;     // «new» only because nothing saved fit the courier and kind for a moment (not the customer's choice): a saved row is taken again when one fits
+    var lastStreetRow = null;  // COUR-2a.7: the saved STREET address chosen last: the place a pick-up method may be seeded from
+    var seeded = null;         // COUR-2a.7: {text, region, rowId}: a place the PAGE put in the empty field itself, until it is resolved or taken back
+    var seedBlocked = {};      // COUR-2a.7: the (row, method) pairs the seed was already tried for without a confident match: not tried again until the customer chooses another saved row
     var savedPending = false;  // the first choice (the default address) has not been made yet
     var savedExpanded = false; // «Още адреси (N)» was pressed
     var savedSignature = '';
@@ -802,6 +805,12 @@ function initCheckout(root) {
     }
 
     function chooseSaved(row, mode, quoteAgain) {
+        if (! isPickupRow(row)) {
+            lastStreetRow = row;
+        }
+
+        seedBlocked = {};
+
         // a saved street address without a postcode (saved before it was required) is opened for editing: the empty required field must be seen
         if (mode === 'saved' && ! isPickupRow(row) && String(row.postal_code || '').trim() === '') {
             mode = 'edit';
@@ -855,6 +864,9 @@ function initCheckout(root) {
             }
 
             prefillPerson();
+            // COUR-2a.7: the first choice was made with a pick-up kind and nothing saved fits it: «Нов адрес» only because of that (not the customer's choice), so a saved
+            // street address is taken again when the kind comes back to an address, and the place may be seeded from it (ensurePlaceResolved)
+            savedAuto = true;
         } else if (savedMode === 'saved' && current === undefined) {
             if (rows.length > 0) {
                 chooseSaved(rows[0], 'saved', true);
@@ -1467,6 +1479,8 @@ function initCheckout(root) {
             return;
         }
 
+        seedPlaceFromSaved();
+
         var text = fieldValue('city');
 
         if (text === '' || placeSearch.chosen() !== null) {
@@ -1480,11 +1494,66 @@ function initCheckout(root) {
         }
 
         resolveTried = attempt;
-        placeSearch.resolve({ postcode: fieldValue('postal_code'), region: fieldValue('region') }).then(function (outcome) {
+
+        // a SEEDED place is resolved by its city and region only: the saved street address's postcode is never part of it
+        var wanted = seeded !== null && seeded.text === text ? { postcode: '', region: seeded.region } : { postcode: fieldValue('postal_code'), region: fieldValue('region') };
+
+        placeSearch.resolve(wanted).then(function (outcome) {
+            if (seeded !== null && seeded.text === fieldValue('city') && outcome !== 'resolved' && outcome !== 'stale' && outcome !== 'skipped') {
+                // no confident match for the saved city: nothing is guessed, the field is empty again and says what it always said
+                takeBackSeed();
+
+                return;
+            }
+
+            if (outcome === 'resolved') {
+                seeded = null;
+            }
+
             if (picker !== null && outcome !== 'stale' && outcome !== 'skipped') {
                 picker.setPlaceHint(outcome === 'empty' ? placeSearch.message() : outcome === 'hint');
             }
         });
+    }
+
+    /**
+     * COUR-2a.7: the form is in «Нов адрес» ONLY because the saved street address does not fit the chosen pick-up method (savedAuto: the customer did not choose it, did
+     * not type, did not clear anything: any input of theirs makes savedAuto false) and the place is empty: the place of the saved address that was chosen just before (else
+     * the default one) is put there, to be resolved by the rule above like any place that is already in the field. Its city and region only: never the street, never the
+     * postcode, never the recipient (those carry over by themselves). A saved PICK-UP address, and a city the customer typed, are not touched.
+     */
+    function seedPlaceFromSaved() {
+        if (account === null || savedMode !== 'new' || ! savedAuto || fieldValue('city') !== '') {
+            return;
+        }
+
+        var row = lastStreetRow !== null ? lastStreetRow : defaultRow();
+
+        if (row === null || isPickupRow(row) || String(row.city || '').trim() === '') {
+            return;
+        }
+
+        var blocked = row.id + '|' + selection.id + ':' + selection.kind;
+
+        if (seedBlocked[blocked] === true) {
+            return;
+        }
+
+        seedBlocked[blocked] = true;
+        seeded = { text: String(row.city).trim(), region: String(row.region || '').trim(), rowId: row.id };
+        setValue('city', seeded.text);
+        placeTextSet();
+    }
+
+    /** The seeded place found no confident match: it is taken back (the field is empty again, the list closed), the office area keeps its usual line. */
+    function takeBackSeed() {
+        seeded = null;
+        setValue('city', '');
+        placeTextSet();
+
+        if (picker !== null) {
+            picker.setPlaceHint(false);
+        }
     }
 
     /** Is the city a search (BG, and the shop has courier lists)? Called whenever the destination or the quote changes. */
@@ -2286,6 +2355,8 @@ function initCheckout(root) {
     // COUR-2a.5: a place that is typed over while a saved office stands is the customer leaving that office: the same step as «Промени». A change event
     // (the browser's autofill, a text left behind) and a page shown again from the history run the SAME resolve rule as everything else.
     form.elements.city.addEventListener('input', function () {
+        seeded = null;   // what the customer types is theirs: never taken back
+
         if (savedMode === 'saved' && account !== null) {
             savedMode = 'edit';
             applySavedMode();

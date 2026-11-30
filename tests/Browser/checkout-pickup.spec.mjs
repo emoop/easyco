@@ -491,3 +491,91 @@ for (const typed of ['Стара Загора', 'стара загора', 'Ст
         expect((await dom(page)).city).toBe('Стара Загора');
     });
 }
+
+// ---------------------------------------------------------------------------------------------------------------------------------- COUR-2a.7
+// ONE saved STREET address (Хасково, 6300), no saved pick-up address (the `haskovo` customer), and a pick-up method is chosen.
+
+/** What the page does today when the customer simply switches to an office: the place is KEPT (the fields are not cleared), resolved, and the list opens. */
+test('one saved street address: switching to an office keeps the city, resolves it, and opens the list with nothing pre-selected', async ({ page }) => {
+    await openCheckoutAs(page, 'haskovo');
+    await savedListShown(page);
+    expect(await pickMethod(page, 'Спиди', 'office')).toBe(true);
+    await expect(city(page)).toHaveAttribute('data-settlement-id', /^\d+$/, { timeout: 20000 });
+    await expect(offices(page).first()).toBeVisible({ timeout: 20000 });
+    const state = await dom(page);
+    expect(state.city).toBe('Хасково');
+    await expect(page.locator('input[name="pickup_point_id"]')).toHaveValue('');
+    await page.screenshot({ path: `${OUT}/cour-2a7-haskovo-office.png`, fullPage: true });
+});
+
+/** The empty-place state that the seed answers (the field empty while the form is in «Нов адрес» only because the street address does not fit). */
+async function blankThePlace(page) {
+    await city(page).evaluate((node) => { node.value = ''; });   // no event: what the page did, not what the customer typed
+}
+
+test('COUR-2a.7: an empty place is seeded from the saved street address (city only), resolved, and the list opens; the same for a locker', async ({ page }) => {
+    await openCheckoutAs(page, 'haskovo');
+    await savedListShown(page);
+    expect(await pickMethod(page, 'Еконт', 'address')).toBe(true);
+    const street = await page.locator('input[name="address_line_1"]').inputValue();
+    await blankThePlace(page);
+
+    expect(await pickMethod(page, 'Спиди', 'office')).toBe(true);
+    await expect(city(page)).toHaveValue('Хасково', { timeout: 20000 });
+    await expect(city(page)).toHaveAttribute('data-settlement-id', /^\d+$/, { timeout: 20000 });
+    await expect(offices(page).first()).toBeVisible({ timeout: 20000 });
+    await expect(page.locator('input[name="pickup_point_id"]')).toHaveValue('');
+    await expect(page.locator('input[name="address_line_1"]')).toHaveValue(street);
+    await page.screenshot({ path: `${OUT}/cour-2a7-seed-office.png`, fullPage: true });
+
+    // a locker method: the same
+    await blankThePlace(page);
+    await city(page).evaluate((node) => node.removeAttribute('data-settlement-id'));
+    expect(await pickMethod(page, 'Спиди', 'locker')).toBe(true);
+    await expect(offices(page).first()).toBeVisible({ timeout: 20000 });
+    expect((await dom(page)).city).toBe('Хасково');
+
+    // back to an address: today's behaviour, the saved street address is selectable (and selected) again
+    expect(await pickMethod(page, 'Еконт', 'address')).toBe(true);
+    await expect(page.locator('[data-sf-checkout-form]')).toHaveAttribute('data-sf-saved-mode', 'saved');
+    await expect(page.locator('[data-sf-saved-list] input[type="radio"]').first()).toBeChecked();
+});
+
+test('COUR-2a.7: the customer\'s own typing wins: a place they cleared or «Нов адрес» is never seeded', async ({ page }) => {
+    await openCheckoutAs(page, 'haskovo');
+    await savedListShown(page);
+    expect(await pickMethod(page, 'Еконт', 'address')).toBe(true);
+
+    // cleared on purpose: «Промени» opens the fields, then a real input event empties the place
+    await page.locator('[data-sf-saved-list] .sf-link-button').first().click();
+    await city(page).fill('');
+    expect(await pickMethod(page, 'Спиди', 'office')).toBe(true);
+    await page.waitForTimeout(2500);
+    expect((await dom(page)).city).toBe('');
+    expect((await dom(page)).settlementId).toBeNull();
+
+    // «Нов адрес» pressed: their choice, not "nothing fits"
+    expect(await pickMethod(page, 'Еконт', 'address')).toBe(true);
+    await page.locator('[data-sf-saved-list] label', { hasText: 'Нов адрес' }).locator('input').click();
+    expect(await pickMethod(page, 'Еконт', 'office')).toBe(true);
+    await page.waitForTimeout(2500);
+    expect((await dom(page)).city).toBe('');
+    await expect(page.locator('[data-sf-picker]')).toContainText('Изберете населеното място по-горе');
+});
+
+test('COUR-2a.7: a seed with no confident match is taken back: the field is empty with the usual hint (nothing guessed)', async ({ page }) => {
+    await openCheckoutAs(page, 'odd');   // the saved city is only the START of a name («Харман»)
+    await savedListShown(page);
+    expect(await pickMethod(page, 'Еконт', 'address')).toBe(true);
+    await blankThePlace(page);
+
+    expect(await pickMethod(page, 'Еконт', 'office')).toBe(true);
+    await page.waitForTimeout(3000);
+    const state = await dom(page);
+    expect(state.city, 'nothing was guessed: the field is empty again').toBe('');
+    expect(state.settlementId).toBeNull();
+    expect(state.radios).toBe(0);
+    await expect(page.locator('[data-sf-picker]')).toContainText('Изберете населеното място по-горе');
+    expect(await page.locator('[role="listbox"] [role="option"]').count(), 'no list opened for a text the customer never typed').toBe(0);
+    await page.screenshot({ path: `${OUT}/cour-2a7-seed-no-match.png`, fullPage: true });
+});
