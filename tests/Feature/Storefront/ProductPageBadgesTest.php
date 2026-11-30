@@ -38,6 +38,8 @@ class ProductPageBadgesTest extends TestCase
         SupportAutoInjectedAssets::$hasRenderedAComponentThisRequest = false;
         $this->fakePublicDiskWithUrl('https://cdn.test/storage');
         $this->seedPricing();
+        // PB-GAL-MOB moved the default phone mode to full-width; the fixture is the carousel page.
+        app(\App\Settings\Contracts\SiteSettingsRepository::class)->set(\App\Settings\GallerySettings::MOBILE_MODE_KEY, 'carousel');
         $this->showcase();
         ProductContext::forgetShared();
         $this->app->forgetScopedInstances();

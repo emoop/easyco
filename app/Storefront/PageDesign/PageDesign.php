@@ -74,6 +74,7 @@ final class PageDesign
         'gallery_width' => GallerySettings::WIDTH_PERCENT_KEY,
         'gallery_odd_last' => GallerySettings::ODD_LAST_KEY,
         'gallery_hover_zoom' => GallerySettings::HOVER_ZOOM_KEY,
+        'gallery_indicator' => GallerySettings::INDICATOR_KEY,
     ];
 
     /** A value of a stylesheet length: `0` or a few digits of rem (a dot, up to 4 decimals). */
@@ -100,10 +101,12 @@ final class PageDesign
         if ($section === self::PRODUCT) {
             return [
                 'gallery_desktop_mode' => ['kind' => 'enum', 'options' => GallerySettings::DESKTOP_MODES, 'default' => GallerySettings::DEFAULT_DESKTOP_MODE, 'gallery' => true],
-                'gallery_mobile_mode' => ['kind' => 'enum', 'options' => GallerySettings::MOBILE_MODES, 'default' => GallerySettings::DEFAULT_MOBILE_MODE, 'gallery' => true],
+                'gallery_mobile_mode' => ['kind' => 'enum', 'options' => GallerySettings::MOBILE_MODES, 'default' => GallerySettings::DEFAULT_MOBILE_MODE, 'gallery' => true, 'live' => true],
                 'gallery_width' => ['kind' => 'enum', 'options' => array_map('strval', GallerySettings::WIDTH_PERCENTS), 'default' => (string) GallerySettings::DEFAULT_WIDTH_PERCENT, 'gallery' => true],
                 'gallery_odd_last' => ['kind' => 'enum', 'options' => GallerySettings::ODD_LAST, 'default' => GallerySettings::DEFAULT_ODD_LAST, 'gallery' => true],
                 'gallery_hover_zoom' => ['kind' => 'enum', 'options' => GallerySettings::HOVER_ZOOMS, 'default' => GallerySettings::DEFAULT_HOVER_ZOOM, 'gallery' => true],
+                // PB-GAL-MOB: the dashes under the «На цялата ширина» strip; shown in the form only with that mode
+                'gallery_indicator' => ['kind' => 'enum', 'options' => GallerySettings::INDICATORS, 'default' => GallerySettings::DEFAULT_INDICATOR, 'gallery' => true, 'visible_when' => ['gallery_mobile_mode' => 'full-width']],
                 'gal_gap' => ['kind' => 'number', 'min' => 0, 'max' => 32, 'default' => 8, 'unit' => 'px'],
                 'gal_radius' => ['kind' => 'number', 'min' => 0, 'max' => 16, 'default' => 4, 'unit' => 'px'],
                 'col_gap' => ['kind' => 'number', 'min' => 0, 'max' => 96, 'default' => 32, 'unit' => 'px'],

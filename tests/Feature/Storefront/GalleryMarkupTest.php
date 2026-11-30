@@ -35,6 +35,12 @@ class GalleryMarkupTest extends TestCase
         app(SiteSettingsRepository::class)->set($key, $value);
     }
 
+    /** PB-GAL-MOB: the default phone mode is now «full-width»; the tests of the plain figures pin the old default («carousel»), whose markup is unchanged. */
+    private function carouselMode(): void
+    {
+        $this->setting(GallerySettings::MOBILE_MODE_KEY, 'carousel');
+    }
+
     private function video(int $mediaId, int $sort, string $mime = 'video/mp4'): void
     {
         $this->makeImage($mediaId, 1, $sort, 'ready', null, [], 'video');
@@ -100,9 +106,9 @@ class GalleryMarkupTest extends TestCase
 
         $defaults = $this->gallery($this->page());
         $this->assertStringContainsString('class="sf-gallery sf-gal-w-65"', $defaults);
-        $this->assertStringContainsString('data-gal-desktop="grid" data-gal-mobile="carousel" data-gal-odd="same" data-gal-zoom="light"', preg_replace('/\s+/', ' ', $defaults));
+        $this->assertStringContainsString('data-gal-desktop="grid" data-gal-mobile="full-width" data-gal-odd="same" data-gal-zoom="light"', preg_replace('/\s+/', ' ', $defaults));
 
-        foreach ([GallerySettings::DESKTOP_MODE_KEY, GallerySettings::MOBILE_MODE_KEY, GallerySettings::WIDTH_PERCENT_KEY, GallerySettings::ODD_LAST_KEY, GallerySettings::HOVER_ZOOM_KEY] as $key) {
+        foreach ([GallerySettings::DESKTOP_MODE_KEY, GallerySettings::MOBILE_MODE_KEY, GallerySettings::WIDTH_PERCENT_KEY, GallerySettings::ODD_LAST_KEY, GallerySettings::HOVER_ZOOM_KEY, GallerySettings::INDICATOR_KEY] as $key) {
             $this->setting($key, '"><b>nope');
         }
 
@@ -111,6 +117,7 @@ class GalleryMarkupTest extends TestCase
 
     public function test_one_figure_per_usable_image_the_first_active_and_eager_the_others_lazy_and_one_thumbnail_each(): void
     {
+        $this->carouselMode();
         $this->images(5);
 
         $gallery = $this->gallery($this->page());
@@ -209,6 +216,7 @@ class GalleryMarkupTest extends TestCase
 
     public function test_two_images_and_a_video_are_three_items_in_the_media_order(): void
     {
+        $this->carouselMode();
         $this->makeImage(1, 1, 1);
         $this->video(7, 2);
         $this->makeImage(2, 1, 3);
@@ -224,6 +232,7 @@ class GalleryMarkupTest extends TestCase
 
     public function test_the_video_is_a_native_player_that_never_plays_by_itself_and_is_not_in_the_lightbox(): void
     {
+        $this->carouselMode();
         $this->makeImage(1, 1, 1);
         $this->video(7, 2);
         $this->makeImage(2, 1, 3);

@@ -42,6 +42,7 @@ return [
     'purchase' => ['choose' => 'Choose a size', 'sold_out' => 'Sold out', 'quantity' => 'Quantity', 'decrease' => 'Decrease quantity', 'increase' => 'Increase quantity', 'clear' => 'Clear'],
     'gallery' => 'Product images',
     'gallery_photo' => 'photo :n',
+    'gallery_strip' => 'Product photo strip',
     'gallery_thumb' => 'Photo :n of :total',
     'gallery_thumb_video' => 'Video :n of :total',
     'gallery_prev' => 'Previous photo',

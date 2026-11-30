@@ -43,12 +43,13 @@ class GallerySettingsTest extends TestCase
         $settings = GallerySettings::fromRepository($this->repository([]));
 
         $this->assertSame('grid', $settings->desktopMode);
-        $this->assertSame('carousel', $settings->mobileMode);
+        $this->assertSame('full-width', $settings->mobileMode);
+        $this->assertSame('yes', $settings->indicator);
         $this->assertSame(65, $settings->widthPercent);
         $this->assertSame('same', $settings->oddLast);
         $this->assertSame('light', $settings->hoverZoom);
         $this->assertSame('sf-gal-w-65', $settings->widthClass());
-        $this->assertSame(['data-gal-desktop' => 'grid', 'data-gal-mobile' => 'carousel', 'data-gal-odd' => 'same', 'data-gal-zoom' => 'light'], $settings->dataAttributes());
+        $this->assertSame(['data-gal-desktop' => 'grid', 'data-gal-mobile' => 'full-width', 'data-gal-odd' => 'same', 'data-gal-zoom' => 'light'], $settings->dataAttributes());
     }
 
     public function test_every_allowed_value_is_kept_as_stored_strings(): void

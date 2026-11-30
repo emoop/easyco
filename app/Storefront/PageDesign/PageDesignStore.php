@@ -45,6 +45,7 @@ final class PageDesignStore
                 'gallery_width' => (string) $gallery->widthPercent,
                 'gallery_odd_last' => $gallery->oddLast,
                 'gallery_hover_zoom' => $gallery->hoverZoom,
+                'gallery_indicator' => $gallery->indicator,
             ]);
         }
 

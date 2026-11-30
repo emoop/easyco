@@ -42,6 +42,7 @@ return [
     'purchase' => ['choose' => 'Избери размер', 'sold_out' => 'Изчерпан', 'quantity' => 'Количество', 'decrease' => 'Намали количеството', 'increase' => 'Увеличи количеството', 'clear' => 'Изчистване'],
     'gallery' => 'Снимки на продукта',
     'gallery_photo' => 'снимка :n',
+    'gallery_strip' => 'Лента със снимки на продукта',
     'gallery_thumb' => 'Снимка :n от :total',
     'gallery_thumb_video' => 'Видео :n от :total',
     'gallery_prev' => 'Предишна снимка',
