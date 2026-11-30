@@ -129,7 +129,10 @@ class CouriersSettings extends Page
 
             // COUR-3a.1: the merchant choices (not per environment), as they BEHAVE (a stored one-click without a gateway shows «Ръчно»)
             foreach ($directory->optionsOf($code) as $option) {
-                $data[$code]['options'][$option->key] = $this->effectiveOption($directory, $vault, $code, $option);
+                // a choice with one value is shown as text only: no state, nothing is posted
+                if (! $this->isSingleValue($option)) {
+                    $data[$code]['options'][$option->key] = $this->effectiveOption($directory, $vault, $code, $option);
+                }
             }
 
             foreach (CourierEnvironment::cases() as $environment) {
@@ -265,10 +268,26 @@ class CouriersSettings extends Page
         return $option->key === CourierOption::WAYBILLS ? $directory->waybillMode($code) : $vault->option($code, $option);
     }
 
+    /** A choice with ONE value is not a choice: it is shown as text, not as a field, and is neither posted nor saved. */
+    private function isSingleValue(CourierOption $option): bool
+    {
+        return count($option->values) === 1;
+    }
+
     private function optionComponent(CourierDirectory $directory, string $code, CourierOption $option): Component
     {
         $values = $option->values;
         $hint = __('couriers.options.'.$option->key.'_help');
+
+        if ($this->isSingleValue($option)) {
+            return Text::make(new HtmlString(
+                '<div data-courier-option="'.e($code.'.'.$option->key).'" class="text-sm">'
+                .'<div class="font-medium text-gray-950 dark:text-white">'.e((string) __('couriers.options.'.$option->key)).'</div>'
+                .'<div class="text-gray-950 dark:text-white">'.e((string) __('couriers.options.values.'.$option->values[0])).'</div>'
+                .'<p class="text-gray-500 dark:text-gray-400">'.e((string) $hint).'</p>'
+                .'</div>'
+            ));
+        }
 
         // One click is offered only where the courier can create the waybill itself (a shipment gateway); none can yet.
         if ($option->key === CourierOption::WAYBILLS && ! $directory->hasGateway($code)) {
@@ -367,6 +386,10 @@ class CouriersSettings extends Page
             // COUR-3a.1: a changed choice is written (plain text, journalled with its value: never a secret); the default is stored as ABSENT;
             // a value equal to what the choice already BEHAVES with is not rewritten (a stored one-click without a gateway stays as stored).
             foreach ($directory->optionsOf($code) as $option) {
+                if ($this->isSingleValue($option)) {
+                    continue;
+                }
+
                 $posted = $input['options'][$option->key] ?? null;
 
                 if (! is_string($posted) || ! $option->accepts($posted)) {

@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "e231fe343b6f240353c3dac70a745801",
+    "content-hash": "471f0572aff9ee02d5ca32c9c9691cf9",
     "packages": [
         {
             "name": "anourvalar/eloquent-serialize",
@@ -1531,6 +1531,46 @@
                 "MIT"
             ],
             "description": "EasyCo Promotions domain package — Promotion/PromotionScope, customer-entered discount codes applied explicitly at cart level, layered on top of Pricing's resolved price.",
+            "transport-options": {
+                "relative": true
+            }
+        },
+        {
+            "name": "easyco/shipments",
+            "version": "dev-main",
+            "dist": {
+                "type": "path",
+                "url": "packages/EasyCo/Shipments",
+                "reference": "75ddef6dccb81ab2f6ab1b68f2112f1bdda529f1"
+            },
+            "require": {
+                "php": "^8.3"
+            },
+            "require-dev": {
+                "phpunit/phpunit": "^11.0"
+            },
+            "type": "library",
+            "extra": {
+                "laravel": {
+                    "providers": [
+                        "EasyCo\\Shipments\\Providers\\ShipmentsServiceProvider"
+                    ]
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "EasyCo\\Shipments\\": "src/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "EasyCo\\Shipments\\Tests\\": "tests/"
+                }
+            },
+            "license": [
+                "MIT"
+            ],
+            "description": "EasyCo Shipments domain package — the Shipment aggregate (one courier waybill for one order, with its parcels and its history), its state machine and its persistence. No courier, no UI.",
             "transport-options": {
                 "relative": true
             }
@@ -11636,6 +11676,7 @@
         "easyco/payment": 20,
         "easyco/pricing": 20,
         "easyco/promotions": 20,
+        "easyco/shipments": 20,
         "easyco/shipping": 20,
         "easyco/staff": 20
     },

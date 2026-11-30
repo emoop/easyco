@@ -168,16 +168,41 @@ class CourierOptionsTest extends TestCase
         $html = $component->html();
 
         $this->assertSame('manual', $component->get('data.boxnow.options.waybills'));
-        $this->assertSame('merchant_receipt', $component->get('data.boxnow.options.cod_accounting'));
-        $this->assertSame('courier_receipt', $component->get('data.speedy.options.cod_accounting'));
-        $this->assertSame('cod_agreement', $component->get('data.econt.options.cod_accounting'));
+        foreach (['boxnow', 'speedy', 'econt'] as $code) {
+            $this->assertNull($component->get("data.{$code}.options.cod_accounting"), 'a one-value choice has no form state: nothing is posted');
+            $this->assertStringContainsString('data.'.$code.'.options.waybills', $html, 'the two-value choice is still a field');
+            $this->assertStringNotContainsString('data.'.$code.'.options.cod_accounting', $html, 'a one-value choice is not a Select');
+            $this->assertStringContainsString('data-courier-option="'.$code.'.cod_accounting"', $html, 'it is shown as text');
+        }
         $this->assertStringContainsString(e(__('couriers.options.waybills')), $html);
         $this->assertStringContainsString(e(__('couriers.options.waybills_no_gateway')), $html);
         $this->assertStringContainsString(e(__('couriers.options.values.manual')), $html);
         $this->assertStringNotContainsString(e(__('couriers.options.values.one_click')), $html, 'one click is not offered: no courier has a gateway');
+        // the text: the label, the ONE value's label and the hint, for each courier
+        $this->assertSame(3, substr_count($html, e(__('couriers.options.cod_accounting'))));
+        $this->assertSame(3, substr_count($html, e(__('couriers.options.cod_accounting_help'))));
         foreach (['merchant_receipt', 'courier_receipt', 'cod_agreement'] as $value) {
-            $this->assertStringContainsString(e(__('couriers.options.values.'.$value)), $html);
+            $this->assertSame(1, substr_count($html, e(__('couriers.options.values.'.$value))), 'each courier shows its own value once');
         }
+    }
+
+    public function test_a_save_writes_nothing_for_a_one_value_choice_even_when_a_value_is_forced_into_the_form(): void
+    {
+        $this->actAsPanelAdministrator();
+
+        $component = Livewire::test(CouriersSettings::class);
+        $component->set('data.boxnow.options.cod_accounting', 'merchant_receipt')->call('save')->assertHasNoErrors();
+
+        $this->assertNull($this->stored('couriers.boxnow.cod_accounting'));
+        $this->assertSame(0, ActivityLogModel::query()->where('field', 'like', '%.cod_accounting')->count());
+
+        // a value stored earlier is left exactly as it is, and the choice still reads through CourierDirectory
+        $this->storeSetting('couriers.speedy.cod_accounting', 'courier_receipt');
+        Livewire::test(CouriersSettings::class)->call('save')->assertHasNoErrors();
+
+        $this->assertSame('courier_receipt', $this->stored('couriers.speedy.cod_accounting'));
+        $this->assertSame('courier_receipt', $this->directory()->option('speedy', 'cod_accounting'));
+        $this->assertSame(0, ActivityLogModel::query()->where('field', 'like', '%.cod_accounting')->count());
     }
 
     public function test_a_stored_one_click_shows_as_manual_on_the_page_and_a_save_does_not_rewrite_it(): void
