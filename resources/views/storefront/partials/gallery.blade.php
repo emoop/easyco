@@ -68,10 +68,9 @@
                 </div>
                 <button type="button" class="sf-gal-next" aria-label="{{ __('storefront.gallery_next') }}"><span aria-hidden="true">›</span></button>@if ($product->badgesAt('top') !== [] || $product->badgesAt('image_bottom') !== [])<div class="sf-gal-badges">@if ($product->badgesAt('top') !== [])@include('storefront.partials.badges', ['badges' => $product->badgesAt('top'), 'position' => 'top', 'pdp' => true])@endif@if ($product->badgesAt('image_bottom') !== [])@include('storefront.partials.badges', ['badges' => $product->badgesAt('image_bottom'), 'position' => 'image_bottom', 'pdp' => true])@endif</div>@endif
 
-            </div>
-            @if ($settings->showsDashes() && $total > 1)
-                <div class="sf-gal-dashes" aria-hidden="true">@foreach ($items as $item)<span @class(['sf-gal-dash', 'is-active' => $loop->first])></span>@endforeach</div>
-            @endif
+            </div>@if ($settings->showsDashes() && $total > 1)
+<div class="sf-gal-dashes" aria-hidden="true">@foreach ($items as $item)<span @class(['sf-gal-dash', 'is-active' => $loop->first])></span>@endforeach</div>@endif
+
             <div class="sf-gal-thumbs">
                 @foreach ($items as $item)
                     <button type="button" @class(['sf-gal-thumb', 'is-active' => $loop->first]) data-gal-kind="{{ $item->kind }}" data-gal-index="{{ $loop->index }}"
