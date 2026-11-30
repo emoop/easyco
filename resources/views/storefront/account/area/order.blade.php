@@ -17,7 +17,7 @@
         @if ($tracking !== null)
             <div class="sf-received-fact">
                 <dt>{{ __('account_pages.order_tracking') }}</dt>
-                <dd>{{ $tracking['courier'] !== null ? $tracking['courier'].' / ' : '' }}{{ $tracking['number'] }}</dd>
+                <dd>{{ $tracking['courier'] !== null ? $tracking['courier'].' / ' : '' }}@if (isset($tracking['url']))<a href="{{ $tracking['url'] }}" target="_blank" rel="noopener noreferrer">{{ $tracking['number'] }}</a>@else{{ $tracking['number'] }}@endif</dd>
             </div>
         @endif
     </dl>

@@ -277,6 +277,44 @@ class AccountAreaPagesTest extends TestCase
         $this->get('/account/orders/'.$number)->assertOk()->assertDontSee(__('account_pages.order_tracking'));
     }
 
+    /** COUR-3a.1: a courier with a public tracking page turns the number into a link (escaped, opened safely) */
+    public function test_her_tracking_number_is_a_link_when_the_courier_has_a_tracking_page(): void
+    {
+        $this->app->bind(\EasyCo\Shipping\Carrier\CarrierRegistration::trackingKey('boxnow'), static fn (): \EasyCo\Shipping\Contracts\TrackingLink => new class implements \EasyCo\Shipping\Contracts\TrackingLink {
+            public function trackingUrl(string $number): ?string
+            {
+                return 'https://track.example.test/t?n='.rawurlencode($number).'&lang=bg';
+            }
+        });
+        $me = $this->me();
+        $number = $this->makeOrder('me@example.com', (string) $me->getKey());
+        DB::table('orders')->where('id', $number)->update(['tracking_number' => 'TRK-123', 'shipping_courier' => 'BOX NOW', 'carrier_code' => 'boxnow']);
+
+        $html = (string) $this->get('/account/orders/'.$number)->assertOk()->getContent();
+
+        $this->assertStringContainsString('<a href="https://track.example.test/t?n=TRK-123&amp;lang=bg" target="_blank" rel="noopener noreferrer">TRK-123</a>', $html);
+        $this->assertStringContainsString('BOX NOW / <a ', $html);
+    }
+
+    public function test_her_tracking_number_is_plain_text_when_the_courier_has_no_page(): void
+    {
+        // no real courier lacks a page any more: the container binding of one courier is overridden with a page that answers null
+        $this->app->bind(\EasyCo\Shipping\Carrier\CarrierRegistration::trackingKey('boxnow'), static fn (): \EasyCo\Shipping\Contracts\TrackingLink => new class implements \EasyCo\Shipping\Contracts\TrackingLink {
+            public function trackingUrl(string $number): ?string
+            {
+                return null;
+            }
+        });
+        $me = $this->me();
+        $number = $this->makeOrder('me@example.com', (string) $me->getKey());
+        DB::table('orders')->where('id', $number)->update(['tracking_number' => 'TRK-123', 'shipping_courier' => 'BOX NOW', 'carrier_code' => 'boxnow']);
+
+        $html = (string) $this->get('/account/orders/'.$number)->assertOk()->getContent();
+
+        $this->assertStringContainsString('<dd>BOX NOW / TRK-123</dd>', $html);
+        $this->assertStringNotContainsString('target="_blank"', $html);
+    }
+
     /** ★ another account's, a guest and an unknown number are the IDENTICAL 404 (the storefront's own) */
     public function test_someone_elses_a_guest_and_an_unknown_order_are_the_same_404(): void
     {

@@ -1,0 +1,254 @@
+<?php
+
+namespace Tests\Feature\Couriers;
+
+use App\Couriers\CourierDirectory;
+use App\Couriers\CourierSettings;
+use App\Filament\Pages\Settings\CouriersSettings;
+use App\Models\ActivityLogModel;
+use App\Settings\Contracts\SiteSettingsRepository;
+use EasyCo\Shipping\Carrier\CarrierCapability;
+use EasyCo\Shipping\Carrier\CarrierRegistration;
+use EasyCo\Shipping\Carrier\CarrierRegistry;
+use EasyCo\Shipping\Carrier\CourierOption;
+use EasyCo\Shipping\Exceptions\InvalidCarrierDataException;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
+use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Concerns\EnablesBoxNow;
+use Tests\Feature\Mail\ActsAsMailStaff;
+use Tests\TestCase;
+
+/**
+ * COUR-3a.1 (courier-integration-design.md §15.6): the per-courier choices «Товарителници» (`waybills`) and the cash-on-delivery receipt
+ * (`cod_accounting`). Declared by each courier's own package, stored as the plain setting `couriers.<code>.<key>`, absent or not in the list = the
+ * default; one click is offered only where a shipment gateway exists (none does yet).
+ */
+class CourierOptionsTest extends TestCase
+{
+    use ActsAsMailStaff;
+    use EnablesBoxNow;
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Queue::fake();
+        // the activity journal is a setting (off by default): the tests that read it need it on
+        $this->storeSetting('admin.activity_log_enabled', '1');
+    }
+
+    private function directory(): CourierDirectory
+    {
+        return app(CourierDirectory::class);
+    }
+
+    /** Installs a (fake) shipment gateway for BOX NOW: the registry says it provides `label` and the container binds it. */
+    private function withBoxNowGateway(): void
+    {
+        $registry = new CarrierRegistry();
+        $registry->register(new CarrierRegistration('boxnow', 'BOX NOW', [CarrierCapability::PICKUP, CarrierCapability::LABEL]));
+        $registry->register(new CarrierRegistration('econt', 'Econt', [CarrierCapability::PICKUP]));
+        $registry->register(new CarrierRegistration('speedy', 'Speedy', [CarrierCapability::PICKUP]));
+
+        $this->app->instance(CarrierRegistry::class, $registry);
+        $this->app->bind(CarrierCapability::LABEL->containerKey('boxnow'), static fn (): object => new \stdClass);
+        $this->app->forgetInstance(CourierDirectory::class);
+    }
+
+    // ---- the value object ----------------------------------------------------------------------------------------------------------------
+
+    public function test_an_option_resolves_to_the_stored_value_when_allowed_and_to_the_default_otherwise(): void
+    {
+        $option = CourierOption::waybills();
+
+        $this->assertSame('manual', $option->resolve(null));
+        $this->assertSame('manual', $option->resolve(''));
+        $this->assertSame('manual', $option->resolve('teleport'));
+        $this->assertSame('one_click', $option->resolve('one_click'));
+        $this->assertSame('one_click', $option->resolve('  one_click '));
+        $this->assertSame('merchant_receipt', CourierOption::codAccounting('merchant_receipt')->resolve('anything else'));
+    }
+
+    /** @return array<string, array{string, list<string>, string}> */
+    public static function badOptions(): array
+    {
+        return [
+            'a bad key' => ['Bad Key', ['a'], 'a'],
+            'no values' => ['fine_key', [], 'a'],
+            'a duplicate value' => ['fine_key', ['a', 'a'], 'a'],
+            'a bad value' => ['fine_key', ['A b'], 'A b'],
+            'a default outside the list' => ['fine_key', ['a', 'b'], 'c'],
+        ];
+    }
+
+    /** @param list<string> $values */
+    #[DataProvider('badOptions')]
+    public function test_a_malformed_option_is_refused_when_it_is_declared(string $key, array $values, string $default): void
+    {
+        $this->expectException(InvalidCarrierDataException::class);
+
+        new CourierOption($key, $values, $default);
+    }
+
+    // ---- declared by the packages, stored by the app --------------------------------------------------------------------------------------------
+
+    /** @return array<string, array{string, string}> */
+    public static function codValues(): array
+    {
+        return ['BOX NOW' => ['boxnow', 'merchant_receipt'], 'Speedy' => ['speedy', 'courier_receipt'], 'Econt' => ['econt', 'cod_agreement']];
+    }
+
+    #[DataProvider('codValues')]
+    public function test_each_courier_declares_waybills_and_its_one_cod_receipt_value_with_the_defaults_when_nothing_is_stored(string $code, string $cod): void
+    {
+        $keys = array_map(static fn (CourierOption $option): string => $option->key, $this->directory()->optionsOf($code));
+
+        $this->assertSame(['waybills', 'cod_accounting'], $keys);
+        $this->assertSame('manual', $this->directory()->option($code, 'waybills'));
+        $this->assertSame($cod, $this->directory()->option($code, 'cod_accounting'));
+        $this->assertSame([$cod], $this->directory()->optionOf($code, 'cod_accounting')->values);
+        $this->assertNull($this->directory()->option($code, 'no_such_option'));
+    }
+
+    public function test_an_unknown_courier_declares_no_options(): void
+    {
+        $this->assertSame([], $this->directory()->optionsOf('not-a-courier'));
+        $this->assertNull($this->directory()->option('not-a-courier', 'waybills'));
+    }
+
+    public function test_an_unknown_stored_value_reads_as_the_default(): void
+    {
+        $this->storeSetting('couriers.boxnow.waybills', 'teleport');
+        $this->storeSetting('couriers.boxnow.cod_accounting', 'courier_receipt');
+
+        $this->assertSame('manual', $this->directory()->option('boxnow', 'waybills'));
+        $this->assertSame('merchant_receipt', $this->directory()->option('boxnow', 'cod_accounting'), 'a value of another courier is not in BOX NOW\'s list');
+    }
+
+    public function test_a_stored_one_click_without_a_gateway_behaves_as_manual_and_is_never_rewritten_by_reading(): void
+    {
+        $this->storeSetting('couriers.boxnow.waybills', 'one_click');
+
+        $this->assertFalse($this->directory()->hasGateway('boxnow'));
+        $this->assertSame('one_click', $this->directory()->option('boxnow', 'waybills'), 'the stored choice');
+        $this->assertSame('manual', $this->directory()->waybillMode('boxnow'), 'how it behaves');
+        $this->assertSame('one_click', $this->stored('couriers.boxnow.waybills'));
+    }
+
+    public function test_a_stored_one_click_with_a_gateway_behaves_as_one_click(): void
+    {
+        $this->withBoxNowGateway();
+        $this->storeSetting('couriers.boxnow.waybills', 'one_click');
+
+        $this->assertTrue($this->directory()->hasGateway('boxnow'));
+        $this->assertSame('one_click', $this->directory()->waybillMode('boxnow'));
+        $this->assertFalse($this->directory()->hasGateway('econt'));
+        $this->assertSame('manual', $this->directory()->waybillMode('econt'));
+    }
+
+    public function test_the_settings_service_reads_a_choice_with_the_default_when_absent(): void
+    {
+        $vault = app(CourierSettings::class);
+
+        $this->assertSame('manual', $vault->option('speedy', CourierOption::waybills()));
+
+        app(SiteSettingsRepository::class)->set('couriers.speedy.waybills', 'one_click');
+        $this->assertSame('one_click', $vault->option('speedy', CourierOption::waybills()));
+    }
+
+    // ---- the «Куриери» page --------------------------------------------------------------------------------------------------------------------
+
+    public function test_the_page_shows_manual_and_the_hint_and_does_not_offer_one_click_without_a_gateway(): void
+    {
+        $this->actAsPanelAdministrator();
+
+        $component = Livewire::test(CouriersSettings::class);
+        $html = $component->html();
+
+        $this->assertSame('manual', $component->get('data.boxnow.options.waybills'));
+        $this->assertSame('merchant_receipt', $component->get('data.boxnow.options.cod_accounting'));
+        $this->assertSame('courier_receipt', $component->get('data.speedy.options.cod_accounting'));
+        $this->assertSame('cod_agreement', $component->get('data.econt.options.cod_accounting'));
+        $this->assertStringContainsString(e(__('couriers.options.waybills')), $html);
+        $this->assertStringContainsString(e(__('couriers.options.waybills_no_gateway')), $html);
+        $this->assertStringContainsString(e(__('couriers.options.values.manual')), $html);
+        $this->assertStringNotContainsString(e(__('couriers.options.values.one_click')), $html, 'one click is not offered: no courier has a gateway');
+        foreach (['merchant_receipt', 'courier_receipt', 'cod_agreement'] as $value) {
+            $this->assertStringContainsString(e(__('couriers.options.values.'.$value)), $html);
+        }
+    }
+
+    public function test_a_stored_one_click_shows_as_manual_on_the_page_and_a_save_does_not_rewrite_it(): void
+    {
+        $this->actAsPanelAdministrator();
+        $this->storeSetting('couriers.boxnow.waybills', 'one_click');
+
+        $component = Livewire::test(CouriersSettings::class);
+        $this->assertSame('manual', $component->get('data.boxnow.options.waybills'));
+
+        $component->call('save')->assertHasNoErrors();
+
+        $this->assertSame('one_click', $this->stored('couriers.boxnow.waybills'), 'the stored text is kept');
+    }
+
+    public function test_saving_without_a_change_writes_no_option_and_no_journal_line_for_one(): void
+    {
+        $this->actAsPanelAdministrator();
+
+        Livewire::test(CouriersSettings::class)->call('save')->assertHasNoErrors();
+
+        $this->assertNull($this->stored('couriers.boxnow.waybills'));
+        $this->assertNull($this->stored('couriers.boxnow.cod_accounting'));
+        $this->assertSame(0, ActivityLogModel::query()->where('field', 'like', '%.waybills')->count());
+    }
+
+    public function test_with_a_gateway_one_click_is_offered_saved_journalled_and_the_default_is_stored_as_absent(): void
+    {
+        $this->withBoxNowGateway();
+        $this->actAsPanelAdministrator();
+
+        $component = Livewire::test(CouriersSettings::class);
+        $this->assertStringContainsString(e(__('couriers.options.values.one_click')), $component->html());
+        $this->assertSame(2, substr_count($component->html(), e(__('couriers.options.waybills_no_gateway'))), 'the no-gateway hint stays for Econt and Speedy only');
+
+        $component->set('data.boxnow.options.waybills', 'one_click')->call('save')->assertHasNoErrors();
+
+        $this->assertSame('one_click', $this->stored('couriers.boxnow.waybills'));
+        $line = ActivityLogModel::query()->where('field', 'couriers.boxnow.waybills')->latest('id')->first();
+        $this->assertNotNull($line, 'a changed choice writes a journal line');
+        $this->assertSame('one_click', $line->new_value);
+
+        Livewire::test(CouriersSettings::class)->set('data.boxnow.options.waybills', 'manual')->call('save')->assertHasNoErrors();
+
+        $this->assertNull($this->stored('couriers.boxnow.waybills'), 'the default is stored as absent');
+    }
+
+    public function test_a_value_outside_the_list_is_ignored_on_save(): void
+    {
+        $this->actAsPanelAdministrator();
+
+        Livewire::test(CouriersSettings::class)->set('data.boxnow.options.waybills', 'teleport')->call('save');
+
+        $this->assertNull($this->stored('couriers.boxnow.waybills'));
+    }
+
+    public function test_no_secret_is_on_the_form_or_in_the_journal_when_the_options_are_shown_and_saved(): void
+    {
+        $this->withBoxNowGateway();
+        $this->enableBoxNow();
+        $this->actAsPanelAdministrator();
+
+        $component = Livewire::test(CouriersSettings::class);
+        $component->set('data.boxnow.options.waybills', 'one_click')->call('save')->assertHasNoErrors();
+
+        $this->assertStringNotContainsString(self::FAKE_SECRET, $component->html());
+        $this->assertStringNotContainsString(self::FAKE_SECRET, json_encode(\Livewire\invade($component)->lastState->getSnapshot()));
+        $this->assertNull($component->get('data.boxnow.test.client_secret'), 'a secret is never filled into the form');
+
+        foreach (ActivityLogModel::query()->get() as $line) {
+            $this->assertStringNotContainsString(self::FAKE_SECRET, (string) json_encode($line->getAttributes()));
+        }
+    }
+}

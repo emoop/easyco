@@ -110,6 +110,34 @@ return [
         'bank_transfer' => 'Банков превод',
     ],
 
+    // COUR-3a.1: the waybill («товарителница») number of an order (courier-integration-design.md §15.7). `reason` is what the history line says (always in Bulgarian).
+    'tracking' => [
+        'reason' => [
+            'entered' => 'Ръчно въведена товарителница № :number',
+            'corrected' => 'Поправена товарителница № :number (беше :previous)',
+            'cleared' => 'Изтрита товарителница № :number',
+            'shipment_created' => 'Създадена товарителница:courier № :number',
+            'shipment_cancelled' => 'Анулирана товарителница № :number',
+        ],
+        'refused' => [
+            'status_not_allowed' => 'Номерът на товарителница не може да се променя при статус «:status».',
+            'number_invalid' => 'Номерът трябва да е от 4 до 40 знака: латински букви, цифри и тире.',
+            'order_not_found' => 'Няма поръчка № :id.',
+        ],
+        'action' => [
+            'label' => 'Номер на товарителница',
+            'label_edit' => 'Промени номера на товарителница',
+            'heading' => 'Товарителница към поръчка № :id',
+            'description' => 'Номерът от профила на куриера. Използва се за връзката за проследяване. Не се създава пратка.',
+            'field' => 'Номер на товарителница',
+            'field_help' => 'От 4 до 40 знака: латински букви, цифри и тире.',
+            'submit' => 'Запази номера',
+            'done' => 'Номерът на товарителницата е записан.',
+            'unchanged' => 'Това вече е номерът на товарителницата.',
+        ],
+        'link_title' => 'Проследяване при куриера (нов раздел)',
+    ],
+
     'payment_status_options' => [
         'pending' => 'Изчаква',
         'captured' => 'Платена',

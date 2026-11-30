@@ -4,6 +4,8 @@ namespace EasyCo\CourierEcont\Providers;
 
 use EasyCo\CourierEcont\EcontCatalogue;
 use EasyCo\CourierEcont\EcontDescriptor;
+use EasyCo\CourierEcont\EcontOptions;
+use EasyCo\CourierEcont\EcontTrackingLink;
 use EasyCo\Shipping\Carrier\CarrierCapability;
 use EasyCo\Shipping\Carrier\CarrierRegistration;
 use EasyCo\Shipping\Carrier\CarrierRegistry;
@@ -16,6 +18,8 @@ class CourierEcontServiceProvider extends ServiceProvider
     {
         $this->app->bind(CarrierCapability::PICKUP->containerKey(EcontDescriptor::CODE), EcontCatalogue::class);
         $this->app->bind(CarrierRegistration::descriptorKey(EcontDescriptor::CODE), EcontDescriptor::class);
+        $this->app->bind(CarrierRegistration::optionsKey(EcontDescriptor::CODE), EcontOptions::class);
+        $this->app->bind(CarrierRegistration::trackingKey(EcontDescriptor::CODE), EcontTrackingLink::class);
     }
 
     public function boot(): void

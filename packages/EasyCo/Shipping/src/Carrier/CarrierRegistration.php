@@ -50,6 +50,18 @@ final class CarrierRegistration
         return 'shipping.carrier.'.$code.'.descriptor';
     }
 
+    /** The named container key of the courier's CourierOptions (optional: the merchant choices of §15.6). */
+    public static function optionsKey(string $code): string
+    {
+        return 'shipping.carrier.'.$code.'.options';
+    }
+
+    /** The named container key of the courier's TrackingLink (optional: the public tracking page, §15.7). */
+    public static function trackingKey(string $code): string
+    {
+        return 'shipping.carrier.'.$code.'.tracking';
+    }
+
     public function provides(CarrierCapability $capability): bool
     {
         return in_array($capability, $this->capabilities, true);

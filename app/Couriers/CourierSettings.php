@@ -6,6 +6,7 @@ use App\Settings\Contracts\SiteSettingsRepository;
 use EasyCo\Shipping\Carrier\CourierCredentials;
 use EasyCo\Shipping\Carrier\CourierEnvironment;
 use EasyCo\Shipping\Carrier\CourierField;
+use EasyCo\Shipping\Carrier\CourierOption;
 use EasyCo\Shipping\Contracts\CourierDescriptor;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Facades\Crypt;
@@ -18,6 +19,8 @@ use Illuminate\Support\Facades\Crypt;
  *   couriers.<code>.environment        test | production (absent = test)
  *   couriers.<code>.map_enabled        '1' or absent (the checkout map, used from COUR-2b)
  *   couriers.<code>.<env>.<field>      a per-environment field; a SECRET is ENCRYPTED with Crypt (APP_KEY)
+ *   couriers.<code>.<option>           a merchant choice that is NOT per environment (CourierOption: waybills, cod_accounting); plain text,
+ *                                      absent or not in the option's list = the option's default (COUR-3a.1)
  *
  * TEST AND PRODUCTION ARE SEPARATE KEYS, so switching the environment never sends one world's credentials to the other.
  * A secret leaves this class only inside a CourierCredentials (never printable), built at the moment of a call.
@@ -54,6 +57,12 @@ final class CourierSettings
     public function mapEnabled(string $code): bool
     {
         return $this->settings->get($this->key($code, self::MAP_ENABLED)) === '1';
+    }
+
+    /** The value of a merchant choice: the stored one when the option's list allows it, else the option's default. Never a secret. */
+    public function option(string $code, CourierOption $option): string
+    {
+        return $option->resolve($this->settings->get($this->key($code, $option->key)));
     }
 
     public function environment(string $code): CourierEnvironment

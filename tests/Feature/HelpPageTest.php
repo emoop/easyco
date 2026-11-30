@@ -46,7 +46,7 @@ class HelpPageTest extends TestCase
     private const ANCHORS = [
         'overview', 'payment-methods', 'actions',
         'action-confirm', 'action-ship', 'action-deliver', 'action-mark-as-received', 'action-accept-mismatch',
-        'action-correct-receipt', 'action-record-return', 'action-refund-money-only', 'action-cancel', 'action-add-note',
+        'action-correct-receipt', 'action-record-return', 'action-refund-money-only', 'action-cancel', 'action-add-note', 'action-record-tracking',
         'action-edit-order', 'action-remove-line', 'action-restore-line', 'action-mark-refund-paid-out', 'action-cancel-refund',
         'bank-transfer', 'bank-exact', 'bank-partial', 'bank-over', 'bank-accept', 'bank-correct',
         // HELP-1: the cash-on-delivery protection section (matches, blocking, the Blocks page) sits right after the cash-on-delivery one.
@@ -56,7 +56,7 @@ class HelpPageTest extends TestCase
     ];
 
     /** The five order actions that are not in the Actions menu. */
-    private const OUTSIDE_THE_MENU = ['edit_order', 'removeLine', 'restoreLine', 'mark_refund_paid_out', 'cancel_refund'];
+    private const OUTSIDE_THE_MENU = ['edit_order', 'record_tracking', 'removeLine', 'restoreLine', 'mark_refund_paid_out', 'cancel_refund'];
 
     private function anchorsOf(string $locale): array
     {
@@ -126,7 +126,7 @@ class HelpPageTest extends TestCase
                 'action-refund-money-only' => 'orders.money_only.label', 'action-cancel' => 'orders.actions.cancel',
                 'action-add-note' => 'orders.actions.add_note', 'action-edit-order' => 'orders.actions.edit',
                 'action-remove-line' => 'orders.actions.edit_remove_line', 'action-restore-line' => 'orders.actions.edit_restore_line',
-                'action-mark-refund-paid-out' => 'orders.refunds.mark_paid_out.label', 'action-cancel-refund' => 'orders.refunds.cancel.label',
+                'action-record-tracking' => 'orders.tracking.action.label', 'action-mark-refund-paid-out' => 'orders.refunds.mark_paid_out.label', 'action-cancel-refund' => 'orders.refunds.cancel.label',
             ] as $anchor => $key) {
                 $this->assertStringContainsString('### '.__($key).' {#'.$anchor.'}', $markdown, "{$locale} {$anchor}");
             }
@@ -165,7 +165,7 @@ class HelpPageTest extends TestCase
         // each of these actions' ->schema(...) goes through HelpLink::append() with its own name.
         $source = file_get_contents(app_path('Filament/Resources/OrderResource.php')).file_get_contents(app_path('Filament/Resources/OrderResource/PaymentReceiptDialog.php'));
 
-        foreach (['confirm', 'ship', 'deliver', 'mark_as_received', 'cancel', 'record_return', 'refund_money_only', 'edit_order', 'add_note', 'mark_refund_paid_out', 'cancel_refund', 'accept_mismatch', 'correct_receipt'] as $name) {
+        foreach (['confirm', 'ship', 'deliver', 'mark_as_received', 'cancel', 'record_return', 'refund_money_only', 'edit_order', 'record_tracking', 'add_note', 'mark_refund_paid_out', 'cancel_refund', 'accept_mismatch', 'correct_receipt'] as $name) {
             $start = strpos($source, "Action::make('{$name}')");
             $this->assertNotFalse($start, $name);
             $schema = strpos($source, '->schema(', $start);

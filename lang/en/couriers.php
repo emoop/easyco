@@ -23,6 +23,23 @@ return [
         'boxnow' => 'BOX NOW',
     ],
 
+    // COUR-3a.1: the merchant's choices per courier (not per environment): «Waybills» and the cash-on-delivery receipt (courier-integration-design.md §15.6).
+    'options' => [
+        'section' => 'Waybills and cash on delivery',
+        'waybills' => 'Waybills',
+        'waybills_help' => 'Manual: the waybill is made in the courier profile and its number can be typed into the order. One click: from the order.',
+        'waybills_no_gateway' => 'Automatic creation will come later. For now waybills are made in the courier profile and the number is typed into the order.',
+        'cod_accounting' => 'Receipt for cash on delivery',
+        'cod_accounting_help' => 'Who issues the receipt of a cash-on-delivery parcel, as in your agreement with the courier. Only stored and shown.',
+        'values' => [
+            'manual' => 'Manual (in the courier profile)',
+            'one_click' => 'One click from the order',
+            'merchant_receipt' => 'Receipt from the shop, in the parcel',
+            'courier_receipt' => 'Receipt from the courier',
+            'cod_agreement' => 'By the cash-on-delivery agreement',
+        ],
+    ],
+
     'common' => [
         'disabled_suffix' => 'disabled',
         'enabled' => 'Enabled',
