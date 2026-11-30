@@ -108,7 +108,7 @@ class DesignPageSectionsTest extends TestCase
             ->assertSet('props.card_border', 1)->assertSet('props.card_radius', 8)->assertSet('props.card_border_m', 0)->assertSet('props.card_radius_m', 0);
         $this->assertStringContainsString('Default 160', $html, 'every field has its one line of hint');
 
-        $this->screen('product')->assertSet('zone', 'product')->assertSet('props.gallery_desktop_mode', 'grid')->assertSet('props.gallery_mobile_mode', 'carousel')
+        $this->screen('product')->assertSet('zone', 'product')->assertSet('props.gallery_desktop_mode', 'grid')->assertSet('props.gallery_mobile_mode', 'full-width')->assertSet('props.gallery_indicator', 'yes')
             ->assertSet('props.gallery_width', '65')->assertSet('props.gallery_odd_last', 'same')->assertSet('props.gallery_hover_zoom', 'light')
             ->assertSet('props.gal_gap', 8)->assertSet('props.gal_radius', 4)->assertSet('props.col_gap', 32)->assertSet('props.sticky', true)
             ->assertActionVisible('reset')->assertActionVisible('discard')->assertActionVisible('publish')->assertActionDisabled('publish');

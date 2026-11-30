@@ -526,7 +526,7 @@ function fillGalleryImages(gallery) {
     var wide = typeof window.matchMedia !== 'function' || window.matchMedia(GALLERY_DESKTOP).matches;
     var mode = gallery.getAttribute(wide ? 'data-gal-desktop' : 'data-gal-mobile');
 
-    gallery.querySelectorAll(mode === 'grid' || mode === 'carousel' ? '.sf-gal-item' : '.sf-gal-item.is-active').forEach(fillGalleryImage);
+    gallery.querySelectorAll(mode === 'grid' || mode === 'carousel' || mode === 'full-width' ? '.sf-gal-item' : '.sf-gal-item.is-active').forEach(fillGalleryImage);
 }
 
 function activateGalleryItem(gallery, index) {
@@ -596,14 +596,38 @@ function galleryClick(target, event) {
     }
 }
 
+// PB-GAL-MOB: the active dash follows the strip (the slide nearest the left edge); one frame at most per scroll burst.
+function updateGalleryDashes(gallery, main) {
+    var dashes = gallery.querySelectorAll('.sf-gal-dash');
+
+    if (dashes.length === 0 || main.clientWidth === 0) {
+        return;
+    }
+
+    var index = Math.max(0, Math.min(dashes.length - 1, Math.round(main.scrollLeft / main.clientWidth)));
+
+    dashes.forEach(function (dash, position) {
+        dash.classList.toggle('is-active', position === index);
+    });
+}
+
 // The arrow is hidden at the last slide: the one scroll listener, on the one gallery of the page (found with a single querySelector).
 (function () {
     var gallery = document.querySelector('[data-sf-gallery]');
     var main = gallery ? gallery.querySelector('.sf-gal-main') : null;
 
     if (main) {
-        main.addEventListener('scroll', function () { updateCarouselArrow(gallery); }, { passive: true });
+        var frame = 0;
+
+        main.addEventListener('scroll', function () {
+            updateCarouselArrow(gallery);
+
+            if (frame === 0) {
+                frame = window.requestAnimationFrame(function () { frame = 0; updateGalleryDashes(gallery, main); });
+            }
+        }, { passive: true });
         updateCarouselArrow(gallery);
+        updateGalleryDashes(gallery, main);
         fillGalleryImages(gallery);
 
         // the layout may change from one mode to another when the window is resized across the breakpoint

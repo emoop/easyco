@@ -5,6 +5,8 @@
     $items = $product->gallery;
     $total = count($items);
     $imageTotal = count(array_filter($items, fn ($item) => $item->isImage()));
+    // PB-GAL-MOB: the phone mode «На цялата ширина» (a labelled swipe strip; the dashes under it only when the shop wants them and there is more than one slide)
+    $strip = $settings->mobileMode === 'full-width';
 @endphp
 <section class="sf-gallery {{ $settings->widthClass() }}" aria-label="{{ __('storefront.gallery') }}" data-sf-gallery
          @foreach ($settings->dataAttributes() as $name => $value) {{ $name }}="{{ $value }}" @endforeach>
@@ -13,10 +15,10 @@
     @else
         <div class="sf-gal-layout">
             <div class="sf-gal-stage">
-                <div class="sf-gal-main">
+                <div class="sf-gal-main"@if ($strip) role="region" aria-roledescription="carousel" aria-label="{{ __('storefront.gallery_strip') }}" tabindex="0"@endif>
                     @foreach ($items as $item)
                         @if ($item->isImage())
-                            <figure @class(['sf-gal-item', 'is-active' => $loop->first]) data-gal-kind="image">
+                            <figure @class(['sf-gal-item', 'is-active' => $loop->first]) data-gal-kind="image"@if ($strip) role="group" aria-roledescription="slide" aria-label="{{ __('storefront.gallery_thumb', ['n' => $loop->iteration, 'total' => $total]) }}"@endif>
                                 <a class="sf-gal-link" href="{{ $item->largeUrl }}" data-lightbox="{{ $item->imageIndex }}">
                                     @php $srcset = collect($item->image->srcset)->map(fn ($source) => $source['url'].' '.$source['width'].'w')->implode(', '); @endphp
                                     @if ($loop->first)
@@ -56,7 +58,7 @@
                                 </a>
                             </figure>
                         @else
-                            <figure @class(['sf-gal-item', 'is-active' => $loop->first]) data-gal-kind="video">
+                            <figure @class(['sf-gal-item', 'is-active' => $loop->first]) data-gal-kind="video"@if ($strip) role="group" aria-roledescription="slide" aria-label="{{ __('storefront.gallery_thumb_video', ['n' => $loop->iteration, 'total' => $total]) }}"@endif>
                                 <video class="sf-gal-video" controls playsinline preload="metadata">
                                     <source src="{{ $item->videoUrl }}#t=0.1" type="{{ $item->videoMime !== '' ? $item->videoMime : 'video/mp4' }}">
                                 </video>
@@ -67,6 +69,9 @@
                 <button type="button" class="sf-gal-next" aria-label="{{ __('storefront.gallery_next') }}"><span aria-hidden="true">›</span></button>@if ($product->badgesAt('top') !== [] || $product->badgesAt('image_bottom') !== [])<div class="sf-gal-badges">@if ($product->badgesAt('top') !== [])@include('storefront.partials.badges', ['badges' => $product->badgesAt('top'), 'position' => 'top', 'pdp' => true])@endif@if ($product->badgesAt('image_bottom') !== [])@include('storefront.partials.badges', ['badges' => $product->badgesAt('image_bottom'), 'position' => 'image_bottom', 'pdp' => true])@endif</div>@endif
 
             </div>
+            @if ($settings->showsDashes() && $total > 1)
+                <div class="sf-gal-dashes" aria-hidden="true">@foreach ($items as $item)<span @class(['sf-gal-dash', 'is-active' => $loop->first])></span>@endforeach</div>
+            @endif
             <div class="sf-gal-thumbs">
                 @foreach ($items as $item)
                     <button type="button" @class(['sf-gal-thumb', 'is-active' => $loop->first]) data-gal-kind="{{ $item->kind }}" data-gal-index="{{ $loop->index }}"

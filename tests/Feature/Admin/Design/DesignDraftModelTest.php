@@ -167,7 +167,7 @@ class DesignDraftModelTest extends TestCase
 
         $this->app->forgetScopedInstances();
         $html = $this->get('/product/summer-dress')->assertOk()->getContent();
-        $this->assertMatchesRegularExpression('/data-gal-desktop="thumbs-left"\s+data-gal-mobile="carousel"\s+data-gal-odd="same"\s+data-gal-zoom="off"/', $html);
+        $this->assertMatchesRegularExpression('/data-gal-desktop="thumbs-left"\s+data-gal-mobile="full-width"\s+data-gal-odd="same"\s+data-gal-zoom="off"/', $html);
     }
 
     public function test_publish_of_the_top_banner_shows_it_in_the_shop_and_forgets_the_draft(): void

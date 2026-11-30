@@ -23,9 +23,11 @@ final readonly class GallerySettings
 
     public const HOVER_ZOOM_KEY = 'storefront.gallery.hover_zoom';
 
+    public const INDICATOR_KEY = 'storefront.gallery.indicator';
+
     public const DESKTOP_MODES = ['grid', 'thumbs-left', 'thumbs-below'];
 
-    public const MOBILE_MODES = ['carousel', 'thumbs-below'];
+    public const MOBILE_MODES = ['carousel', 'thumbs-below', 'full-width'];
 
     public const WIDTH_PERCENTS = [50, 55, 60, 65, 70, 75, 80];
 
@@ -33,9 +35,13 @@ final readonly class GallerySettings
 
     public const HOVER_ZOOMS = ['light', 'medium', 'off'];
 
+    public const INDICATORS = ['yes', 'no'];
+
+    public const DEFAULT_INDICATOR = 'yes';
+
     public const DEFAULT_DESKTOP_MODE = 'grid';
 
-    public const DEFAULT_MOBILE_MODE = 'carousel';
+    public const DEFAULT_MOBILE_MODE = 'full-width';
 
     public const DEFAULT_WIDTH_PERCENT = 65;
 
@@ -52,11 +58,12 @@ final readonly class GallerySettings
         public int $widthPercent = self::DEFAULT_WIDTH_PERCENT,
         public string $oddLast = self::DEFAULT_ODD_LAST,
         public string $hoverZoom = self::DEFAULT_HOVER_ZOOM,
+        public string $indicator = self::DEFAULT_INDICATOR,
     ) {
     }
 
     /** Every value outside its closed set becomes the default (the stored values are strings). */
-    public static function fromValues(?string $desktopMode, ?string $mobileMode, ?string $widthPercent, ?string $oddLast, ?string $hoverZoom): self
+    public static function fromValues(?string $desktopMode, ?string $mobileMode, ?string $widthPercent, ?string $oddLast, ?string $hoverZoom, ?string $indicator = null): self
     {
         $width = $widthPercent !== null && preg_match('/^\d{1,3}$/', trim($widthPercent)) === 1 ? (int) trim($widthPercent) : self::DEFAULT_WIDTH_PERCENT;
 
@@ -66,13 +73,14 @@ final readonly class GallerySettings
             in_array($width, self::WIDTH_PERCENTS, true) ? $width : self::DEFAULT_WIDTH_PERCENT,
             self::pick($oddLast, self::ODD_LAST, self::DEFAULT_ODD_LAST),
             self::pick($hoverZoom, self::HOVER_ZOOMS, self::DEFAULT_HOVER_ZOOM),
+            self::pick($indicator, self::INDICATORS, self::DEFAULT_INDICATOR),
         );
     }
 
     public static function fromRepository(SiteSettingsRepository $settings): self
     {
         $values = $settings->getMany([
-            self::DESKTOP_MODE_KEY, self::MOBILE_MODE_KEY, self::WIDTH_PERCENT_KEY, self::ODD_LAST_KEY, self::HOVER_ZOOM_KEY,
+            self::DESKTOP_MODE_KEY, self::MOBILE_MODE_KEY, self::WIDTH_PERCENT_KEY, self::ODD_LAST_KEY, self::HOVER_ZOOM_KEY, self::INDICATOR_KEY,
             ...self::COFETCHED_KEYS,
         ]);
 
@@ -82,6 +90,7 @@ final readonly class GallerySettings
             $values[self::WIDTH_PERCENT_KEY],
             $values[self::ODD_LAST_KEY],
             $values[self::HOVER_ZOOM_KEY],
+            $values[self::INDICATOR_KEY],
         );
     }
 
@@ -100,6 +109,12 @@ final readonly class GallerySettings
             'data-gal-odd' => $this->oddLast,
             'data-gal-zoom' => $this->hoverZoom,
         ];
+    }
+
+    /** The «На цялата ширина» phone strip prints its dashes only when the shop asked for them. */
+    public function showsDashes(): bool
+    {
+        return $this->mobileMode === 'full-width' && $this->indicator === 'yes';
     }
 
     /** @param list<string> $allowed */

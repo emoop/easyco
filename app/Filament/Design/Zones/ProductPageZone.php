@@ -19,7 +19,7 @@ final class ProductPageZone extends PageDesignZone
     protected function groups(): array
     {
         return [
-            ['heading' => 'design.page_design.groups.gallery', 'fields' => ['gallery_desktop_mode', 'gallery_mobile_mode', 'gallery_width', 'gallery_odd_last', 'gallery_hover_zoom']],
+            ['heading' => 'design.page_design.groups.gallery', 'fields' => ['gallery_desktop_mode', 'gallery_mobile_mode', 'gallery_width', 'gallery_odd_last', 'gallery_hover_zoom', 'gallery_indicator']],
             ['heading' => 'design.page_design.groups.spacing', 'fields' => ['gal_gap', 'gal_radius', 'col_gap']],
             ['heading' => 'design.page_design.groups.column', 'fields' => ['sticky']],
         ];

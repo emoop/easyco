@@ -1947,6 +1947,60 @@ html[data-theme='dark'] {
         }
     }
 
+    /* PB-GAL-MOB «На цялата ширина»: the SAME swipe strip as «Карусел», one slide = the strip's whole width, and the gallery leaves the page's side padding (the very variable the containers use,
+       negated; never 100vw). The frame is the usual one (--sf-gal-ratio, contained), square, no gap. Text and blocks around it keep the padding. No arrow: the strip is the control. */
+    @media (max-width: 63.999rem) {
+        .sf-gallery[data-gal-mobile='full-width'] {
+            margin-inline: calc(var(--sf-page-pad) * -1);
+        }
+
+        .sf-gallery[data-gal-mobile='full-width'] .sf-gal-main {
+            @apply flex overflow-x-auto;
+            gap: 0;
+            scroll-snap-type: x mandatory;
+            overscroll-behavior-x: contain;
+            scrollbar-width: none;
+        }
+
+        .sf-gallery[data-gal-mobile='full-width'] .sf-gal-main::-webkit-scrollbar {
+            display: none;
+        }
+
+        .sf-gallery[data-gal-mobile='full-width'] .sf-gal-item {
+            flex: 0 0 100%;
+            border-radius: 0;
+            scroll-snap-align: start;
+            scroll-snap-stop: always;
+        }
+
+        /* the dashes: one per slide, the active one darker; the row keeps the page padding */
+        .sf-gallery[data-gal-mobile='full-width'] .sf-gal-dashes {
+            @apply flex;
+            gap: 0.25rem;
+            padding-inline: var(--sf-page-pad);
+        }
+
+        .sf-gal-dash {
+            flex: 1 1 0;
+            height: 2px;
+            background: var(--color-neutral-300);
+        }
+
+        .sf-gal-dash.is-active {
+            background: var(--sf-text, oklch(20.5% 0 none));
+        }
+    }
+
+    .sf-gal-dashes {
+        @apply hidden;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .sf-gal-dash {
+            transition: background-color 150ms;
+        }
+    }
+
     /* ---- the lightbox: one native <dialog>, the dark backdrop is its ::backdrop ---- */
     .sf-lightbox {
         @apply m-0 h-full max-h-none w-full max-w-none border-0 bg-transparent p-0 text-white;
