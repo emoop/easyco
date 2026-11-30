@@ -479,11 +479,11 @@ final class CatalogReader
     /**
      * HP-4: the first `$limit` cards of a source for the home page's product grid: `newest`, or the products of ONE category (with its shown descendants, as the category page), brand, tag or season. The SAME
      * query and the SAME card read as listing() (visibility, in-stock rule, batched assets / variations / stock / prices), but no page and no count query. An unknown source, a missing entity, a category that
-     * is not shown: no cards. `$sort` is one of the storefront's offered sorts (anything else is `newest`).
+     * is not shown: no cards. `$excludeProductId`: the product page's own product, never in the list. `$sort` is one of the storefront's offered sorts (anything else is `newest`).
      *
      * @return list<ProductCard>
      */
-    public function homeProducts(string $kind, ?int $entity, string $sort, int $limit, string $sizes, ?ListingScope $subject = null, ?int $subjectId = null): array
+    public function homeProducts(string $kind, ?int $entity, string $sort, int $limit, string $sizes, ?ListingScope $subject = null, ?int $subjectId = null, ?int $excludeProductId = null): array
     {
         // P3: `current` = the products of the PAGE's own category / brand / season / tag, read through the same sources below (the home page passes no subject: nothing)
         if ($kind === 'current') {
@@ -496,7 +496,9 @@ final class CatalogReader
         }
 
         // P4: `similar` = the products of the same category as the PAGE's product (`$subjectId` = the product id), without that product: one category read (the product's own categories), then the category's listing
-        $exclude = null;
+        // a PRODUCT page passes its own product id as `$excludeProductId`: that product is left out of EVERY source (`similar` sets the same id below), in the query and BEFORE the limit, so the list keeps its full
+        // count. Every other page passes nothing: nothing is left out.
+        $exclude = $excludeProductId !== null && $excludeProductId > 0 ? $excludeProductId : null;
 
         if ($kind === 'similar') {
             $category = $subjectId === null || $subjectId < 1 ? null : $this->similarCategory($subjectId);
