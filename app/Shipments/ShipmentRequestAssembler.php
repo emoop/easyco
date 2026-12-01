@@ -80,8 +80,13 @@ final class ShipmentRequestAssembler
         );
     }
 
-    /** @throws ShipmentRefusedException */
-    private function codMinor(string $orderId): ?int
+    /**
+     * The collected amount in minor units, or null for a prepaid order. PUBLIC since COUR-3a.5 only so the order block can SHOW the amount the customer will
+     * pay in BOX NOW's link from the very same rule (no second calculation, no behaviour change).
+     *
+     * @throws ShipmentRefusedException `cod_state_unclear`
+     */
+    public function codMinor(string $orderId): ?int
     {
         $cod = array_values(array_filter($this->payments->findByOrderId($orderId), static fn ($payment): bool => $payment->method() === self::PAYMENT_METHOD_COD));
 

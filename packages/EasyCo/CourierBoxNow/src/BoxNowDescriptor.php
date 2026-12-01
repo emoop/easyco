@@ -37,6 +37,9 @@ final class BoxNowDescriptor implements CourierDescriptor
         'test' => 'api-stage.boxnow.bg',
     ];
 
+    /** The warehouse (sender location) number BOX NOW gave the merchant: a string of letters, digits, dash and underscore, 1 to 20 characters. No default, no list. */
+    public const ORIGIN_ID_PATTERN = '/^[A-Za-z0-9_-]{1,20}$/D';
+
     public const LIST_HOSTS = [
         'production' => 'locationapi-production.boxnow.bg',
         'test' => 'locationapi-stage.boxnow.bg',
@@ -54,6 +57,11 @@ final class BoxNowDescriptor implements CourierDescriptor
             new CourierField('partner_id', 'boxnow.partner_id', CourierField::TEXT, true, 60, [], [], false),
             new CourierField('client_id', 'boxnow.client_id', CourierField::TEXT, true, 120),
             new CourierField('client_secret', 'boxnow.client_secret', CourierField::SECRET, true, 200),
+            // COUR-3a.5: the sender and the warehouse. The warehouse id differs between the stage and the production site; the sender's own contact does not.
+            new CourierField('origin_id', 'boxnow.origin_id', CourierField::TEXT, true, 20, [], [], true, CourierField::SECTION_SENDER, self::ORIGIN_ID_PATTERN),
+            new CourierField('sender_name', 'boxnow.sender_name', CourierField::TEXT, false, 100, [], [], true, CourierField::SECTION_SENDER),
+            new CourierField('sender_phone', 'boxnow.sender_phone', CourierField::PHONE, false, 32, [], [], true, CourierField::SECTION_SENDER),
+            new CourierField('sender_email', 'boxnow.sender_email', CourierField::EMAIL, false, 120, [], [], true, CourierField::SECTION_SENDER),
         ];
     }
 

@@ -1,0 +1,144 @@
+/* COUR-3a.5: the order page block «Товарителница / ваучер». Plain CSS on Filament's own variables, tied to the classes of this block (.vb-*). 13px base like the other admin cards. */
+
+.vb {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    font-size: 13px;
+    min-width: 0;
+    position: relative;
+}
+
+.vb-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.vb-muted {
+    color: var(--gray-500);
+}
+
+.vb p {
+    margin: 0;
+}
+
+.vb-warn {
+    margin: 0;
+    padding: 0.4rem 0.6rem;
+    border: 1px solid var(--warning-300, #fcd34d);
+    background: var(--warning-50, #fffbeb);
+    color: var(--gray-800);
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+
+.vb-facts {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 0.2rem 0.75rem;
+    margin: 0;
+}
+
+.vb-facts dt {
+    color: var(--gray-500);
+}
+
+.vb-facts dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.vb-copy {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+}
+
+.vb-copy-btn {
+    border: 1px solid var(--gray-300);
+    background: #fff;
+    padding: 0 0.4rem;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.vb-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.vb-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.vb-sizes {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.35rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+}
+
+.vb-sizes legend {
+    grid-column: 1 / -1;
+    padding: 0;
+    margin-bottom: 0.2rem;
+    font-weight: 500;
+}
+
+.vb-size {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    min-height: 2rem;
+    padding: 0.25rem 0.4rem;
+    border: 1px solid var(--gray-300);
+    background: #fff;
+    cursor: pointer;
+    text-align: center;
+}
+
+.vb-size:has(input:checked) {
+    border-color: var(--primary-600);
+    background: var(--primary-50);
+    color: var(--primary-700);
+}
+
+.vb-size:has(input:focus-visible) {
+    outline: 2px solid var(--primary-600);
+    outline-offset: 1px;
+}
+
+.vb-history summary {
+    cursor: pointer;
+    color: var(--gray-600);
+}
+
+.vb-history ul {
+    margin: 0.3rem 0 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+
+.vb-link {
+    color: var(--primary-600);
+    text-decoration: underline;
+}
+
+/* an info bubble inside the block never leaves the screen (the sidebar is narrow); it is anchored to the block, not to a far ancestor */
+.vb .info-hint-bubble {
+    max-width: min(280px, calc(100vw - 2rem));
+}

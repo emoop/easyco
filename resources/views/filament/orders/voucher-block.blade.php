@@ -1,0 +1,179 @@
+{{-- COUR-3a.5: «Товарителница / ваучер» on the order page. Pure display of VoucherBlock's data: the state is the aggregate's, the texts are `shipments.*`, every button is
+     re-authorised on the server (ViewOrder). $block: see App\Shipments\VoucherBlock::forOrder(); $manage: may this user edit orders; $page: the order page; $size: the chosen size or null. --}}
+@php
+    use App\Filament\Design\InfoHint;
+    use App\Filament\Pages\Settings\CouriersSettings;
+    use App\Shipments\VoucherMessages;
+
+    $state = $block['state'];
+    $shipment = $block['shipment'];
+    $courier = $block['courier'];
+    $money = static fn (?int $minor, ?string $currency): string => number_format(((int) $minor) / 100, 2, '.', ' ').' '.$currency;
+    $caption = ['none' => 'none', 'requesting' => 'requesting', 'requesting_stale' => 'requesting', 'created' => 'created', 'failed' => 'failed', 'unknown' => 'unknown', 'cancel_requested' => 'cancel_requested', 'cancelled' => 'cancelled'][$state];
+    $color = ['created' => 'success', 'failed' => 'danger', 'unknown' => 'warning', 'cancel_requested' => 'warning', 'requesting' => 'warning', 'cancelled' => 'gray', 'none' => 'gray'][$caption];
+    $showStatusHint = in_array($state, ['none', 'created', 'failed', 'cancelled', 'unknown', 'cancel_requested'], true);
+@endphp
+<div class="vb" data-voucher-block data-voucher-state="{{ $state }}">
+    <div class="vb-head">
+        <x-filament::badge :color="$color" size="sm" data-voucher-caption>{{ __('shipments.state.'.$caption) }}</x-filament::badge>
+        @if ($shipment !== null && $block['attempt'] > 1)
+            <span class="vb-muted">{{ __('shipments.block.attempt', ['n' => $block['attempt']]) }}</span>
+        @endif
+        @if ($showStatusHint)
+            {!! InfoHint::make((string) __('shipments.block.status_hint'), 'voucher_status') !!}
+        @endif
+    </div>
+
+    {{-- 3: requesting --}}
+    @if ($state === 'requesting')
+        <p class="vb-line" data-voucher-note="requesting">{{ __('shipments.block.requesting') }}</p>
+    @endif
+
+    @if ($state === 'requesting_stale')
+        <p class="vb-line" data-voucher-note="requesting_stale">{{ __('shipments.block.requesting_stale') }}</p>
+    @endif
+
+    {{-- 4: created --}}
+    @if ($state === 'created' && $shipment !== null)
+        <dl class="vb-facts">
+            <dt>{{ __('shipments.block.tracking') }}</dt>
+            <dd>
+                <span class="vb-copy" x-data="{ done: false }">
+                    <code data-voucher-tracking>{{ $shipment['tracking'] }}</code>
+                    <button type="button" class="vb-copy-btn" title="{{ __('shipments.block.copy') }}" x-on:click="navigator.clipboard?.writeText(@js((string) $shipment['tracking'])); done = true; setTimeout(() => done = false, 1500)">
+                        <span x-show="! done">{{ __('shipments.block.copy') }}</span><span x-show="done" x-cloak>{{ __('shipments.block.copied') }}</span>
+                    </button>
+                </span>
+            </dd>
+            @if (count($shipment['parcels']) > 0)
+                <dt>{{ __('shipments.block.parcel') }}</dt>
+                <dd data-voucher-parcels>{{ implode(', ', $shipment['parcels']) }}</dd>
+            @endif
+            @if ($shipment['size'] !== null)
+                <dt>{{ __('shipments.block.size') }}</dt>
+                <dd data-voucher-size>{{ __('shipments.sizes.'.$courier.'.'.$shipment['size']) }}</dd>
+            @endif
+            <dt>{{ __('shipments.block.collect') }}</dt>
+            <dd data-voucher-cod>{{ $shipment['codMinor'] !== null ? $money($shipment['codMinor'], $shipment['currency']) : __('shipments.block.collect_none') }}</dd>
+            @if ($block['recipient'] !== null)
+                <dt>{{ __('shipments.block.phone') }}</dt>
+                <dd data-voucher-phone>{{ $block['recipient']['phone'] }}</dd>
+            @endif
+        </dl>
+        @if ($manage)
+            <div class="vb-actions">
+                <x-filament::button size="sm" color="gray" wire:click="downloadVoucherLabel" wire:loading.attr="disabled" wire:target="downloadVoucherLabel" data-voucher-label>
+                    {{ __('shipments.block.label') }}
+                </x-filament::button>
+                {{ $page->cancelVoucherAction }}
+            </div>
+        @endif
+    @endif
+
+    {{-- 5: failed --}}
+    @if ($state === 'failed' && $shipment !== null)
+        <div class="vb-warn" data-voucher-note="failed">
+            <strong>{{ __('shipments.block.failed_title') }}</strong>
+            <span data-voucher-reason>{{ VoucherMessages::reason($shipment['errorCode']) }}</span>
+            <span class="vb-muted">{{ __('shipments.block.failed_todo') }}</span>
+        </div>
+    @endif
+
+    {{-- 6: unknown --}}
+    @if ($state === 'unknown')
+        <div class="vb-warn" data-voucher-note="unknown">
+            <strong>{{ __('shipments.block.unknown_title') }}</strong>
+            <span>{{ __('shipments.block.unknown_text') }}</span>
+        </div>
+    @endif
+
+    {{-- 7: cancel_requested --}}
+    @if ($state === 'cancel_requested')
+        <div class="vb-warn" data-voucher-note="cancel_requested">
+            <strong>{{ __('shipments.block.cancel_requested_title') }}</strong>
+            <span>{{ __('shipments.block.cancel_requested_text') }}</span>
+        </div>
+    @endif
+
+    @if ($manage && in_array($state, ['unknown', 'requesting_stale'], true))
+        <div class="vb-actions">{{ $page->resolveVoucherAction }}</div>
+    @endif
+    @if ($manage && $state === 'cancel_requested')
+        <div class="vb-actions">{{ $page->cancelVoucherAction }}</div>
+    @endif
+
+    {{-- 2, 5, 8: no form, and why --}}
+    @if (! $block['showForm'] && $block['why'] !== null)
+        <p class="vb-line" data-voucher-why="{{ $block['why'] }}">
+            @if ($block['why'] === 'sender_missing')
+                {{ __('shipments.block.sender_missing') }}
+                <a class="vb-link" href="{{ CouriersSettings::getUrl(['courier' => $courier]) }}">{{ __('shipments.block.sender_link') }}</a>
+            @else
+                {{ __('shipments.block.why.'.$block['why']) }}
+            @endif
+        </p>
+    @endif
+
+    {{-- 1, 5, 8: the create form --}}
+    @if ($block['showForm'] && $manage)
+        <div class="vb-form" data-voucher-form x-data="{ size: $wire.entangle('voucherSize') }">
+            @if ($block['recipient'] !== null)
+                <dl class="vb-facts">
+                    <dt>{{ __('shipments.block.recipient') }}</dt>
+                    <dd data-voucher-recipient>{{ $block['recipient']['name'] }}</dd>
+                    <dt>{{ __('shipments.block.phone') }}</dt>
+                    <dd data-voucher-phone>{{ $block['recipient']['phone'] }}</dd>
+                </dl>
+                @if (! $block['recipient']['phoneValid'])
+                    <p class="vb-warn" data-voucher-phone-warning>{{ VoucherMessages::reason('phone_invalid') }}</p>
+                @endif
+                <p class="vb-muted">
+                    {{ __('shipments.block.sms') }}
+                    {!! InfoHint::make((string) __('shipments.block.phone_hint'), 'voucher_phone') !!}
+                </p>
+            @endif
+
+            @if ($block['collect'] !== null)
+                @if ($block['collect']['kind'] === 'cod')
+                    <p class="vb-line" data-voucher-collect="cod">{{ __('shipments.block.collect_cod', ['amount' => $money($block['collect']['minor'], $block['collect']['currency'])]) }}</p>
+                @elseif ($block['collect']['kind'] === 'prepaid')
+                    <p class="vb-line" data-voucher-collect="prepaid">{{ __('shipments.block.collect_prepaid') }}</p>
+                @else
+                    <p class="vb-warn" data-voucher-collect="unclear">{{ VoucherMessages::reason('cod_state_unclear') }}</p>
+                @endif
+            @endif
+
+            <fieldset class="vb-sizes" role="radiogroup" aria-label="{{ __('shipments.block.size_label') }}">
+                <legend>{{ __('shipments.block.size_label') }}</legend>
+                @foreach ($block['sizes'] as $code)
+                    <label class="vb-size" data-voucher-size-option="{{ $code }}">
+                        <input type="radio" name="voucher_size" value="{{ $code }}" x-model="size" @checked($size === (string) $code)>
+                        <span>{{ __('shipments.sizes.'.$courier.'.'.$code) }}</span>
+                    </label>
+                @endforeach
+            </fieldset>
+
+            <div class="vb-actions">
+                <x-filament::button size="sm" wire:click="createVoucher" wire:loading.attr="disabled" wire:target="createVoucher" :disabled="blank($size)" x-bind:disabled="! size" x-bind:aria-disabled="! size" x-bind:class="{ 'fi-disabled': ! size }" data-voucher-create>
+                    {{ __('shipments.block.create') }}
+                </x-filament::button>
+            </div>
+        </div>
+    @endif
+
+    {{-- history --}}
+    @if (count($block['history']) > 0)
+        <details class="vb-history" data-voucher-history @if (count($block['history']) <= 3) open @endif>
+            <summary>{{ __('shipments.block.history', ['n' => count($block['history'])]) }}</summary>
+            <ul>
+                @foreach ($block['history'] as $row)
+                    <li>
+                        <span class="vb-muted">{{ $row['when'] }}</span>
+                        {{ __('shipments.event.'.$row['event']) }}
+                        <span class="vb-muted">· {{ __('shipments.source.'.$row['source']) }}@if ($row['attempt'] > 1) · {{ __('shipments.block.attempt', ['n' => $row['attempt']]) }}@endif</span>
+                    </li>
+                @endforeach
+            </ul>
+        </details>
+    @endif
+</div>

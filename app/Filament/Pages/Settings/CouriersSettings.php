@@ -14,6 +14,8 @@ use App\Filament\Concerns\AuthorizesViaStaffPermission;
 use App\Filament\NavigationGroup;
 use App\Services\ActivityLogger;
 use App\Settings\Contracts\SiteSettingsRepository;
+use App\Services\PhoneNumbers;
+use App\Settings\StoreCountry;
 use App\Settings\StoreTimezone;
 use BackedEnum;
 use DateTimeImmutable;
@@ -174,9 +176,11 @@ class CouriersSettings extends Page
             foreach (CourierEnvironment::cases() as $environment) {
                 foreach ($descriptor->fields() as $field) {
                     // A secret is NEVER filled into the form.
-                    $data[$code][$environment->value][$field->name] = $field->isSecret()
+                    $value = $field->isSecret()
                         ? null
                         : ($settings->get($vault->fieldKey($code, $field, $environment)) ?? $field->defaultFor($environment));
+
+                    $data[$code][$field->perEnvironment ? $environment->value : 'common'][$field->name] = $value;
                 }
             }
         }
@@ -270,7 +274,8 @@ class CouriersSettings extends Page
         $plain = $vault->plainValues($descriptor, $environment);
 
         foreach ($descriptor->fields() as $field) {
-            if (! $field->required) {
+            // the sender and the warehouse (COUR-3a.5) are not access data: they never make the tab say «Липсват данни»
+            if (! $field->required || $field->isSender()) {
                 continue;
             }
 
@@ -331,6 +336,19 @@ class CouriersSettings extends Page
             $components[] = Section::make(__('couriers.options.section'))->compact()->collapsible()->gridContainer()->columns($columns)->schema($options);
         }
 
+        // COUR-3a.5: «Подател и склад» (only for a courier that declares sender fields), saved by the card's own «Запази»
+        $senderFields = array_values(array_filter($descriptor->fields(), static fn (CourierField $field): bool => $field->isSender()));
+
+        if ($senderFields !== []) {
+            $components[] = Section::make(__('couriers.sender.section'))
+                ->extraAttributes(['data-courier-sender' => $code])
+                ->compact()
+                ->collapsible()
+                ->gridContainer()
+                ->columns($columns)
+                ->schema($this->senderComponents($code, $senderFields));
+        }
+
         // «Производствена среда» first (the usual one), then «Тестова среда»: both closed; the badges say which is active and whether it is filled.
         foreach ([CourierEnvironment::PRODUCTION, CourierEnvironment::TEST] as $environment) {
             $components[] = Section::make(fn (): HtmlString => $this->environmentHeading($descriptor, $environment))
@@ -339,7 +357,10 @@ class CouriersSettings extends Page
                 ->collapsed()
                 ->gridContainer()
                 ->columns($columns)
-                ->schema(array_map(fn (CourierField $field): Component => $this->fieldComponent($code, $environment, $field), $descriptor->fields()));
+                ->schema(array_map(
+                    fn (CourierField $field): Component => $this->fieldComponent($code, $environment, $field),
+                    array_values(array_filter($descriptor->fields(), static fn (CourierField $field): bool => ! $field->isSender())),
+                ));
         }
 
         $components[] = Flex::make([
@@ -449,10 +470,48 @@ class CouriersSettings extends Page
             ->selectablePlaceholder(false);
     }
 
-    private function fieldComponent(string $code, CourierEnvironment $environment, CourierField $field): Component
+    /**
+     * The inputs of «Подател и склад»: a per-environment field (the warehouse number differs between the stage and the production site) once per environment, the
+     * others once. Two per row on a wide card. Nothing is pre-filled and nothing is secret.
+     *
+     * @param  list<CourierField>  $fields
+     * @return list<Component>
+     */
+    private function senderComponents(string $code, array $fields): array
     {
-        $path = "{$code}.{$environment->value}.{$field->name}";
+        $components = [];
+
+        foreach ($fields as $field) {
+            if ($field->perEnvironment) {
+                foreach ([CourierEnvironment::PRODUCTION, CourierEnvironment::TEST] as $environment) {
+                    $components[] = $this->fieldComponent($code, $environment, $field);
+                }
+
+                continue;
+            }
+
+            $components[] = $this->fieldComponent($code, null, $field);
+        }
+
+        return $components;
+    }
+
+    /** `data.<code>.<environment>.<name>` for a per-environment field, `data.<code>.common.<name>` for one that is not. */
+    private function fieldPath(string $code, ?CourierEnvironment $environment, CourierField $field): string
+    {
+        return $field->perEnvironment && $environment !== null ? "{$code}.{$environment->value}.{$field->name}" : "{$code}.common.{$field->name}";
+    }
+
+    private function fieldComponent(string $code, ?CourierEnvironment $environment, CourierField $field): Component
+    {
+        $path = $this->fieldPath($code, $environment, $field);
         $label = __('couriers.'.$field->label);
+
+        if ($field->isSender() && $field->perEnvironment && $environment !== null) {
+            $label .= ' — '.mb_strtolower((string) __('couriers.common.env_'.$environment->value));
+        }
+
+        $hintKey = "{$code}_".($field->isSender() ? 'sender_' : '').($environment?->value ?? 'all')."_{$field->name}";
 
         if ($field->isSecret()) {
             return TextInput::make($path)
@@ -460,7 +519,7 @@ class CouriersSettings extends Page
                 ->password()
                 ->autocomplete('new-password')
                 ->placeholder(fn (): ?string => $this->secretState($code, $field, $environment) === 'saved' ? __('couriers.secret.saved_placeholder') : null)
-                ->afterLabel(fn (): HtmlString => InfoHint::make((string) __('couriers.secret.help_'.$this->secretState($code, $field, $environment)), "{$code}_{$environment->value}_{$field->name}"))
+                ->afterLabel(fn (): HtmlString => InfoHint::make((string) __('couriers.secret.help_'.$this->secretState($code, $field, $environment)), $hintKey))
                 // The ONE explanation that stays visible: a stored secret that cannot be read must be typed again (a warning, not a hint).
                 ->helperText(fn (): ?string => $this->secretState($code, $field, $environment) === 'unreadable' ? __('couriers.secret.help_unreadable') : null)
                 ->maxLength($field->max)
@@ -471,7 +530,7 @@ class CouriersSettings extends Page
         $input = TextInput::make($path)->label($label)->maxLength($field->max);
 
         if ($field->kind === CourierField::HOST) {
-            $input->afterLabel(InfoHint::make((string) __('couriers.'.$field->label.'_help'), "{$code}_{$environment->value}_{$field->name}"))
+            $input->afterLabel(InfoHint::make((string) __('couriers.'.$field->label.'_help'), $hintKey))
                 ->rules([
                     static fn (): \Closure => static function (string $attribute, mixed $value, \Closure $fail) use ($field): void {
                         if (is_string($value) && trim($value) !== '' && $field->cleanHost($value) === null) {
@@ -481,7 +540,36 @@ class CouriersSettings extends Page
                 ]);
         }
 
+        // COUR-3a.5: the sender's fields. The hint is the field's own `_help` text; what was typed is trimmed before it is checked.
+        if ($field->isSender()) {
+            $input->trim()->afterLabel(InfoHint::make((string) __('couriers.'.$field->label.'_help'), $hintKey));
+        }
+
+        if ($field->pattern !== null) {
+            $input->regex($field->pattern)->validationMessages(['regex' => __('couriers.validation.'.$field->name)]);
+        }
+
+        if ($field->kind === CourierField::EMAIL) {
+            $input->email()->validationMessages(['email' => __('couriers.validation.sender_email')]);
+        }
+
+        if ($field->kind === CourierField::PHONE) {
+            $input->rules([
+                static fn (): \Closure => static function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (is_string($value) && trim($value) !== '' && self::phoneE164($value) === null) {
+                        $fail(__('couriers.validation.sender_phone'));
+                    }
+                },
+            ]);
+        }
+
         return $input;
+    }
+
+    /** The sender's phone as E.164 (a valid number of the store's country, or written with + / 00), or null. */
+    private static function phoneE164(string $value): ?string
+    {
+        return PhoneNumbers::parse($value, app(StoreCountry::class)->currentOrNull())?->e164;
     }
 
     public function save(): void
@@ -563,7 +651,12 @@ class CouriersSettings extends Page
 
             foreach (CourierEnvironment::cases() as $env) {
                 foreach ($descriptor->fields() as $field) {
-                    $value = $input[$env->value][$field->name] ?? null;
+                    // a field that is not per environment is saved once, from its own place
+                    if (! $field->perEnvironment && $env !== CourierEnvironment::TEST) {
+                        continue;
+                    }
+
+                    $value = $input[$field->perEnvironment ? $env->value : 'common'][$field->name] ?? null;
                     $value = is_scalar($value) ? trim((string) $value) : '';
                     $key = $vault->fieldKey($code, $field, $env);
 
@@ -579,6 +672,14 @@ class CouriersSettings extends Page
 
                     if ($field->kind === CourierField::HOST && $value !== '') {
                         $value = (string) $field->cleanHost($value);
+                    }
+
+                    if ($field->kind === CourierField::PHONE && $value !== '') {
+                        $value = (string) self::phoneE164($value);
+                    }
+
+                    if ($value !== '' && ! $field->accepts($value)) {
+                        $value = '';
                     }
 
                     $write($key, $value);

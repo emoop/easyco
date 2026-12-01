@@ -56,10 +56,16 @@ final class CarrierRegistration
         return 'shipping.carrier.'.$code.'.options';
     }
 
-    /** Where a courier's ShipmentVoucherGateway is bound (COUR-3a.4). Not the `label` capability: that one still decides what the settings page offers. */
+    /** Where a courier's ShipmentVoucherGateway is bound (COUR-3a.4). The `label` capability is what the settings page reads to offer «С един клик». */
     public static function vouchersKey(string $code): string
     {
         return 'shipping.carrier.'.$code.'.vouchers';
+    }
+
+    /** The named container key of the courier's ParcelSizes (optional: the sizes a voucher can be created for, COUR-3a.5). */
+    public static function sizesKey(string $code): string
+    {
+        return 'shipping.carrier.'.$code.'.sizes';
     }
 
     /** The named container key of the courier's TrackingLink (optional: the public tracking page, §15.7). */
