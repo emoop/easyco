@@ -167,9 +167,33 @@ class OrderViewLayoutTest extends TestCase
         $headings = fn (Group $group): array => array_map(static fn ($c): string => (string) $c->getHeading(), array_filter($group->getDefaultChildComponents(), static fn ($c) => $c instanceof Section));
         $this->assertSame([__('orders.sections.lines'), __('orders.sections.payment')], array_slice(array_values($headings($main)), 0, 2));
         $this->assertSame(
-            [__('orders.sections.client'), __('blocks.matches.section'), __('orders.sections.delivery'), __('orders.sections.payment_shipping'), __('orders.sections.order_details'), __('orders.sections.invoice'), __('orders.sections.origin')],
+            [__('orders.sections.client'), __('blocks.matches.section'), __('orders.sections.delivery'), __('orders.sections.payment_shipping'), __('shipments.block.heading'), __('orders.sections.order_details'), __('orders.sections.invoice'), __('orders.sections.origin')],
             array_values($headings($sidebar)),
         );
+    }
+
+    /** COUR-3a.5: the voucher section is in the schema for every order (getDefaultChildComponents() lists it whatever its visible() says), but it is RENDERED only for one-click. */
+    public function test_the_voucher_section_is_rendered_only_for_an_order_whose_courier_is_one_click(): void
+    {
+        $this->actingAsAdmin();
+        $heading = __('shipments.block.heading');
+
+        // no courier on the order (this fixture's carrier_code is null)
+        $none = $this->fullOrder();
+        $this->page($none['orderId'])->assertDontSee($heading);
+
+        // a manual courier: BOX NOW by default, and Econt even when it is set to one click (it has no gateway)
+        DB::table('orders')->where('id', $none['orderId'])->update(['carrier_code' => 'boxnow']);
+        $this->page($none['orderId'])->assertDontSee($heading);
+
+        app(\App\Settings\Contracts\SiteSettingsRepository::class)->set('couriers.econt.waybills', 'one_click');
+        DB::table('orders')->where('id', $none['orderId'])->update(['carrier_code' => 'econt']);
+        $this->page($none['orderId'])->assertDontSee($heading);
+
+        // BOX NOW set to one click: the section appears
+        app(\App\Settings\Contracts\SiteSettingsRepository::class)->set('couriers.boxnow.waybills', 'one_click');
+        DB::table('orders')->where('id', $none['orderId'])->update(['carrier_code' => 'boxnow']);
+        $this->page($none['orderId'])->assertSee($heading);
     }
 
     public function test_the_text_is_small_on_the_order_page_and_no_other_page_in_the_same_process_is_touched(): void
