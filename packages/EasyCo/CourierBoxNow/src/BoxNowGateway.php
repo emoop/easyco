@@ -15,6 +15,7 @@ use EasyCo\Shipping\Carrier\ShipmentOutcome;
 use EasyCo\Shipping\Carrier\ShipmentRequest;
 use EasyCo\Shipping\Contracts\CourierCache;
 use EasyCo\Shipping\Contracts\CourierHttp;
+use EasyCo\Shipping\Contracts\ShipmentVoucherGateway;
 use EasyCo\Shipping\Contracts\TokenStore;
 use EasyCo\Shipping\Exceptions\CourierHttpException;
 use EasyCo\Shipping\Exceptions\InvalidCarrierDataException;
@@ -33,7 +34,7 @@ use EasyCo\Shipping\Exceptions\InvalidCarrierDataException;
  * The create answer is `{"id": ..., "parcels": [{"id": ...}]}` (OpenAPI v1.72); `referenceNumber` is still accepted for the request id.
  * VERIFY on the Sandbox (§15.12): the weight fallback, the origins answer shape, the currency list.
  */
-final class BoxNowGateway
+final class BoxNowGateway implements ShipmentVoucherGateway
 {
     public const ORIGINS_TTL_SECONDS = 3600;
 
@@ -375,7 +376,7 @@ final class BoxNowGateway
         } catch (CourierHttpException $e) {
             return in_array($e->closedCode, [CourierHttpException::HOST_NOT_ALLOWED, CourierHttpException::SCHEME_NOT_ALLOWED, CourierHttpException::INVALID_REQUEST], true)
                 ? ShipmentOutcome::failed(ShipmentError::NOT_CONFIGURED)
-                : ShipmentOutcome::failed(ShipmentError::REJECTED, 'auth_unavailable');
+                : ShipmentOutcome::failed(ShipmentError::COURIER_UNAVAILABLE, $e->closedCode);
         }
 
         $json = $response->json();
@@ -386,6 +387,8 @@ final class BoxNowGateway
                 in_array($response->status, [400, 401], true) => ShipmentOutcome::failed(ShipmentError::AUTH_FAILED, null, $response->status),
                 $response->status === 403 => ShipmentOutcome::failed(ShipmentError::ACCOUNT_DISABLED, null, $response->status),
                 $response->status === 429 => ShipmentOutcome::failed(ShipmentError::RATE_LIMITED, null, $response->status),
+                // The courier is down (5xx) or answered something that is no token: nothing was sent, safe to repeat.
+                $response->status >= 500 || $response->successful() => ShipmentOutcome::failed(ShipmentError::COURIER_UNAVAILABLE, 'http_'.$response->status, $response->status),
                 default => ShipmentOutcome::failed(ShipmentError::REJECTED, 'auth_unavailable', $response->status),
             };
         }

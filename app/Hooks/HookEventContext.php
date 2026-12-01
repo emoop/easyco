@@ -5,6 +5,7 @@ namespace App\Hooks;
 use App\Models\OrderEventModel;
 use DateTimeImmutable;
 use DateTimeInterface;
+use EasyCo\Shipments\ShipmentEvent;
 use JsonSerializable;
 
 /**
@@ -39,6 +40,15 @@ final readonly class HookEventContext implements JsonSerializable
             $event->staff_id === null ? null : (string) $event->staff_id,
             $event->reason === null ? null : (string) $event->reason,
         );
+    }
+
+    /**
+     * The context of a SHIPMENT fact, from the history row `shipment_events` the call wrote (`shpe:<id>`, §15.13.3 R3). `reason` is null:
+     * a shipment event carries no free text.
+     */
+    public static function fromShipmentEvent(ShipmentEvent $event): self
+    {
+        return new self('shpe:'.$event->id(), $event->occurredAt, $event->staffId === null ? null : (string) $event->staffId, null);
     }
 
     /** @return array{eventKey: string, occurredAt: string, staffId: ?string, reason: ?string} */

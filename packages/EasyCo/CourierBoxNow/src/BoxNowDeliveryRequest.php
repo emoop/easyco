@@ -24,7 +24,7 @@ final class BoxNowDeliveryRequest
      * ONE documented constant, a PLACEHOLDER until the owner decides (design §15.3 D3): the guide says "send 1 when unknown", the web
      * page says 0 (VERIFY on the Sandbox). Used for a parcel without a weight. No option for it.
      */
-    public const FALLBACK_WEIGHT_GRAMS = 1000;
+    public const FALLBACK_WEIGHT_GRAMS = ParcelSpec::UNKNOWN_WEIGHT_FALLBACK_GRAMS;
 
     public const SIZES = ['1', '2', '3'];
 

@@ -6,7 +6,8 @@ use EasyCo\Shipping\Carrier\ShipmentError;
 
 /**
  * Reads BOX NOW's error answer and maps it to OUR closed codes (courier-integration-design.md §15.6). The structured `Pxxx` code
- * decides; the HTTP status is next; matching words in the message is the LAST resort and never decides created vs failed. The
+ * decides; the HTTP status is next; matching words in the message is the LAST resort (only for an answer with NO structured code at all)
+ * and never decides created vs failed. The
  * courier's message is read here and thrown away: it is never returned, stored or logged.
  */
 final class BoxNowErrors
@@ -129,6 +130,8 @@ final class BoxNowErrors
             $status === 403 => ShipmentError::ACCOUNT_DISABLED,
             $status === 429 => ShipmentError::RATE_LIMITED,
             $status === 409 || $status >= 500 => ShipmentError::UNKNOWN_OUTCOME,
+            // A structured Pxxx code we do not know is a bad request and nothing more: the TEXT is never read for it (COUR-3a.4).
+            $code !== null => ShipmentError::REJECTED,
             default => self::byKeyword($json) ?? ShipmentError::REJECTED,
         };
     }

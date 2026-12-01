@@ -1,0 +1,115 @@
+<?php
+
+namespace App\Shipments;
+
+use App\Services\PhoneNumbers;
+use EasyCo\Order\Order;
+use EasyCo\Payment\Contracts\PaymentRepository;
+use EasyCo\Payment\Enums\PaymentStatus;
+use EasyCo\Shipping\Carrier\ParcelSpec;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Order -> ShipmentDraft (courier-integration-design.md §15.3 D3). The ONE place that reads an order for a voucher. No network, no write.
+ *
+ *  - recipient: Order::recipientFullName(), the e-mail the order keeps for the recipient, the phone through PhoneNumbers (the same normalisation as the
+ *    checkout): a number that is not valid, or is a fixed line, is refused (`phone_invalid`) before anything is attempted;
+ *  - locker: the courier's own reference from the order's `order_pickup_points` snapshot row, which must be of THIS courier (a typed, described point has no row);
+ *  - COD: the amount of the order's only PENDING, NON-VOIDED `cash_on_delivery` payment (not `total_minor`: order editing voids that payment and issues a new one);
+ *    no COD payment at all = prepaid; only voided ones, several live ones, or a settled one = `cod_state_unclear`;
+ *  - goods value: the total without shipping; one parcel = one compartment of the size given; the weight is the order's all-or-nothing parcel weight
+ *    (MEAS-1), or ParcelSpec::UNKNOWN_WEIGHT_FALLBACK_GRAMS when it is unknown (a placeholder the owner still confirms with BOX NOW).
+ */
+final class ShipmentRequestAssembler
+{
+    private const PAYMENT_METHOD_COD = 'cash_on_delivery';
+
+    public function __construct(private readonly PaymentRepository $payments) {}
+
+    /**
+     * @param  array<string, mixed>  $sender  `sender_name`, `sender_phone`, `sender_email` (the sender profile; its settings page is COUR-3a.5)
+     *
+     * @throws ShipmentRefusedException
+     */
+    public function assemble(Order $order, string $carrierCode, string $sizeCode, ?string $originRef, array $sender, string $prefix): ShipmentDraft
+    {
+        if (preg_match('/^[1-9][0-9]?$/D', $sizeCode) !== 1) {
+            throw new ShipmentRefusedException(ShipmentResult::REFUSAL_BAD_SIZE);
+        }
+
+        $point = DB::table('order_pickup_points')->where('order_id', $order->id())->first(['carrier_code', 'external_ref', 'kind', 'settlement_name']);
+
+        if ($point === null || (string) $point->carrier_code !== $carrierCode || $point->external_ref === null || trim((string) $point->external_ref) === '' || (string) $point->kind !== 'locker') {
+            throw new ShipmentRefusedException(ShipmentResult::REFUSAL_NOT_A_LOCKER_ORDER);
+        }
+
+        $phone = PhoneNumbers::parse($order->phone(), $order->country());
+
+        if ($phone === null || $phone->isFixedLine) {
+            throw new ShipmentRefusedException(ShipmentResult::REFUSAL_PHONE_INVALID);
+        }
+
+        $country = $order->country();
+        $settlement = $this->text($order->settlement()) ?? $this->text($point->settlement_name) ?? $this->text($order->city());
+
+        if ($country === null || $settlement === null) {
+            throw new ShipmentRefusedException(ShipmentResult::REFUSAL_ORDER_INCOMPLETE);
+        }
+
+        $goods = $order->total()->minorValue() - $order->shipping()->minorValue();
+
+        return new ShipmentDraft(
+            orderId: (string) $order->id(),
+            carrierCode: $carrierCode,
+            currency: $order->currency()->code(),
+            recipientName: $order->recipientFullName(),
+            recipientPhone: $phone->e164,
+            recipientEmail: $order->recipientEmail() ?? $order->email(),
+            countryCode: $country,
+            settlement: $settlement,
+            lockerRef: trim((string) $point->external_ref),
+            codMinor: $this->codMinor((string) $order->id()),
+            goodsValueMinor: max(0, $goods),
+            weightGrams: $order->parcelWeightGrams() ?? ParcelSpec::UNKNOWN_WEIGHT_FALLBACK_GRAMS,
+            sizeCode: $sizeCode,
+            originRef: $originRef,
+            senderName: $this->text($sender['sender_name'] ?? null),
+            senderPhone: $this->text($sender['sender_phone'] ?? null),
+            senderEmail: $this->text($sender['sender_email'] ?? null),
+            prefix: $prefix,
+        );
+    }
+
+    /** @throws ShipmentRefusedException */
+    private function codMinor(string $orderId): ?int
+    {
+        $cod = array_values(array_filter($this->payments->findByOrderId($orderId), static fn ($payment): bool => $payment->method() === self::PAYMENT_METHOD_COD));
+
+        if ($cod === []) {
+            return null;
+        }
+
+        // An order edit VOIDS the pending payment and issues a new one (PendingPaymentReissuer): a voided row is history, not a second payment. But an
+        // order whose COD payments are ALL voided is not prepaid: the parcel may have to collect money, so it is unclear, never silently prepaid.
+        $current = array_values(array_filter($cod, static fn ($payment): bool => ! $payment->isVoided()));
+
+        if (count($current) !== 1 || $current[0]->status() !== PaymentStatus::PENDING || $current[0]->isSettled()) {
+            throw new ShipmentRefusedException(ShipmentResult::REFUSAL_COD_STATE_UNCLEAR);
+        }
+
+        $payment = $current[0];
+
+        return $payment->amount()->minorValue();
+    }
+
+    private function text(mixed $value): ?string
+    {
+        if (! is_string($value)) {
+            return null;
+        }
+
+        $value = trim($value);
+
+        return $value === '' ? null : $value;
+    }
+}
