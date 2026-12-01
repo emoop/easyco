@@ -194,7 +194,7 @@ final class ShipmentTest extends TestCase
         $shipment = $this->requesting(2);
 
         $this->assertSame(ShipmentState::REQUESTING, $shipment->state());
-        $this->assertSame('ord-1#1', $shipment->reference());
+        $this->assertSame('ord-1-1', $shipment->reference());
         $this->assertSame(2, $shipment->parcelCount());
         $this->assertSame(3000, $shipment->weightGrams());
         $this->assertSame([1, 2], array_map(static fn ($p): int => $p->seq, $shipment->parcels()));

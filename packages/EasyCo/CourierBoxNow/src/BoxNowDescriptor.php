@@ -115,6 +115,12 @@ final class BoxNowDescriptor implements CourierDescriptor
         });
     }
 
+    /** The API host of a stored value, or null when it is not a bare hostname on the fixed BOX NOW domains (checked again on every read). */
+    public function apiHost(?string $value): ?string
+    {
+        return $value === null ? null : $this->apiHostField()->cleanHost($value);
+    }
+
     private function apiHostField(): CourierField
     {
         return $this->fields()[0];

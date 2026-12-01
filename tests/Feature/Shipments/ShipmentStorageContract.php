@@ -241,7 +241,7 @@ trait ShipmentStorageContract
         $back = $this->reload($shipment);
 
         $this->assertSame('ord-9', $back->orderId());
-        $this->assertSame('ord-9#1', $back->reference());
+        $this->assertSame('ord-9-1', $back->reference());
         $this->assertSame(ShipmentState::CREATED, $back->state());
         $this->assertSame($shipment->externalId(), $back->externalId());
         $this->assertSame('labels/ord-9.pdf', $back->labelPath());

@@ -142,6 +142,38 @@ class AllowlistedCourierHttpTest extends TestCase
         $this->assertSame('host_not_allowed', $this->refused(fn () => $this->client()->postJson('evil.example.com', '/api/v1/auth-sessions', [], HttpCall::read('boxnow', 'auth_sessions', CallKind::ADMIN))));
     }
 
+    public function test_the_boxnow_voucher_paths_pass_both_api_hosts_and_a_production_host_is_not_the_stage_one(): void
+    {
+        $this->enableBoxNow();
+        Http::fake(['*' => Http::response('{}', 200)]);
+        $write = HttpCall::write('boxnow', 'cancel_parcel', CallKind::ADMIN);
+
+        foreach (['/api/v1/delivery-requests', '/api/v1/parcels/1234567890:cancel', '/api/v1/auth-sessions'] as $path) {
+            $this->assertSame(200, $this->client()->postJson(self::FAKE_API_HOST, $path, [], $write)->status, $path);
+        }
+
+        foreach (['/api/v1/parcels', '/api/v1/parcels/1234567890/label.pdf', '/api/v1/parcels/1234567890/label.zpl', '/api/v1/delivery-requests/49-1/label.pdf', '/api/v1/origins'] as $path) {
+            $this->assertSame(200, $this->client()->get(self::FAKE_API_HOST, $path, $path === '/api/v1/parcels' ? ['orderNumber' => '49-1'] : [], $this->read())->status, $path);
+        }
+
+        Http::assertSent(fn ($request): bool => $request->url() === 'https://'.self::FAKE_API_HOST.'/api/v1/parcels?orderNumber=49-1');
+
+        // The production API host is not allowed while the courier is in the test environment.
+        $this->assertSame('host_not_allowed', $this->refused(fn () => $this->client()->get('api-production.boxnow.bg', '/api/v1/parcels', [], $this->read())));
+    }
+
+    public function test_a_reference_with_a_hash_or_other_unsafe_characters_cannot_become_a_path(): void
+    {
+        $this->enableBoxNow();
+        Http::fake();
+
+        foreach (['/api/v1/delivery-requests/49#1/label.pdf', '/api/v1/delivery-requests/49 1/label.pdf', '/api/v1/delivery-requests/49?x=1/label.pdf', '/api/v1/parcels/../label.pdf', '/api/v1//parcels'] as $path) {
+            $this->assertSame('invalid_request', $this->refused(fn () => $this->client()->get(self::FAKE_API_HOST, $path, [], $this->read())), $path);
+        }
+
+        Http::assertNothingSent();
+    }
+
     public function test_a_redirect_is_an_error_and_is_not_followed(): void
     {
         $this->enableBoxNow();
