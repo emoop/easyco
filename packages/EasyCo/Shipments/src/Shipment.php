@@ -305,10 +305,10 @@ final class Shipment
         return $this->attempt;
     }
 
-    /** "<orderId>#<attempt>": what the courier is given as our reference. */
+    /** "<orderId>-<attempt>" (e.g. "49-1"; it goes into a URL path at the courier): what the courier is given as our reference. */
     public function reference(): string
     {
-        return $this->orderId.'#'.$this->attempt;
+        return $this->orderId.'-'.$this->attempt;
     }
 
     public function state(): ShipmentState

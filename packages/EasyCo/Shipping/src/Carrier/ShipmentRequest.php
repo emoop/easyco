@@ -11,7 +11,8 @@ use EasyCo\Shipping\ShippingCode;
  * recipient — a waybill cannot be written without one.
  *
  * THE IDEMPOTENCY REFERENCE. Every request carries one, built from the order id
- * and an attempt number: "<orderId>#<attempt>". It exists so that a retried call
+ * and an attempt number: "<orderId>-<attempt>" (e.g. "49-1"; a '#' would break a URL path, and BOX NOW takes the reference in the path of the
+ * order's labels). It exists so that a retried call
  * (a timeout whose answer was lost, a double click, a queue retry) can never
  * create two paid shipments with the courier. See ShipmentGateway for the
  * obligation this puts on every implementation. A new attempt number is a
@@ -45,6 +46,17 @@ final class ShipmentRequest
         public readonly ?string $postalCode = null,
         public readonly ?int $cashOnDeliveryMinor = null,
         public readonly ?int $weightGrams = null,
+        // COUR-3a.3, additive (courier-integration-design.md §15.3 D4): every member below has a default, so the old constructor calls stay valid.
+        /** @var list<ParcelSpec> one entry per parcel; empty = one parcel of `weightGrams` */
+        public readonly array $parcels = [],
+        public readonly ?string $recipientEmail = null,
+        /** The courier's id of the sender's warehouse / origin. */
+        public readonly ?string $originRef = null,
+        public readonly ?string $originContactName = null,
+        public readonly ?string $originContactPhone = null,
+        public readonly ?string $originContactEmail = null,
+        /** @var array<string, mixed> courier-neutral options (e.g. `allow_return`); NEVER personal data */
+        public readonly array $options = [],
     ) {
         $class = self::class;
 
@@ -75,7 +87,13 @@ final class ShipmentRequest
             throw InvalidCarrierDataException::field($class, 'addressLine/pickupPointReference', 'must be exactly one of the two');
         }
 
-        $this->idempotencyReference = $orderId.'#'.$attempt;
+        foreach ($parcels as $parcel) {
+            if (! $parcel instanceof ParcelSpec) {
+                throw InvalidCarrierDataException::field($class, 'parcels', 'must hold ParcelSpec objects only');
+            }
+        }
+
+        $this->idempotencyReference = $orderId.'-'.$attempt;
 
         if (strlen($this->idempotencyReference) > self::MAX_REFERENCE_LENGTH) {
             throw InvalidCarrierDataException::field($class, 'idempotencyReference', 'must not be longer than '.self::MAX_REFERENCE_LENGTH.' characters');

@@ -368,7 +368,7 @@ Switching a courier **off** stops its schedule, hides its picker (methods fall b
 | `order_id` | varchar(40), the order's id, **no FK into another package's table** (rule 9; the app layer guards existence) |
 | `carrier_code` | varchar(32) |
 | `attempt` | smallint ≥ 1 |
-| `reference` | varchar(64): `"<orderId>#<attempt>"` (the existing `ShipmentRequest` reference) |
+| `reference` | varchar(64): `"<orderId>-<attempt>"` (the existing `ShipmentRequest` reference; changed from `#` on 2026-12-01: BOX NOW takes it in a URL path) |
 | `state` | `requesting` \| `created` \| `cancel_requested` \| `cancelled` \| `failed` \| `unknown` (§6.3) |
 | `carrier_status` | `pending` \| `in_transit` \| `at_point` \| `delivered` \| `returning` \| `returned` \| `lost` \| null (§8) |
 | `external_id` | varchar(64) NULL: BOX NOW delivery-request id, Econt `shipmentNumber`, Speedy shipment id |
@@ -844,7 +844,7 @@ No owner question is open. The answers, as applied in this document:
 | 10 | "«Изпратена» after voucher creation" | `OrderStatusChanger::ship()` runs `guardBankTransferSettled()` and can refuse (an unpaid bank-transfer order). | **Dropped (owner).** «Изпратена» is never set by a voucher; it stays the existing manual action in the order's dropdown, with its guard (§15.7). |
 | 11 | "tracking number on the order, M3 mail" | `orders.tracking_number` has **readers only** (admin infolist, account area, privacy export); no writer; `TRACKING_RECORDED` exists and is unused. **M3 is not built.** The account area prints the number and the courier name, no link. | The writer (§6.6; **decided**, owner 2026-11-30: `OrderTrackingRecorder`) is the first stage here; the link is built by one helper now; the mail stays M3's (§15.7). |
 | 12 | "queue / scheduler" | `QUEUE_CONNECTION=database`, `CACHE_STORE=database`, the persistent NSSM worker (CLAUDE.md). `Cache::lock` therefore works across processes; **a cached token would sit in the `cache` table in clear text.** | Locks are comfort only (the unique index is the guard, §15.4); the BOX NOW token is encrypted before it is cached (§15.8); every stage that changes a job class ends with `php artisan queue:restart`. |
-| 13 | "order number to BOX NOW" | Order ids are plain integers (`49`, `17`), so the reference `"<orderId>#<attempt>"` of `ShipmentRequest` is short and readable (e.g. `49#1`). | Sent as `orderNumber` as it is. VERIFY the allowed characters and whether the customer sees it (BN-12). |
+| 13 | "order number to BOX NOW" | Order ids are plain integers (`49`, `17`), so the reference `"<orderId>-<attempt>"` of `ShipmentRequest` is short and readable (e.g. `49-1`; **owner decision 2026-12-01: not `49#1`**, because the order number goes into a URL path for the order's labels). | Sent as `orderNumber` as it is; it must be unique at BOX NOW (a reused one is `P410`, §15.4). Allowed characters: BN-12. |
 | 14 | "the `ShipmentGateway` contract" | `track()` and `trackingUrl()` are part of the interface, but BOX NOW tracks by webhook (COUR-3b). | BOX NOW's `track()` returns `[]`; `trackingUrl()` moves to its own small port so manual mode works for couriers that have no gateway yet (§15.7). |
 
 ### 15.2 What changes in §6 / §12, in one place
@@ -885,12 +885,12 @@ No owner question is open. The answers, as applied in this document:
 
 | BOX NOW field | Source |
 |---|---|
-| `orderNumber` | the reference `"<orderId>#<attempt>"` |
+| `orderNumber` | the reference `"<orderId>-<attempt>"` (e.g. `49-1`; unique, a reuse is `P410`) |
 | `invoiceValue` | **COD order:** the full order total, equal to `amountToBeCollected` (the pending COD payment's amount). **Prepaid order:** `0`. This is what the BOX NOW plugin sends; it is followed **until BOX NOW answers** whether `invoiceValue` must equal `amountToBeCollected` (BN-4). It is computed inside the BOX NOW adapter from `cashOnDeliveryMinor`; `ShipmentRequest::goodsValueMinor` (the existing field) is still passed by the core and is **not** what BOX NOW's `invoiceValue` is built from |
 | `paymentMode`, `amountToBeCollected` | the order's **only** pending `cash_on_delivery` payment → `cod` and its `amount_minor`; any other order → `prepaid` and `0`. More than one pending COD payment, or a COD payment already confirmed: refused (`cod_state_unclear`), staff look at the order |
 | `origin` | the shop's sender profile (name, phone, e-mail from settings) + `locationId` = the warehouse chosen in «Промени» or the default one from settings |
-| `destination` | `Order::recipientFullName()`, `orders.phone` (re-parsed, must be a mobile), `orders.recipient_email`, `locationId` = the courier reference of OUR point `order_pickup_points.point_id` |
-| `items[]` | one per parcel: `value` (the same number as `invoiceValue`: a COD order is always one parcel, a prepaid order is `0`; VERIFY BN-4), `weight` from `orders.parcel_weight_grams` (MEAS-1), else **one documented constant** `BoxNowGateway::FALLBACK_WEIGHT_GRAMS = 1000` (a placeholder until the owner decides; **no** option for it), `compartmentSize` = the button pressed (1 / 2 / 3) |
+| `destination` | `Order::recipientFullName()`, `orders.phone` (re-parsed, must be a mobile; sent international, `+359...`, else `P405`), `orders.recipient_email`, `locationId` = the courier reference of OUR point `order_pickup_points.point_id`. BOX NOW's optional `notifyOnAccepted` is **not used** |
+| `items[]` | **one item per parcel** (owner, 2026-12-01): `id` = `"<reference>-<seq>"` (unique in the shop, e.g. `49-1-1`), `name` = the neutral text `Order <orderId>` (**no product names, no personal data**), `value` = `invoiceValue` for the single COD parcel and `"0.00"` for a prepaid one (as above), `weight` in **kilograms** from `orders.parcel_weight_grams` (MEAS-1), else **one documented constant** `BoxNowDeliveryRequest::FALLBACK_WEIGHT_GRAMS = 1000` (= `1`; the guide says "send 1 when unknown", BOX NOW's web page says 0: VERIFY on the Sandbox, the constant is the only place to change; **no** option for it), `compartmentSize` = the button pressed (1 / 2 / 3; required, else `P406`) |
 | `allowReturn` | the courier setting (default **on**, as in the shop today) |
 
 **D4. `ShipmentRequest` / `CreatedShipment` are widened additively** (sketch; the existing constructor stays valid, new members have defaults):
@@ -923,10 +923,12 @@ final class ParcelSpec { public function __construct(public readonly int $weight
 | **HTTP 2xx** with a parsable `id` and ≥ 1 `parcels[].id` | `created` | no |
 | 2xx but an unparsable or incomplete body | **`unknown`** (the courier may have created it) | no |
 | **4xx** (400, 401, 403, 404, 422, 429) | `failed` with a closed code (§15.6 table); a **401** is retried **once** with a fresh token before it is called `failed`, because a 401 proves the request was not processed | yes |
-| **409**, or any 4xx whose structured error says "already exists" (VERIFY BN-2) | **`unknown`** (a voucher for this `orderNumber` may exist) | no |
+| **409**, or **`P410`** (BOX NOW's answer to a reused `orderNumber`, BN-2 answered 2026-12-01) | **`unknown`** (a voucher with this `orderNumber` exists, or may exist) | no; staff resolve it, or the lookup below does |
 | **5xx**, `TIMEOUT`, `CONNECTION`, `TOO_LARGE` (the request may have been delivered) | **`unknown`** | no |
 
-**"The courier rejects a repeated orderNumber" is not known** (Q-BN4, BN-2). The design therefore does **not** rely on it and does not rely on a lookup by `orderNumber` either. If BOX NOW offers either, it is used later as a stronger check («Провери при куриера»), never as a replacement for this table.
+**What BOX NOW does with a repeated `orderNumber` is known now** (guide v1.65, BN-2, 2026-12-01): `orderNumber` **must be unique** and a reuse is answered `P410` (HTTP 400). So BOX NOW itself is a second guard against a double voucher, and `P410` on a create means a voucher with this `orderNumber` exists: the shipment is **`unknown`**, never `failed` and never "created" by guess.
+
+**The read lookup (decision, owner 2026-12-01).** BOX NOW has `GET /api/v1/parcels?orderNumber=<our reference>` (a READ; also `parcelId`, `state`, `paymentMode`, `limit` default 50 / max 100, `pageToken`). For a shipment in state `unknown` the service (COUR-3a.4) **may run ONE such lookup**: **parcels found -> resolve as `created`** (event source `system`, `external_id` = the first parcel id, the parcel ids as found, the label fetched as usual); **none found -> the shipment stays `unknown`** for staff («Създаден е» / «Не е създаден»). One lookup, no loop, no automatic cancel; it never creates anything. The gateway method is `BoxNowGateway::findByReference()` (built in 3a.3): it returns the parcel ids and nothing else of the answer. A failed lookup (token, timeout, 5xx) leaves the shipment `unknown`.
 
 **Resolving an `unknown` (all by staff, permission `order_manage`):** the block shows **«Неизвестен резултат при създаване на ваучер (дата, час)»**, who clicked and the same line in «Нуждае се от внимание». Two buttons:
 - **«Създаден е»** → a small form takes the **parcel number(s)** from the BOX NOW portal (the only identifiers BOX NOW's label and cancel calls use: `GET parcels/{id}/label.pdf`, `POST parcels/{id}:cancel`, VERIFY BN-8/BN-10). The shipment becomes `created` (`resolved_created` event), the label is fetched, the number is written to the order **if the recorder allows a set in the order's current status** (`placed`, `confirmed`, `shipped`); in any other status the shipment is still `created`, the number is not written and the block says «Номерът не е записан в поръчката (статус …)». We do not have the delivery-request id in this case; `external_id` is the first parcel id.
@@ -962,19 +964,44 @@ Either way the block shows «Автоматът не е наличен» and the
 
 | Closed code | Source | Bulgarian message to staff |
 |---|---|---|
-| `not_configured` | missing credentials / sender / warehouse | «Липсват настройки за BOX NOW (идентификатори, склад или данни на подателя).» |
+| `not_configured` | missing credentials / sender / warehouse, `P440` / `P441` (send `X-PartnerID`, the `partner_id` field) | «Липсват настройки за BOX NOW (идентификатори, склад или данни на подателя).» |
 | `auth_failed` | token refused, or 401 after one refresh | «BOX NOW не прие идентификаторите. Проверете ги в «Куриери».» (also raises the attention item **once**) |
-| `account_disabled` | 403 | «Акаунтът ви в BOX NOW няма право на тази операция.» |
+| `account_disabled` | 403, `X403` | «Акаунтът ви в BOX NOW няма право на тази операция.» |
 | `rate_limited` | 429 | «BOX NOW иска да изчакате. Опитайте след минута.» |
-| `phone_invalid` | local | «Телефонът на получателя не е български мобилен номер. Поправете го в поръчката.» |
+| `account_overdue` | `P466` (403; overdue debt, not for VIP accounts) | «BOX NOW не приема нови пратки: акаунтът има просрочено задължение.» **(new, 2026-12-01)** |
+| `cod_not_allowed` | `P411`, `P416` | «Наложеният платеж не е разрешен за акаунта ви в BOX NOW.» **(new, 2026-12-01)** |
+| `phone_invalid` | local, or `P405` / `C404` | «Телефонът на получателя не е български мобилен номер. Поправете го в поръчката.» |
 | `currency_unsupported` | local | «BOX NOW приема само поръчки в евро.» |
 | `cod_state_unclear` | local | «Плащането при доставка по поръчката е неясно (няколко чакащи или вече потвърдено).» |
-| `locker_unavailable` | local table or a destination 4xx | «Автоматът не е наличен.» + nearby lockers |
-| `invalid_origin` | 4xx naming the origin | «Складът не е валиден. Изберете друг в «Промени».» |
-| `rejected` | any other 4xx | «BOX NOW отказа заявката (код …). Данните не са променени.» |
-| `cannot_cancel` | cancel refused | see §15.5 |
-| `unknown_outcome` | timeout / 5xx / 409 / bad body | «Неизвестен резултат — проверете в профила на BOX NOW.» (state `unknown`) |
+| `locker_unavailable` | local table, or `P402` | «Автоматът не е наличен.» + nearby lockers |
+| `invalid_origin` | `P401` | «Складът не е валиден. Изберете друг в «Промени».» |
+| `rejected` | `P400`, `P406`, `P408`, `P421`, and any other 4xx | «BOX NOW отказа заявката (код …). Данните не са променени.» |
+| `cannot_cancel` | `P420` | see §15.5 |
+| `unknown_outcome` | timeout / 5xx / 503 / 409 / `P410` on a create / bad body | «Неизвестен резултат — проверете в профила на BOX NOW.» (state `unknown`) |
 | `label_unavailable` | label fetch failed | «Етикетът не е готов. Опитайте отново.» (the shipment stays `created`) |
+
+**How BOX NOW's answer is mapped (decision, owner 2026-12-01; built in `BoxNowErrors`).** The structured BOX NOW code decides first, the HTTP status second, **matching words in the message only as a last resort** (a short fixed list: locker / apm / destination, origin / warehouse, phone) and never to choose between `created` and `failed`. The courier's text is read and discarded; only its short code is kept (lower-cased, `[a-z0-9_.-]{1,40}`; without one, `http_<status>`).
+
+| BOX NOW | Closed code |
+|---|---|
+| `P401` | `invalid_origin` |
+| `P402` | `locker_unavailable` |
+| `P405`, `C404` | `phone_invalid` |
+| `P406`, `P421`, `P408`, `P400` | `rejected` |
+| `P411`, `P416` | `cod_not_allowed` (new) |
+| `P420` | `cannot_cancel` |
+| `P440`, `P441` | `not_configured` |
+| `P466` | `account_overdue` (new) |
+| `X403`, any other 403 (`P414` "not your parcel" included) | `account_disabled` |
+| `P461`, `P462`, `P464`, `P465` (403 in the guide: address fields) | `rejected` (a bad request, not a disabled account; coder's reading, owner to confirm) |
+| 401 | `auth_failed`, after ONE token refresh and ONE resend |
+| 429 | `rate_limited` |
+| `P410` on a create | `unknown` |
+| 409, 5xx, 503, timeout, connection lost, too large, bad or incomplete body | `unknown` |
+| any other 4xx (`P403`, `P404`, `P407`, `P409`, `P412`, `P413`, `P415`, `P422`, `P423`, `P424`, `P430`, 404 ...) | `rejected` |
+| the token call fails with a 5xx or a timeout | `failed`: `rejected` with the code `auth_unavailable` (nothing was sent, safe to press again) |
+
+**Local refusals (nothing is sent):** a currency other than `EUR` -> `currency_unsupported`; a COD amount above 5000.00 (BOX NOW's own limit, `P408`) -> `rejected` / `cod_limit`; a COD request with more than one parcel -> `rejected` / `cod_multi_parcel` (BN-3 is open); a missing or invalid size -> `rejected` / `size_invalid`; a phone that is not international -> `phone_invalid`; no sender or warehouse -> `not_configured`; no locker -> `locker_unavailable`. The two new closed codes, `cod_not_allowed` and `account_overdue`, get their texts in `lang/bg` and `lang/en` `shipments.php` in **COUR-3a.5**.
 
 **The per-courier «Товарителници» setting (item 6).**
 - **Mechanism (decision):** a small optional contract in the Shipping package, bound at `shipping.carrier.<code>.options` (like the descriptor), so the core lists no courier:
@@ -1026,8 +1053,8 @@ The lists have exactly the agreed value each today: one value is a real, closed 
 ### 15.8 Security (item 8)
 
 - **Credentials:** BOX NOW's `client_id`/`client_secret` stay as built (encrypted, write-only, per environment). The stage and production credentials are separate keys: switching the environment never sends one to the other.
-- **Token:** `POST /api/v1/auth-sessions` (a read, retryable). The token is cached for `expires_in − 60 s` under a key of a hash of the client id and the environment, **encrypted with `Crypt` before it goes to the cache** (the cache store is the database). The token port lives in the Shipping package (`TokenStore`, adapter-neutral); the app implements it. A token is never logged, never in a snapshot, never in a queue payload. VERIFY BN-11: whether a new session invalidates the old token (it decides whether concurrent requests may share one).
-- **Hosts:** unchanged. `BoxNowDescriptor::hosts()` already allows the API host (default `api-production.boxnow.bg`, `api-stage.boxnow.bg`, editable only within `boxnow.bg` / `boxnow.gr`) and the list host; the allowlist is per calling courier and refuses redirects. The paths `/api/v1/delivery-requests`, `/api/v1/parcels/{id}/label.pdf`, `/api/v1/parcels/{id}:cancel`, `/api/v1/labels:search`, `/api/v1/origins` pass the existing path check (`:` is allowed; `..` and `//` are not).
+- **Token:** `POST /api/v1/auth-sessions` with `client_id` / `client_secret` (client credentials; the answer holds `access_token`, `token_type` Bearer and `expires_in` 3600; a read, retryable). The partner id, when set, travels as `X-PartnerID` on every later call (`P440` / `P441`). The token is cached for `expires_in − 60 s` under a key of a hash of the client id and the environment, **encrypted with `Crypt` before it goes to the cache** (the cache store is the database). The token port lives in the Shipping package (`TokenStore`, adapter-neutral); the app implements it. A token is never logged, never in a snapshot, never in a queue payload. Whether a new session invalidates the old token is **still VERIFY** (BN-11); until then one token per client id and environment is shared, and a 401 takes one fresh token and resends once. The 401 resend of a create is safe: a 401 proves the request was not processed.
+- **Hosts:** unchanged. `BoxNowDescriptor::hosts()` already allows the API host (default `api-production.boxnow.bg`, `api-stage.boxnow.bg`, editable only within `boxnow.bg` / `boxnow.gr`) and the list host; the allowlist is per calling courier and refuses redirects. The paths `/api/v1/delivery-requests`, `/api/v1/delivery-requests/{orderNumber}/label.pdf|zpl`, `/api/v1/parcels` (the lookup's `?orderNumber=` goes in the query, never in the path), `/api/v1/parcels/{id}/label.pdf|zpl`, `/api/v1/parcels/{id}:cancel`, `/api/v1/labels:search`, `/api/v1/origins` pass the existing path check (`:` is allowed; `#`, `?`, a space, `..` and `//` are not; tested in COUR-3a.3). The gateway also refuses any id or reference that is not `[A-Za-z0-9_-]{1,64}` before sending. The token store (`TokenStore`) and a small cache for non-secret reads (`CourierCache`, the warehouse list) are ports in the Shipping package; the app implements them (`EncryptedTokenStore`, `LaravelCourierCache`).
 - **Timeouts and retries:** create and cancel: `CallKind::ADMIN` (15 s), `HttpCall::write` (never retried by the client). Token, origins, label, `labels:search`: `HttpCall::read` (retried twice on connect errors and 502/503/504, not on a timeout). A label is binary: the 5 MB response cap is enough for a label; a merged PDF of the parcels of one voucher (at most 10) stays well under it (VERIFY the size of one label, BN-7).
 - **Never a blind retry of `delivery-requests`:** by §15.4 only a 401, after a token refresh, is repeated, once.
 - **Logging:** only the client's existing line (carrier, operation name, status, duration, correlation id). The service logs the shipment id, the state and the closed error code; **never a URL, body, header, name, phone or e-mail.**
@@ -1072,7 +1099,7 @@ Each task is small, useful alone, ends with a report and the targeted tests list
 
 **No owner question is open.** Already decided before and kept: mode default **manual**; no automatic creation (Q3 of §13.1); labels **A4**; snapshots **90 days**. One reminder: the weight constant (1000 g) is a placeholder, documented in the code and here until the owner picks a rule.
 
-### 15.12 For BOX NOW: VERIFY items (the stage account answers most of them)
+### 15.12 For BOX NOW: VERIFY items (partly answered on 2026-12-01 from BOX NOW's own documents, see the answers below)
 
 | # | To verify | Needed by |
 |---|---|---|
@@ -1087,9 +1114,36 @@ Each task is small, useful alone, ends with a report and the targeted tests list
 | BN-9 | `GET origins`: the shape (id, name, address, contact) and whether `origin.contactName/Number/Email` are needed beside `locationId` | 3a.3 / 3a.5 |
 | BN-10 | Is the first parcel id the customer-facing and portal-visible number (the number the public tracking page takes)? **The public tracking URL is confirmed by the owner (2026-11-30): `https://boxnow.bg/?track=<number>`; whether the API's first parcel id is that number stays to verify.** | 3a.3 |
 | BN-11 | Rate limits; does a new auth session invalidate the old token? | 3a.3 |
-| BN-12 | Allowed characters and length of `orderNumber` (our `49#1`), and whether the customer sees it | 3a.3 |
+| BN-12 | Allowed characters and length of `orderNumber` (our `49-1`), and whether the customer sees it | 3a.3 |
 | BN-13 | Does `destination.locationId` equal the locker list's `id` that we store in `shipping_pickup_points.external_ref`? | 3a.3 |
 | BN-14 | What a locker's `state` (`boxnow-ready` / `only-delivery`) means for a **new** delivery request | 3a.5 |
+
+#### Answers from BOX NOW's documents (2026-12-01)
+
+Source: «Ръководство за работа с API на BOX NOW – BG v1.65» and «Webhook-Based Parcel Tracking Guide BG v1.4» (supplied by the owner). **The PDFs are not in the repository** (BOX NOW's copyright); only the facts are recorded here. **ANSWERED** = stated in the documents; **VERIFY** = still to be proved on the Sandbox.
+
+**Access.** The partner registers with `integrationsupport@boxnow.bg` and receives `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET` and `API_URL`. Two environments: **Sandbox** (test) and **production**. The public locker list: `https://locationapi-stage.boxnow.bg/v1/apms_bg-BG.json` and `https://locationapi-production.boxnow.bg/v1/apms_bg-BG.json`. The test locker is «Test Locker 1», id `5365`.
+
+| # | Answer | Status |
+|---|---|---|
+| BN-1 | `POST /api/v1/auth-sessions` (client credentials) -> `access_token`, `token_type` Bearer, `expires_in` 3600. The API host is the `API_URL` the partner receives; the pre-filled `api-stage.boxnow.bg` / `api-production.boxnow.bg` stay editable within `boxnow.bg` / `boxnow.gr` | ANSWERED |
+| BN-2 | `orderNumber` **must be unique**; a reuse is `P410` (400). There **is** a lookup: `GET /api/v1/parcels?orderNumber=...` (§15.4). Decision: `P410` on create -> `unknown`; one read lookup may resolve an `unknown` | ANSWERED |
+| BN-3 | Not stated (several `items` are allowed in the body; how `amountToBeCollected` is applied to them is not). The shop keeps one parcel per COD order and the adapter refuses a COD request with several parcels (`cod_multi_parcel`) | VERIFY |
+| BN-4 | `invoiceValue` is a **string** `"25.50"`; `paymentMode` `prepaid` or `cod`; `amountToBeCollected` a string, range **0-5000** (else `P408`); `allowReturn` boolean; each item: `id` (unique in the shop), `name`, `value` (string), `weight`, `compartmentSize` **1 / 2 / 3, required** (else `P406`). Weight looks like **kg** (`"1.6"`; the parcel list shows `0.00 kg`): the guide says send `1` when unknown, the web page says `0` -> one constant, `FALLBACK_WEIGHT_GRAMS = 1000`, **VERIFY on the Sandbox** (valid range 0-1,000,000, else `P421`). Whether `invoiceValue` must equal `amountToBeCollected` for COD, and whether `0` is accepted for prepaid, is **not** stated: we send equal / `0.00` and **VERIFY**. The currency is not a field of the request: EUR is assumed and checked locally (VERIFY). The maximum number of items is not stated | partly ANSWERED; weight unit, `invoiceValue` rule, currency, item limit: VERIFY |
+| BN-5 | The closed list of error codes (HTTP 400 unless noted): `P400` bad data, `P401` bad origin, `P402` bad destination, `P403` AnyAPM-SameAPM not allowed, `P404` bad CSV, `P405` / `C404` bad phone, `P406` bad size, `P407` bad country, `P408` bad COD amount, `P409` bad partner parameter, `P410` duplicate `orderNumber`, `P411` COD not allowed, `P412` / `P413` / `P415` returns not allowed or bad return destination, `P416` COD to an address not allowed, `P420` cannot cancel, `P421` bad weight, `P422` / `P423` address / locker lookup, `P424` bad region, `P430` AnyAPM confirmation, `P440` ambiguous partner (send `X-PartnerID`), `P441` bad `X-PartnerID`, `P442` limit > 100; **403:** `X403` account deactivated, `P414` not your parcel, `P461` / `P462` / `P464` address fields, `P465` no address check, `P466` overdue debt (not for VIP); **503** service unavailable. Mapping: §15.6. The **exact JSON shape** of an error body is not in the documents: the adapter reads `code`, `error.code` and `errors[0].code`, and the field names from `errors[].field` | ANSWERED for codes; body shape VERIFY |
+| BN-6 | Phone **international**, `+359 ...` (else `P405`). Whether the e-mail is required is not stated: both contacts are sent and the adapter refuses a request without a recipient e-mail. Name length: not stated | partly ANSWERED |
+| BN-7 | Labels: `GET /api/v1/parcels/{id}/label.pdf\|zpl` (one parcel); `GET /api/v1/delivery-requests/{orderNumber}/label.pdf\|zpl` (**all parcels of one request**: this is the per-request label, so no merging and no `labels:search` is needed); `POST /api/v1/labels:search` also exists (shape not recorded, not used). **PDF and ZPL only: no A4 / A6 choice is documented**, so the `label_format` option of §15.6 stays out until BOX NOW says more. Whether a label is ready at once, and its size, are not stated (the 5 MB cap applies) | ANSWERED for paths; formats and readiness VERIFY |
+| BN-8 | `POST /api/v1/parcels/{id}:cancel`. Cancelling an already cancelled parcel **has no effect** (safe to repeat). **Only the states `new` and `undelivered` can be cancelled**, else `P420`; `404` = not found. Cancel is **per parcel** (there is no cancel per delivery request). `PUT /api/v1/delivery-requests:{orderNumber}` can update **only** `allowReturn` (not used) | ANSWERED |
+| BN-9 | `GET /api/v1/origins` (`locationType` `warehouse` or `any-apm`) and `GET /api/v1/destinations` exist. The item shape is not recorded; the adapter keeps `id`, `name`, address line and type. The request example has `contactNumber`, `contactEmail`, `contactName` and `locationId` for the origin: all four are sent, the contact from the sender profile | partly ANSWERED; shape VERIFY |
+| BN-10 | Create answers `200` `{"referenceNumber": "...", "parcels": [{"id": "<10 digits>"}]}`; another example names the first field `id`: **both are accepted**. The parcel id is 10 digits. Whether it is the number the public tracking page takes is still not stated | partly ANSWERED; tracking-page match VERIFY |
+| BN-11 | Token life 3600 s. Rate limits, and whether a new session invalidates the old token: not stated | VERIFY |
+| BN-12 | `orderNumber`: unique; allowed characters and length are not stated. Our `49-1` is plain ASCII (letters, digits, `-`); the reference is also kept to `[A-Za-z0-9_-]{1,64}` because it goes into a URL path. Whether the customer sees it: not stated | partly ANSWERED |
+| BN-13 | Not stated. `destination.locationId` is sent as the locker list's `id` (what we keep in `external_ref`); the test locker is `5365` | VERIFY on the Sandbox |
+| BN-14 | Not stated | VERIFY |
+
+**Parcel states** (the list and the lookup): `new`, `in-transit`, `in-depot`, `final-destination`, `delivered`, `expired-return`, `returned`, `cancelled`, `cancelled-return`, `wait-for-load`, `lost`, `missing`.
+
+**Webhooks (record only, for COUR-3b; nothing is built).** CloudEvents JSON, type `bg.boxnow.parcel_event_change`, `subject` = the parcel id, `data` = `{parcelId, parcelState, parcelReferenceNumber, orderNumber, event, eventLocation?, customer {name, email, phoneNumber}, time}`; **read `event`, not `parcelState`**. **One URL per partner**, configured by BOX NOW, public HTTPS. **There is no signature**: authentication is only by HTTP headers we choose (a secret header). Retries after 5 min, 10 min, 1 h, 2 h and the last at 24 h; failed ones are re-sent in order; de-duplicate with `data.time`. **The payload carries customer personal data: it is never stored** (COUR-3b keeps the event, the parcel id, the time and the state only). This answers the signature, registration and event-list part of Q-BN3; COUR-3b stays after launch.
 
 ### 15.13 Hooks (domain events) for later modules
 

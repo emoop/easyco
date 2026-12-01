@@ -3,9 +3,12 @@
 namespace EasyCo\Shipping\Tests;
 
 use EasyCo\Shipping\Carrier\CallBudget;
+use EasyCo\Shipping\Carrier\OutcomeStatus;
+use EasyCo\Shipping\Carrier\ParcelSpec;
 use EasyCo\Shipping\Carrier\PickupPoint;
 use EasyCo\Shipping\Carrier\PickupPointKind;
 use EasyCo\Shipping\Carrier\ShipmentLabel;
+use EasyCo\Shipping\Carrier\ShipmentOutcome;
 use EasyCo\Shipping\Carrier\ShipmentRequest;
 use EasyCo\Shipping\Carrier\ShippingContext;
 use EasyCo\Shipping\Carrier\ShippingQuote;
@@ -159,8 +162,8 @@ final class CarrierValueObjectsTest extends TestCase
 
     public function test_a_shipment_request_carries_its_idempotency_reference_from_order_and_attempt(): void
     {
-        $this->assertSame('42#1', $this->request()->idempotencyReference);
-        $this->assertSame('42#2', $this->request(['attempt' => 2])->idempotencyReference);
+        $this->assertSame('42-1', $this->request()->idempotencyReference);
+        $this->assertSame('42-2', $this->request(['attempt' => 2])->idempotencyReference);
         $this->assertSame($this->request()->idempotencyReference, $this->request()->idempotencyReference, 'the same order and attempt always give the same reference');
     }
 
@@ -208,10 +211,10 @@ final class CarrierValueObjectsTest extends TestCase
 
     public function test_a_label_needs_a_tracking_number_and_a_sane_url(): void
     {
-        $label = new ShipmentLabel('econt', '42#1', 'TRK-1', 'https://example.test/label.pdf');
+        $label = new ShipmentLabel('econt', '42-1', 'TRK-1', 'https://example.test/label.pdf');
         $this->assertSame('TRK-1', $label->trackingNumber);
 
-        foreach ([['econt', '42#1', ''], ['econt', '', 'TRK'], ['econt', '42#1', 'TRK', 'ftp://x/y'], ['econt', '42#1', 'TRK', null, '']] as $args) {
+        foreach ([['econt', '42-1', ''], ['econt', '', 'TRK'], ['econt', '42-1', 'TRK', 'ftp://x/y'], ['econt', '42-1', 'TRK', null, '']] as $args) {
             try {
                 new ShipmentLabel(...$args);
                 $this->fail('expected a refusal');
@@ -234,5 +237,48 @@ final class CarrierValueObjectsTest extends TestCase
                 $this->addToAssertionCount(1);
             }
         }
+    }
+
+    // --- COUR-3a.3: the widened request and the closed outcome -----------------------------------------------------------
+
+    public function test_the_widened_request_keeps_the_old_constructor_and_has_empty_defaults(): void
+    {
+        $request = $this->request();
+
+        $this->assertSame([], $request->parcels);
+        $this->assertNull($request->recipientEmail);
+        $this->assertNull($request->originRef);
+        $this->assertSame([], $request->options);
+
+        $wide = $this->request(['parcels' => [new ParcelSpec(1600, '2')], 'recipientEmail' => 'a@example.test', 'originRef' => '2', 'options' => ['allow_return' => true]]);
+        $this->assertSame('2', $wide->parcels[0]->sizeCode);
+        $this->assertSame('42-1', $wide->idempotencyReference);
+    }
+
+    public function test_parcels_must_be_parcel_specs_and_a_spec_must_be_sane(): void
+    {
+        foreach ([['parcels' => ['x']], ['parcels' => [['weightGrams' => 1]]]] as $override) {
+            try {
+                $this->request($override);
+                $this->fail('must be refused');
+            } catch (InvalidCarrierDataException $e) {
+                $this->assertStringContainsString('parcels', $e->getMessage());
+            }
+        }
+
+        $this->expectException(InvalidCarrierDataException::class);
+        new ParcelSpec(-1);
+    }
+
+    public function test_an_outcome_keeps_only_a_clean_courier_code_and_never_prints_snapshots(): void
+    {
+        $this->assertSame('p410', ShipmentOutcome::unknown('P410')->courierCode);
+        $this->assertNull(ShipmentOutcome::failed('rejected', 'has spaces and "quotes" and a secret')->courierCode);
+        $this->assertNull(ShipmentOutcome::failed('rejected', str_repeat('a', 41))->courierCode);
+        $this->assertSame(OutcomeStatus::UNKNOWN, ShipmentOutcome::unknown()->status);
+        $this->assertSame('unknown_outcome', ShipmentOutcome::unknown()->errorCode);
+
+        $outcome = ShipmentOutcome::failed('rejected', null, 400, ['x' => 'request-detail'], ['y' => 'response-detail']);
+        $this->assertStringNotContainsString('detail', print_r($outcome, true));
     }
 }
