@@ -356,6 +356,8 @@ Switching a courier **off** stops its schedule, hides its picker (methods fall b
 
 ---
 
+**Layout (COUR-UI-1).** One courier at a time: a row of tabs (one per installed courier, with a state dot) and ONE card for the selected one (`?courier=<code>`; none or an unknown code is the first courier). The form holds only that courier's state (`data.<code>.…`) and the card's «Запази» saves only that courier (its keys, its journal lines, its validation); there is no page-wide save. Switching with unsaved changes asks first. The card has the courier's name and a state badge («Изключен»; «Включен»; «Липсват данни» = on, but a required field of the ACTIVE environment is empty: `CourierField::$required`, false for BOX NOW's partner id), then the sections «Общи», «Настройки» (the courier's options), «Производствена среда» and «Тестова среда» (closed, with «Активна» and «Попълнено» / «Липсват данни» in their headers; a section holding a validation error opens). Explanations are info icons (admin-ui-standard.md); only an unreadable stored secret keeps a visible warning. A later «Подател и склад» section goes into the same card.
+
 ## 6. Shipments domain (`packages/EasyCo/Shipments`)
 
 ### 6.1 Tables

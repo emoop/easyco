@@ -35,6 +35,8 @@ final class CourierField
         public readonly int $max = 120,
         public readonly array $hostSuffixes = [],
         public readonly array $defaults = [],
+        /** False for a field the courier works without (BOX NOW's partner id): it never makes the page say «Липсват данни». */
+        public readonly bool $required = true,
     ) {
         if (preg_match('/^[a-z0-9_]{1,40}$/D', $name) !== 1) {
             throw InvalidCarrierDataException::field(self::class, 'name', 'must be lowercase letters, digits and underscores');

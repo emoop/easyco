@@ -26,6 +26,7 @@ use EasyCo\Shipping\Contracts\CourierHttp;
 use EasyCo\Staff\Enums\Permission;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
+use App\Filament\Design\InfoHint;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -34,14 +35,18 @@ use Filament\Pages\Page;
 use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmbeddedSchema;
+use Filament\Schemas\Components\Flex;
 use Filament\Schemas\Components\Form;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\HtmlString;
+use Livewire\Attributes\Url;
 
 /**
  * «Куриери» (courier-integration-design.md §5, stage COUR-1a): one section per INSTALLED courier. Permission settings_manage;
@@ -57,6 +62,10 @@ use Illuminate\Support\HtmlString;
  * «Провери връзката» uses the SAVED settings and shows OK or a CLOSED error code's text. A courier's response body never
  * reaches this class: the descriptor returns a ConnectionCheck, and an unknown code is shown as «неизвестна грешка».
  *
+ * LAYOUT (COUR-UI-1): a row of TABS, one per installed courier, and ONE card for the selected one (`?courier=<code>`, a Livewire URL property; an unknown or
+ * missing code is the first courier). The form holds ONLY that courier's state (`data.<code>.…`), and «Запази» in the card saves ONLY that courier. Switching
+ * with unsaved changes asks first (the tabs view compares `$wire.data` with a baseline taken after every load and save).
+ *
  * NOT HERE YET (COUR-3a): the sender profile and the defaults (label format, Q2 switch…). No empty section stands in for them.
  */
 class CouriersSettings extends Page
@@ -66,6 +75,10 @@ class CouriersSettings extends Page
 
     /** @var array<string, mixed> */
     public ?array $data = [];
+
+    /** The courier shown (the query string `?courier=`); always the code of an installed courier once mounted. */
+    #[Url(as: 'courier')]
+    public string $courier = '';
 
     /** The last connection check of each courier: closed code only. @var array<string, array{ok: bool, code: ?string}> */
     public array $connection = [];
@@ -114,12 +127,35 @@ class CouriersSettings extends Page
     {
         $this->guard();
 
+        $this->courier = $this->resolveCourier($this->courier);
+        $this->loadCourier();
+    }
+
+    /** The code of an installed courier: the given one, or the first (no code, an unknown code, a code that is not installed). */
+    private function resolveCourier(string $code): string
+    {
+        $codes = array_map(static fn (CourierDescriptor $descriptor): string => $descriptor->code(), app(CourierDirectory::class)->installed());
+
+        return in_array($code, $codes, true) ? $code : ($codes[0] ?? '');
+    }
+
+    /** Livewire hook: the tab was clicked (or the URL changed). Loads the other courier's STORED values; what was typed for the first one is discarded. */
+    public function updatedCourier(): void
+    {
+        $this->courier = $this->resolveCourier($this->courier);
+        $this->loadCourier();
+    }
+
+    /** Fills the form with the SELECTED courier's stored state only (a secret is never filled). */
+    private function loadCourier(): void
+    {
         $settings = app(SiteSettingsRepository::class);
         $vault = app(CourierSettings::class);
         $directory = app(CourierDirectory::class);
+        $descriptor = $directory->descriptor($this->courier);
         $data = [];
 
-        foreach ($directory->installed() as $descriptor) {
+        if ($descriptor !== null) {
             $code = $descriptor->code();
             $data[$code] = [
                 'enabled' => $vault->isEnabled($code),
@@ -146,6 +182,10 @@ class CouriersSettings extends Page
         }
 
         $this->form->fill($data);
+        $this->resetErrorBag();
+        $this->secretStates = [];
+        // The tabs view takes its "nothing changed yet" picture of the form again.
+        $this->dispatch('courier-baseline');
     }
 
     /** Livewire lifecycle hook: runs before the snapshot is built, so a typed secret never rides in it. */
@@ -168,85 +208,150 @@ class CouriersSettings extends Page
 
     public function form(Schema $schema): Schema
     {
-        $sections = [];
-
-        foreach (app(CourierDirectory::class)->installed() as $descriptor) {
-            $sections[] = $this->courierSection($descriptor);
-        }
-
-        if ($sections === []) {
-            $sections[] = Text::make(__('couriers.page.no_couriers'));
-        }
+        $descriptor = app(CourierDirectory::class)->descriptor($this->courier);
 
         return $schema
-            ->components([Text::make(__('couriers.page.intro')), ...$sections])
+            ->components($descriptor === null ? [Text::make(__('couriers.page.no_couriers'))] : [$this->courierCard($descriptor)])
             ->statePath('data');
     }
 
     public function content(Schema $schema): Schema
     {
         return $schema->components([
+            View::make('filament.pages.couriers-tabs')->viewData(fn (): array => $this->tabsData()),
             $this->getFormContentComponent(),
         ]);
     }
 
     protected function getFormContentComponent(): Component
     {
+        // No page-wide save button: every courier's own card has its «Запази».
         return static::withoutNativeValidation(Form::make([EmbeddedSchema::make('form')]))
             ->id('form')
-            ->livewireSubmitHandler('save')
-            ->footer([
-                Actions::make([
-                    Action::make('save')
-                        ->label(__('couriers.page.save_label'))
-                        ->submit('save'),
-                ])->key('form-actions'),
-            ]);
+            ->livewireSubmitHandler('save');
     }
 
-    private function courierSection(CourierDescriptor $descriptor): Section
+    /** @return array<string, mixed> what the tabs view needs: the tabs (code, name, state), the selected code and the intro text */
+    private function tabsData(): array
+    {
+        $registry = app(CarrierRegistry::class);
+        $tabs = [];
+
+        foreach (app(CourierDirectory::class)->installed() as $descriptor) {
+            $code = $descriptor->code();
+            $tabs[] = ['code' => $code, 'name' => $registry->find($code)?->name ?? $code, 'state' => $this->courierState($descriptor)];
+        }
+
+        return [
+            'tabs' => $tabs,
+            'selected' => $this->courier,
+            'intro' => InfoHint::make((string) __('couriers.page.intro'), 'couriers_intro'),
+            'leaveText' => (string) __('couriers.tabs.confirm_leave'),
+        ];
+    }
+
+    /** `off` (switched off), `missing` (on, but the credentials of the ACTIVE environment are incomplete), `ready`. From the STORED settings. */
+    private function courierState(CourierDescriptor $descriptor): string
+    {
+        $vault = app(CourierSettings::class);
+        $code = $descriptor->code();
+
+        if (! $vault->isEnabled($code)) {
+            return 'off';
+        }
+
+        return $this->environmentFilled($descriptor, $vault->environment($code)) ? 'ready' : 'missing';
+    }
+
+    /** Every REQUIRED field of the environment has a value (a secret: a saved one; an unreadable one counts as missing). Nothing here reads a secret's value. */
+    private function environmentFilled(CourierDescriptor $descriptor, CourierEnvironment $environment): bool
+    {
+        $vault = app(CourierSettings::class);
+        $plain = $vault->plainValues($descriptor, $environment);
+
+        foreach ($descriptor->fields() as $field) {
+            if (! $field->required) {
+                continue;
+            }
+
+            $filled = $field->isSecret()
+                ? $vault->secretState($descriptor->code(), $field, $environment) === 'saved'
+                : isset($plain[$field->name]) && $plain[$field->name] !== '';
+
+            if (! $filled) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function badge(string $text, string $color): string
+    {
+        return Blade::render('<x-filament::badge :color="$color" size="sm">{{ $text }}</x-filament::badge>', ['text' => $text, 'color' => $color]);
+    }
+
+    private function courierCard(CourierDescriptor $descriptor): Section
     {
         $code = $descriptor->code();
         $name = app(CarrierRegistry::class)->find($code)?->name ?? $code;
+        $directory = app(CourierDirectory::class);
+        $columns = ['default' => 1, '@md' => 2];
 
-        $components = [
-            Toggle::make("{$code}.enabled")
-                ->label(__('couriers.common.enabled'))
-                ->helperText(__('couriers.common.enabled_help')),
-            Select::make("{$code}.environment")
-                ->label(__('couriers.common.environment'))
-                ->helperText(__('couriers.common.environment_help'))
-                ->options([
-                    CourierEnvironment::TEST->value => __('couriers.common.env_test'),
-                    CourierEnvironment::PRODUCTION->value => __('couriers.common.env_production'),
-                ])
-                ->native(false)
-                ->selectablePlaceholder(false),
-            Toggle::make("{$code}.map_enabled")
-                ->label(__('couriers.common.map_enabled'))
-                ->helperText(__('couriers.common.map_enabled_help')),
-        ];
+        // The general fields of the courier (open): the switch, the environment, the map.
+        $general = Section::make(__('couriers.sections.general'))
+            ->compact()
+            ->collapsible()
+            ->gridContainer()
+            ->columns($columns)
+            ->schema([
+                Toggle::make("{$code}.enabled")
+                    ->label(__('couriers.common.enabled'))
+                    ->afterLabel(InfoHint::make((string) __('couriers.common.enabled_help'), "{$code}_enabled")),
+                Select::make("{$code}.environment")
+                    ->label(__('couriers.common.environment'))
+                    ->afterLabel(InfoHint::make((string) __('couriers.common.environment_help'), "{$code}_environment"))
+                    ->options([
+                        CourierEnvironment::TEST->value => __('couriers.common.env_test'),
+                        CourierEnvironment::PRODUCTION->value => __('couriers.common.env_production'),
+                    ])
+                    ->native(false)
+                    ->selectablePlaceholder(false),
+                Toggle::make("{$code}.map_enabled")
+                    ->label(__('couriers.common.map_enabled'))
+                    ->afterLabel(InfoHint::make((string) __('couriers.common.map_enabled_help'), "{$code}_map_enabled")),
+            ]);
+
+        $components = [$general];
 
         // COUR-3a.1: «Товарителници» and the cash-on-delivery receipt, declared by the courier's own package (none when it declares none)
-        $directory = app(CourierDirectory::class);
         $options = array_map(fn (CourierOption $option): Component => $this->optionComponent($directory, $code, $option), $directory->optionsOf($code));
 
         if ($options !== []) {
-            $components[] = Section::make(__('couriers.options.section'))->compact()->schema($options);
+            $components[] = Section::make(__('couriers.options.section'))->compact()->collapsible()->gridContainer()->columns($columns)->schema($options);
         }
 
-        foreach (CourierEnvironment::cases() as $environment) {
-            $components[] = Section::make(__('couriers.common.section_'.$environment->value))
+        // «Производствена среда» first (the usual one), then «Тестова среда»: both closed; the badges say which is active and whether it is filled.
+        foreach ([CourierEnvironment::PRODUCTION, CourierEnvironment::TEST] as $environment) {
+            $components[] = Section::make(fn (): HtmlString => $this->environmentHeading($descriptor, $environment))
                 ->compact()
+                ->collapsible()
+                ->collapsed()
+                ->gridContainer()
+                ->columns($columns)
                 ->schema(array_map(fn (CourierField $field): Component => $this->fieldComponent($code, $environment, $field), $descriptor->fields()));
         }
 
-        $components[] = Actions::make([
-            Action::make("test_{$code}")
-                ->label(__('couriers.test.button'))
-                ->action(fn () => $this->checkConnection($code)),
-        ])->key("test-actions-{$code}");
-        $components[] = Text::make(__('couriers.test.help'));
+        $components[] = Flex::make([
+            Actions::make([
+                Action::make("test_{$code}")
+                    ->label(__('couriers.test.button'))
+                    ->size('sm')
+                    ->color('gray')
+                    ->action(fn () => $this->checkConnection($code)),
+            ])->key("test-actions-{$code}")->grow(false),
+            Text::make(InfoHint::make((string) __('couriers.test.help'), "{$code}_test"))->grow(false),
+        ])->verticalAlignment('center');
         $components[] = Text::make(fn (): HtmlString => $this->connectionHtml($code))
             ->visible(fn (): bool => isset($this->connection[$code]));
 
@@ -255,11 +360,44 @@ class CouriersSettings extends Page
         $components[] = Actions::make([
             Action::make("sync_{$code}")
                 ->label(__('couriers.sync.button'))
+                ->size('sm')
+                ->color('gray')
                 ->visible(fn (): bool => static::staffCanForAction(Permission::SHIPPING_MANAGE))
                 ->action(fn () => $this->syncNow($code)),
         ])->key("sync-actions-{$code}");
 
-        return Section::make($name)->schema($components);
+        return Section::make(fn (): HtmlString => $this->cardHeading($descriptor, $name))
+            ->extraAttributes(['data-courier-card' => $code])
+            ->headerActions([
+                Action::make('save')
+                    ->label(__('couriers.page.save_label'))
+                    ->size('sm')
+                    ->submit('save'),
+            ])
+            ->schema($components);
+    }
+
+    /** The card's heading: the courier's name (the biggest text of the card) and its state badge. */
+    private function cardHeading(CourierDescriptor $descriptor, string $name): HtmlString
+    {
+        $state = $this->courierState($descriptor);
+        $badge = $this->badge(__('couriers.state.'.$state), ['off' => 'gray', 'ready' => 'success', 'missing' => 'warning'][$state]);
+
+        return new HtmlString('<span class="cr-name">'.e($name).'</span> <span class="cr-state" data-courier-state="'.e($state).'">'.$badge.'</span>');
+    }
+
+    /** An environment section's heading: its name, «Активна» when it is the one in use, and «Попълнено» / «Липсват данни». Never a value. */
+    private function environmentHeading(CourierDescriptor $descriptor, CourierEnvironment $environment): HtmlString
+    {
+        $active = app(CourierSettings::class)->environment($descriptor->code()) === $environment;
+        $filled = $this->environmentFilled($descriptor, $environment);
+        $html = '<span data-courier-env="'.e($environment->value).'">'.e((string) __('couriers.common.section_'.$environment->value)).'</span>';
+
+        if ($active) {
+            $html .= ' <span data-courier-env-active="'.e($environment->value).'">'.$this->badge(__('couriers.env.active'), 'primary').'</span>';
+        }
+
+        return new HtmlString($html.' <span data-courier-env-filled="'.($filled ? '1' : '0').'">'.$this->badge(__($filled ? 'couriers.env.filled' : 'couriers.env.missing'), $filled ? 'success' : 'warning').'</span>');
     }
 
     /** The value a choice BEHAVES with: «Товарителници» is `manual` unless a stored one-click has a gateway behind it; any other is the stored or default value. */
@@ -281,10 +419,9 @@ class CouriersSettings extends Page
 
         if ($this->isSingleValue($option)) {
             return Text::make(new HtmlString(
-                '<div data-courier-option="'.e($code.'.'.$option->key).'" class="text-sm">'
-                .'<div class="font-medium text-gray-950 dark:text-white">'.e((string) __('couriers.options.'.$option->key)).'</div>'
-                .'<div class="text-gray-950 dark:text-white">'.e((string) __('couriers.options.values.'.$option->values[0])).'</div>'
-                .'<p class="text-gray-500 dark:text-gray-400">'.e((string) $hint).'</p>'
+                '<div data-courier-option="'.e($code.'.'.$option->key).'" class="cr-option fi-fo-field">'
+                .'<div class="cr-option-label">'.e((string) __('couriers.options.'.$option->key)).InfoHint::make((string) $hint, $code.'_'.$option->key).'</div>'
+                .'<div class="cr-option-value">'.e((string) __('couriers.options.values.'.$option->values[0])).'</div>'
                 .'</div>'
             ));
         }
@@ -293,7 +430,7 @@ class CouriersSettings extends Page
         if ($option->isText()) {
             return TextInput::make("{$code}.options.{$option->key}")
                 ->label(__('couriers.options.'.$option->key))
-                ->helperText($hint)
+                ->afterLabel(InfoHint::make((string) $hint, $code.'_'.$option->key))
                 ->regex((string) $option->pattern)
                 ->extraInputAttributes(['data-courier-option' => $code.'.'.$option->key]);
         }
@@ -306,7 +443,7 @@ class CouriersSettings extends Page
 
         return Select::make("{$code}.options.{$option->key}")
             ->label(__('couriers.options.'.$option->key))
-            ->helperText($hint)
+            ->afterLabel(InfoHint::make((string) $hint, $code.'_'.$option->key))
             ->options(array_combine($values, array_map(static fn (string $value): string => (string) __('couriers.options.values.'.$value), $values)))
             ->native(false)
             ->selectablePlaceholder(false);
@@ -323,7 +460,9 @@ class CouriersSettings extends Page
                 ->password()
                 ->autocomplete('new-password')
                 ->placeholder(fn (): ?string => $this->secretState($code, $field, $environment) === 'saved' ? __('couriers.secret.saved_placeholder') : null)
-                ->helperText(fn (): string => __('couriers.secret.help_'.$this->secretState($code, $field, $environment)))
+                ->afterLabel(fn (): HtmlString => InfoHint::make((string) __('couriers.secret.help_'.$this->secretState($code, $field, $environment)), "{$code}_{$environment->value}_{$field->name}"))
+                // The ONE explanation that stays visible: a stored secret that cannot be read must be typed again (a warning, not a hint).
+                ->helperText(fn (): ?string => $this->secretState($code, $field, $environment) === 'unreadable' ? __('couriers.secret.help_unreadable') : null)
                 ->maxLength($field->max)
                 ->rules(['nullable', 'not_regex:/[\x00-\x1F\x7F]/'])
                 ->validationMessages(['not_regex' => __('couriers.validation.secret_plain')]);
@@ -332,7 +471,7 @@ class CouriersSettings extends Page
         $input = TextInput::make($path)->label($label)->maxLength($field->max);
 
         if ($field->kind === CourierField::HOST) {
-            $input->helperText(__('couriers.'.$field->label.'_help'))
+            $input->afterLabel(InfoHint::make((string) __('couriers.'.$field->label.'_help'), "{$code}_{$environment->value}_{$field->name}"))
                 ->rules([
                     static fn (): \Closure => static function (string $attribute, mixed $value, \Closure $fail) use ($field): void {
                         if (is_string($value) && trim($value) !== '' && $field->cleanHost($value) === null) {
@@ -356,7 +495,8 @@ class CouriersSettings extends Page
         $directory = app(CourierDirectory::class);
         $firstSyncs = [];
 
-        foreach ($directory->installed() as $descriptor) {
+        // ONLY the shown courier: its keys, its journal lines, its validation (the form holds nobody else's state).
+        foreach (array_filter([$directory->descriptor($this->courier)]) as $descriptor) {
             $code = $descriptor->code();
             $input = is_array($data[$code] ?? null) ? $data[$code] : [];
             $changed = [];
@@ -452,6 +592,8 @@ class CouriersSettings extends Page
 
         $this->dehydrate();
         $this->secretStates = [];
+        // What is on the screen is now what is stored: the unsaved-changes check starts again from here.
+        $this->dispatch('courier-baseline');
 
         Notification::make()->title(__('couriers.page.saved_notification'))->success()->send();
     }

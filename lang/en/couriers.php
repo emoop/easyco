@@ -16,6 +16,28 @@ return [
         'no_couriers' => 'No courier is installed.',
     ],
 
+    // COUR-UI-1: one courier at a time (tabs) and its card.
+    'tabs' => [
+        'confirm_leave' => 'You have unsaved changes. Discard them and open the other courier?',
+        'aria_label' => 'Couriers',
+    ],
+
+    'state' => [
+        'off' => 'Off',
+        'ready' => 'On',
+        'missing' => 'Data missing',
+    ],
+
+    'env' => [
+        'active' => 'Active',
+        'filled' => 'Filled in',
+        'missing' => 'Data missing',
+    ],
+
+    'sections' => [
+        'general' => 'General',
+    ],
+
     // The names couriers are shown under in a choice (the shipping-method form).
     'names' => [
         'econt' => 'Econt',

@@ -255,7 +255,8 @@ class CourierSettlementSyncTest extends TestCase
             updates: collect($values)->mapWithKeys(fn ($v, $k) => ['data.'.$k => $v])->all(),
         );
 
-        $component = Livewire::test(CouriersSettings::class);
+        // COUR-UI-1: the page shows one courier at a time; Econt is opened first
+        $component = Livewire::test(CouriersSettings::class)->set('courier', 'econt');
         $update($component, ['econt.enabled' => true, 'econt.test.username' => 'fake-user']);
 
         Queue::assertPushed(SyncCourierPointsJob::class, fn (SyncCourierPointsJob $j): bool => $j->carrierCode === 'econt' && $j->withSettlements && $j->trigger === 'manual');
@@ -303,7 +304,7 @@ class CourierSettlementSyncTest extends TestCase
         app(PickupPointSyncer::class)->run('speedy', 'cli');
         $this->actAsPanelAdministrator();
 
-        $html = Livewire::test(CouriersSettings::class)->html();
+        $html = Livewire::test(CouriersSettings::class)->set('courier', 'speedy')->html();
 
         $this->assertStringContainsString(e(__('couriers.report.heading')), $html);
         $this->assertStringContainsString(e(__('couriers.report.unmatched_names', ['names' => 'Nowhere'])), $html);
