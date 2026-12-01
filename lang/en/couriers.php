@@ -31,6 +31,8 @@ return [
         'waybills_no_gateway' => 'Automatic creation will come later. For now waybills are made in the courier profile and the number is typed into the order.',
         'cod_accounting' => 'Receipt for cash on delivery',
         'cod_accounting_help' => 'Who issues the receipt of a cash-on-delivery parcel, as in your agreement with the courier. Only stored and shown.',
+        'order_number_prefix' => 'Order number prefix',
+        'order_number_prefix_help' => 'Optional, up to 8 letters and digits. On a test site use e.g. TEST so test numbers never collide with real ones.',
         'values' => [
             'manual' => 'Manual (in the courier profile)',
             'one_click' => 'One click from the order',

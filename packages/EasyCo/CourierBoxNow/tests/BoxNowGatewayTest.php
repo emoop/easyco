@@ -421,7 +421,7 @@ final class BoxNowGatewayTest extends TestCase
         $this->assertSame('25.50', $body['invoiceValue']);
         $this->assertSame('cod', $body['paymentMode']);
         $this->assertSame('25.50', $body['amountToBeCollected']);
-        $this->assertTrue($body['allowReturn']);
+        $this->assertFalse($body['allowReturn'], 'BOX NOW: allowReturn is ALWAYS false');
         $this->assertSame('2', $body['origin']['locationId']);
         $this->assertSame('5365', $body['destination']['locationId']);
         $this->assertSame('+359888123456', $body['destination']['contactNumber']);
@@ -435,15 +435,15 @@ final class BoxNowGatewayTest extends TestCase
     public function test_a_prepaid_request_body_has_zero_money_and_one_item_per_parcel(): void
     {
         $this->http->answer($this->tokenAnswer())->answer($this->created());
-        $this->gateway->create($this->request(['cod' => null, 'parcels' => [new ParcelSpec(500, '1'), new ParcelSpec(0, '3')], 'options' => ['allow_return' => false]]), $this->credentials());
+        $this->gateway->create($this->request(['cod' => null, 'parcels' => [new ParcelSpec(500, '1'), new ParcelSpec(0, '3')], 'options' => ['allow_return' => true]]), $this->credentials());
 
         $body = $this->sentBody();
         $this->assertSame('prepaid', $body['paymentMode']);
         $this->assertSame('0.00', $body['invoiceValue']);
         $this->assertSame('0.00', $body['amountToBeCollected']);
-        $this->assertFalse($body['allowReturn']);
+        $this->assertFalse($body['allowReturn'], 'never true, whatever a stray option says');
         $this->assertSame(['49-1-1', '49-1-2'], array_column($body['items'], 'id'));
-        $this->assertSame(['0.00', '0.00'], array_column($body['items'], 'value'));
+        $this->assertSame(['12.75', '12.75'], array_column($body['items'], 'value'), 'a prepaid item carries the real goods value (2550 shared over two parcels), not 0.00');
         $this->assertSame([0.5, 1.0], array_column($body['items'], 'weight'), 'an unknown weight is the one fallback constant (1000 g = 1 kg)');
         $this->assertSame([1, 3], array_column($body['items'], 'compartmentSize'));
     }
@@ -537,20 +537,193 @@ final class BoxNowGatewayTest extends TestCase
     public function test_find_by_reference_found(): void
     {
         $this->http->answer($this->tokenAnswer())->answer($this->json(200, ['data' => [
-            ['id' => '1234567890', 'orderNumber' => '49-1', 'state' => 'new', 'customer' => ['name' => self::NAME]],
-            ['id' => '1111111111', 'orderNumber' => '49-10'],
+            ['id' => '1234567890', 'deliveryRequest' => ['orderNumber' => '49-1'], 'state' => 'new', 'customer' => ['name' => self::NAME]],
+            ['id' => '1111111111', 'deliveryRequest' => ['orderNumber' => '49-10'], 'state' => 'new'],
+            ['id' => '2222222222', 'orderNumber' => '49-11', 'state' => 'new'],
+            ['id' => '3333333333', 'orderNumber' => '49-1', 'state' => 'in-transit'],
         ]]));
 
         $o = $this->gateway->findByReference('49-1', $this->credentials());
 
         $this->assertTrue($o->isOk());
-        $this->assertSame(['1234567890'], $o->parcelIds, 'a parcel of another order number is not ours');
+        $this->assertSame(['1234567890', '3333333333'], $o->parcelIds, 'the number is read from deliveryRequest.orderNumber or the top level; parcels of another order number are ignored');
         $call = $this->http->calls[1];
         $this->assertSame('GET', $call['method']);
         $this->assertSame('/api/v1/parcels', $call['path']);
         $this->assertSame(['orderNumber' => '49-1'], $call['query']);
         $this->assertTrue($call['call']->retryable, 'a lookup is a read');
         $this->assertStringNotContainsString(self::NAME, $this->allOutput($o));
+    }
+
+    #[DataProvider('cancelledStates')]
+    public function test_a_parcel_list_with_only_a_cancelled_parcel_means_none_found(string $state): void
+    {
+        $this->http->answer($this->tokenAnswer())->answer($this->json(200, ['data' => [
+            ['id' => '1234567890', 'deliveryRequest' => ['orderNumber' => '49-1'], 'state' => $state],
+        ]]));
+
+        $o = $this->gateway->findByReference('49-1', $this->credentials());
+
+        $this->assertTrue($o->isOk());
+        $this->assertSame([], $o->parcelIds);
+        $this->assertSame(['status' => 200, 'parcels' => []], $o->responseSnapshot, 'ids only');
+    }
+
+    public static function cancelledStates(): array
+    {
+        return [['canceled'], ['cancelled'], ['canceled-return'], ['cancelled-return']];
+    }
+
+    public function test_a_live_parcel_beside_a_cancelled_one_is_still_found(): void
+    {
+        $this->http->answer($this->tokenAnswer())->answer($this->json(200, ['data' => [
+            ['id' => '1111111111', 'deliveryRequest' => ['orderNumber' => '49-1'], 'state' => 'canceled'],
+            ['id' => '2222222222', 'deliveryRequest' => ['orderNumber' => '49-1'], 'state' => 'in-final-destination'],
+        ]]));
+
+        $this->assertSame(['2222222222'], $this->gateway->findByReference('49-1', $this->credentials())->parcelIds);
+    }
+
+    // ---- the order-number prefix ------------------------------------------------------------------------------------------------
+
+    public function test_the_prefix_is_put_before_the_reference_in_the_body_the_items_and_the_snapshot(): void
+    {
+        $this->http->answer($this->tokenAnswer())->answer($this->created());
+
+        $o = $this->gateway->create($this->request(['options' => ['order_number_prefix' => 'TEST']]), $this->credentials());
+
+        $this->assertTrue($o->isOk());
+        $body = $this->sentBody();
+        $this->assertSame('TEST49-1', $body['orderNumber']);
+        $this->assertSame('TEST49-1-1', $body['items'][0]['id']);
+        $this->assertSame('TEST49-1', $o->requestSnapshot['order_number']);
+        $this->assertSame('49-1', $o->requestSnapshot['reference'], 'our own reference is unchanged');
+        $this->assertSame('49-1', $o->shipment->idempotencyReference);
+    }
+
+    public function test_an_empty_or_absent_prefix_changes_nothing(): void
+    {
+        foreach ([[], ['order_number_prefix' => ''], ['order_number_prefix' => null]] as $options) {
+            $http = (new FakeCourierHttp)->answer($this->tokenAnswer())->answer($this->created());
+            (new BoxNowGateway($http, new MemoryTokenStore, $this->cache))->create($this->request(['options' => $options]), $this->credentials());
+
+            $this->assertSame('49-1', $http->calls[1]['body']['orderNumber']);
+        }
+    }
+
+    #[DataProvider('badPrefixes')]
+    public function test_a_bad_prefix_is_refused_before_anything_is_sent(mixed $prefix): void
+    {
+        $o = $this->gateway->create($this->request(['options' => ['order_number_prefix' => $prefix]]), $this->credentials());
+
+        $this->assertSame(OutcomeStatus::FAILED, $o->status);
+        $this->assertSame('rejected', $o->errorCode);
+        $this->assertSame('bad_prefix', $o->courierCode);
+        $this->assertSame([], $this->http->calls);
+    }
+
+    public static function badPrefixes(): array
+    {
+        return [['ABCDEFGHI'], ['TE-ST'], ['TE ST'], ['TE/ST'], ['TE#ST'], ['ТЕСТ'], [42], [['A']]];
+    }
+
+    public function test_the_whole_number_must_stay_within_64_safe_characters(): void
+    {
+        // a request never has a reference over 42 characters, so the helper itself is checked with a long one
+        foreach ([[str_repeat('9', 57), 'ABCDEFGH'], ['49 1', 'TEST'], ['49#1', '']] as [$reference, $prefix]) {
+            try {
+                BoxNowDeliveryRequest::orderNumber($reference, $prefix);
+                $this->fail('must be refused');
+            } catch (\EasyCo\CourierBoxNow\BoxNowLocalRefusal $e) {
+                $this->assertSame('bad_reference', $e->courierCode);
+            }
+        }
+
+        $this->assertSame('ABCDEFGH'.str_repeat('9', 56), BoxNowDeliveryRequest::orderNumber(str_repeat('9', 56), 'ABCDEFGH'), 'exactly 64 is allowed');
+        $this->assertSame('49-1', BoxNowDeliveryRequest::orderNumber('49-1'));
+    }
+
+    public function test_the_prefixed_number_is_used_by_the_lookup_and_both_label_paths(): void
+    {
+        $this->http->answer($this->tokenAnswer())
+            ->answer($this->json(200, ['data' => [
+                ['id' => '1234567890', 'deliveryRequest' => ['orderNumber' => 'TEST49-1'], 'state' => 'new'],
+                ['id' => '1111111111', 'deliveryRequest' => ['orderNumber' => '49-1'], 'state' => 'new'],
+            ]]))
+            ->answer(new CourierResponse(200, "%PDF-1.4\nfake"));
+
+        $found = $this->gateway->findByReference('49-1', $this->credentials(), 'TEST');
+        $this->assertSame(['orderNumber' => 'TEST49-1'], $this->http->calls[1]['query']);
+        $this->assertSame(['1234567890'], $found->parcelIds, 'the comparison uses the prefixed number');
+
+        $this->assertTrue($this->gateway->labelForReference('49-1', $this->credentials(), 'pdf', 'TEST')->isOk());
+        $this->assertSame('/api/v1/delivery-requests/TEST49-1/label.pdf', $this->http->calls[2]['path']);
+
+        $this->assertSame('bad_prefix', $this->gateway->findByReference('49-1', $this->credentials(), 'bad prefix')->courierCode);
+        $this->assertSame('bad_prefix', $this->gateway->labelForReference('49-1', $this->credentials(), 'pdf', 'TE-ST')->courierCode);
+        $this->assertCount(3, $this->http->calls, 'the refusals sent nothing');
+    }
+
+    // ---- P410 with the existing parcels; the id field ----------------------------------------------------------------------------
+
+    public function test_a_p410_answer_keeps_its_parcel_ids_as_a_hint_and_stays_unknown(): void
+    {
+        $this->http->answer($this->tokenAnswer())->answer($this->json(400, ['code' => 'P410', 'message' => 'exists '.self::NAME, 'parcelIds' => ['1234567890', '1234567891']]));
+
+        $o = $this->gateway->create($this->request(), $this->credentials());
+
+        $this->assertSame(OutcomeStatus::UNKNOWN, $o->status);
+        $this->assertSame(['status' => 400, 'parcel_ids' => ['1234567890', '1234567891'], 'error_code' => 'p410'], $o->responseSnapshot);
+        $this->assertNull($o->shipment, 'never enough alone to resolve');
+        $this->assertSame([], $o->parcelIds);
+    }
+
+    public function test_unsafe_parcel_ids_in_an_error_answer_are_dropped_whole(): void
+    {
+        foreach ([['1234567890', 'a b'], 'not a list', [['x']], array_fill(0, 11, '1234567890')] as $ids) {
+            $http = (new FakeCourierHttp)->answer($this->tokenAnswer())->answer($this->json(400, ['code' => 'P410', 'parcelIds' => $ids]));
+            $o = (new BoxNowGateway($http, new MemoryTokenStore, $this->cache))->create($this->request(), $this->credentials());
+
+            $this->assertArrayNotHasKey('parcel_ids', $o->responseSnapshot);
+        }
+    }
+
+    public function test_when_both_id_fields_are_present_id_wins(): void
+    {
+        $this->http->answer($this->tokenAnswer())->answer($this->json(200, ['id' => 'req-1', 'referenceNumber' => 'req-2', 'parcels' => [['id' => '1234567890']]]));
+
+        $this->assertSame('req-1', $this->gateway->create($this->request(), $this->credentials())->shipment->externalId);
+    }
+
+    public function test_a_prepaid_item_without_a_goods_value_is_zero_and_a_cod_item_is_the_collected_amount(): void
+    {
+        $this->http->answer($this->tokenAnswer())->answer($this->created());
+        $zero = new ShipmentRequest('49', 1, 'boxnow', 'locker', self::NAME, self::PHONE, 'BG', 'Sofia', 'EUR', 0, pickupPointReference: '5365', parcels: [new ParcelSpec(1000, '1')], recipientEmail: self::EMAIL, originRef: '2', originContactName: 'Shop', originContactPhone: '+359 2 123 4567', originContactEmail: 'shop@example.test');
+        $this->gateway->create($zero, $this->credentials());
+        $this->assertSame('0.00', $this->sentBody()['items'][0]['value']);
+
+        $http = (new FakeCourierHttp)->answer($this->tokenAnswer())->answer($this->created());
+        (new BoxNowGateway($http, new MemoryTokenStore, $this->cache))->create($this->request(['cod' => 1510]), $this->credentials());
+        $this->assertSame(['15.10', '15.10'], [$http->calls[1]['body']['invoiceValue'], $http->calls[1]['body']['items'][0]['value']]);
+    }
+
+    public function test_an_odd_goods_value_is_shared_over_parcels_without_losing_a_cent(): void
+    {
+        $this->http->answer($this->tokenAnswer())->answer($this->created());
+        $request = new ShipmentRequest('49', 1, 'boxnow', 'locker', self::NAME, self::PHONE, 'BG', 'Sofia', 'EUR', 1001, pickupPointReference: '5365', parcels: [new ParcelSpec(1000, '1'), new ParcelSpec(1000, '2'), new ParcelSpec(1000, '3')], recipientEmail: self::EMAIL, originRef: '2', originContactName: 'Shop', originContactPhone: '+359 2 123 4567', originContactEmail: 'shop@example.test');
+        $this->gateway->create($request, $this->credentials());
+
+        $values = array_column($this->sentBody()['items'], 'value');
+        $this->assertSame(['3.34', '3.34', '3.33'], $values);
+        $this->assertSame('0.00', $this->sentBody()['invoiceValue'], 'invoiceValue and amountToBeCollected stay 0.00 when prepaid');
+    }
+
+    public function test_a_contact_longer_than_255_characters_is_refused_locally(): void
+    {
+        $request = new ShipmentRequest('49', 1, 'boxnow', 'locker', self::NAME, self::PHONE, 'BG', 'Sofia', 'EUR', 100, pickupPointReference: '5365', parcels: [new ParcelSpec(1000, '1')], recipientEmail: self::EMAIL, originRef: '2', originContactName: str_repeat('A', 256), originContactPhone: '+359 2 123 4567', originContactEmail: 'shop@example.test');
+
+        $this->assertSame('field_too_long', $this->gateway->create($request, $this->credentials())->courierCode);
+        $this->assertSame([], $this->http->calls);
     }
 
     public function test_find_by_reference_empty(): void

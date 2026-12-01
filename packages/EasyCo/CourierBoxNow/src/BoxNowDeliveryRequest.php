@@ -31,6 +31,36 @@ final class BoxNowDeliveryRequest
     /** A reference / id that is safe to put into a URL path. */
     public const SAFE_ID = '/^[A-Za-z0-9_-]{1,64}$/D';
 
+    /** The merchant's optional order-number prefix (courier option `order_number_prefix`): letters and digits, at most 8. */
+    public const PREFIX_PATTERN = '/^[A-Za-z0-9]{0,8}$/D';
+
+    /** BOX NOW's own maximum lengths (OpenAPI v1.72): contact name and e-mail 255. */
+    public const MAX_CONTACT_LENGTH = 255;
+
+    /**
+     * THE one place BOX NOW's `orderNumber` is made: the optional prefix + OUR reference (`Shipment::reference()`, e.g. `49-1`), so
+     * a test site with prefix `TEST` sends `TEST49-1` and can never collide with a real number. The whole value must still be safe in
+     * a URL path (the order's labels) and at most 64 characters.
+     *
+     * @throws BoxNowLocalRefusal
+     */
+    public static function orderNumber(string $reference, ?string $prefix = null): string
+    {
+        $prefix ??= '';
+
+        if (preg_match(self::PREFIX_PATTERN, $prefix) !== 1) {
+            throw new BoxNowLocalRefusal(ShipmentError::REJECTED, 'bad_prefix');
+        }
+
+        $number = $prefix.$reference;
+
+        if (preg_match(self::SAFE_ID, $number) !== 1) {
+            throw new BoxNowLocalRefusal(ShipmentError::REJECTED, 'bad_reference');
+        }
+
+        return $number;
+    }
+
     /** @return array{body: array<string, mixed>, snapshot: array<string, mixed>} */
     public static function build(ShipmentRequest $request): array
     {
@@ -42,10 +72,19 @@ final class BoxNowDeliveryRequest
             throw new BoxNowLocalRefusal(ShipmentError::LOCKER_UNAVAILABLE, 'no_locker');
         }
 
-        $reference = $request->idempotencyReference;
+        $prefix = $request->options['order_number_prefix'] ?? null;
 
-        if (preg_match(self::SAFE_ID, $reference) !== 1) {
-            throw new BoxNowLocalRefusal(ShipmentError::REJECTED, 'bad_reference');
+        if ($prefix !== null && ! is_string($prefix)) {
+            throw new BoxNowLocalRefusal(ShipmentError::REJECTED, 'bad_prefix');
+        }
+
+        $reference = $request->idempotencyReference;
+        $number = self::orderNumber($reference, $prefix);
+
+        foreach ([$request->recipientName, $request->recipientEmail, $request->originContactName, $request->originContactEmail] as $contact) {
+            if ($contact !== null && mb_strlen($contact) > self::MAX_CONTACT_LENGTH) {
+                throw new BoxNowLocalRefusal(ShipmentError::REJECTED, 'field_too_long');
+            }
         }
 
         if (self::blank($request->originRef) || self::blank($request->originContactName) || self::blank($request->originContactEmail) || ! self::e164($request->originContactPhone)) {
@@ -82,11 +121,15 @@ final class BoxNowDeliveryRequest
         // D3: COD -> invoiceValue = amountToBeCollected = the pending COD payment; prepaid -> "0.00" (BN-4: still to verify on the Sandbox).
         $money = BoxNowMoney::format($cod);
         $mode = $cod > 0 ? 'cod' : 'prepaid';
+        // BOX NOW asks for the REAL value of every parcel: a COD parcel carries the collected amount (as invoiceValue), a prepaid one the goods
+        // value (an invoiceValue of "0.00" stays; their own prepaid example has an item value of "15.10"). Several parcels share the goods value.
+        $itemValues = $cod > 0 ? [$money] : self::shares(max(0, $request->goodsValueMinor), count($parcels));
         $items = [];
         $snapshotItems = [];
 
         foreach ($parcels as $index => $parcel) {
-            $id = $reference.'-'.($index + 1);
+            $id = $number.'-'.($index + 1);
+            $itemValue = $itemValues[$index] ?? $money;
             $weight = self::kilograms($parcel->weightGrams);
             $size = (int) $parcel->sizeCode;
 
@@ -94,21 +137,20 @@ final class BoxNowDeliveryRequest
                 'id' => $id,
                 // Neutral on purpose: the order number only, no product, no person.
                 'name' => 'Order '.$request->orderId,
-                'value' => $money,
+                'value' => $itemValue,
                 'weight' => $weight,
                 'compartmentSize' => $size,
             ];
-            $snapshotItems[] = ['id' => $id, 'value' => $money, 'weight' => $weight, 'compartment_size' => $size];
+            $snapshotItems[] = ['id' => $id, 'value' => $itemValue, 'weight' => $weight, 'compartment_size' => $size];
         }
 
-        $allowReturn = (bool) ($request->options['allow_return'] ?? true);
-
         $body = [
-            'orderNumber' => $reference,
+            'orderNumber' => $number,
             'invoiceValue' => $money,
             'paymentMode' => $mode,
             'amountToBeCollected' => $money,
-            'allowReturn' => $allowReturn,
+            // BOX NOW's guide: allowReturn must ALWAYS be false.
+            'allowReturn' => false,
             'origin' => [
                 'contactNumber' => self::compact((string) $request->originContactPhone),
                 'contactEmail' => (string) $request->originContactEmail,
@@ -126,10 +168,11 @@ final class BoxNowDeliveryRequest
 
         $snapshot = CourierRedactor::redact([
             'reference' => $reference,
+            'order_number' => $number,
             'payment_mode' => $mode,
             'invoice_value' => $money,
             'amount_to_be_collected' => $money,
-            'allow_return' => $allowReturn,
+            'allow_return' => false,
             'currency' => $request->currency,
             'origin_location_id' => (string) $request->originRef,
             'destination_location_id' => (string) $request->pickupPointReference,
@@ -137,6 +180,25 @@ final class BoxNowDeliveryRequest
         ]);
 
         return ['body' => $body, 'snapshot' => $snapshot];
+    }
+
+    /**
+     * Splits an amount in minor units over `$count` parcels without losing a cent (the remainder goes to the first ones); each as BOX NOW's money string.
+     *
+     * @return list<string>
+     */
+    private static function shares(int $minor, int $count): array
+    {
+        $count = max(1, $count);
+        $base = intdiv($minor, $count);
+        $rest = $minor % $count;
+        $out = [];
+
+        for ($i = 0; $i < $count; $i++) {
+            $out[] = BoxNowMoney::format($base + ($i < $rest ? 1 : 0));
+        }
+
+        return $out;
     }
 
     /** Whole grams -> kilograms as a number (1600 -> 1.6). An unknown or zero weight -> the one fallback constant. */
