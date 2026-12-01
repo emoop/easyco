@@ -38,6 +38,11 @@ return [
         'general' => 'General',
     ],
 
+    // COUR-3a.5: «Sender and warehouse» (no secrets)
+    'sender' => [
+        'section' => 'Sender and warehouse',
+    ],
+
     // The names couriers are shown under in a choice (the shipping-method form).
     'names' => [
         'econt' => 'Econt',
@@ -163,9 +168,20 @@ return [
         'partner_id' => 'Partner ID (map)',
         'client_id' => 'Client ID',
         'client_secret' => 'Client secret',
+        'origin_id' => 'Warehouse number',
+        'origin_id_help' => 'The number of the place you send from in your BOX NOW partner account (the number BOX NOW gave for your warehouse). For example 2. If you are not sure, ask BOX NOW support or check the partner portal. The test and the production site have separate numbers. One warehouse is supported.',
+        'sender_name' => 'Sender name',
+        'sender_name_help' => 'The company or person BOX NOW shows as the sender.',
+        'sender_phone' => 'Sender phone',
+        'sender_phone_help' => 'A phone number to reach you. It is stored in international form (+359…).',
+        'sender_email' => 'Sender e-mail',
+        'sender_email_help' => 'The e-mail BOX NOW contacts you on.',
     ],
 
     'validation' => [
+        'origin_id' => 'The warehouse number is 1 to 20 characters: letters, digits, a dash or an underscore.',
+        'sender_phone' => 'Enter a valid phone number, for example 0888 123 456 or +359 888 123 456.',
+        'sender_email' => 'Enter a valid e-mail address.',
         'api_host' => 'Enter a plain host name on boxnow.bg or boxnow.gr, without https:// or a path.',
         'secret_plain' => 'The value contains characters that are not allowed.',
     ],

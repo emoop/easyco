@@ -100,6 +100,11 @@ final class CourierSettings
                 $raw = (string) $field->cleanHost($raw);
             }
 
+            // a stored value that does not fit the field's own pattern is dropped on every read, exactly like a host off the allowlist
+            if ($raw !== '' && ! $field->accepts($raw)) {
+                $raw = '';
+            }
+
             if ($raw !== '') {
                 $values[$field->name] = $raw;
             }

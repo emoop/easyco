@@ -111,8 +111,14 @@ class CouriersSettingsPageTest extends TestCase
             $this->assertFalse(app(CourierSettings::class)->isEnabled($code), $code);
         }
 
-        // COUR-3a's sender profile and defaults are not here, and no empty section stands in for them.
-        $this->assertStringNotContainsString('sender', strtolower($html));
+        // COUR-3a.5: only BOX NOW declares sender fields, so only its card has «Подател и склад»; no empty section stands in for it on the other cards
+        $component->set('courier', 'boxnow');
+        $this->assertStringContainsString('data-courier-sender="boxnow"', $component->html());
+
+        foreach (['econt', 'speedy'] as $code) {
+            $component->set('courier', $code);
+            $this->assertStringNotContainsString('data-courier-sender', $component->html(), $code);
+        }
     }
 
     // --- saving ------------------------------------------------------------------------------------------------------

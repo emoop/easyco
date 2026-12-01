@@ -1,0 +1,215 @@
+<?php
+
+namespace App\Shipments;
+
+use App\Couriers\CourierDirectory;
+use App\Couriers\TrackingLinks;
+use App\Services\PhoneNumbers;
+use App\Settings\StoreTimezone;
+use DateTimeImmutable;
+use EasyCo\Order\Contracts\OrderRepository;
+use EasyCo\Order\Enums\OrderStatus;
+use EasyCo\Shipments\Contracts\ShipmentRepository;
+use EasyCo\Shipments\Enums\ShipmentState;
+use EasyCo\Shipments\Shipment;
+use EasyCo\Shipping\Carrier\CarrierRegistration;
+use EasyCo\Shipping\Carrier\CourierOption;
+use EasyCo\Shipping\Contracts\ParcelSizes;
+use Illuminate\Contracts\Container\Container;
+
+/**
+ * What the admin order page's block «Товарителница / ваучер» shows (COUR-3a.5), as plain data. It READS the shipments aggregate and the settings; it decides
+ * nothing the service decides: the state is the aggregate's `state()`, «може ли да се създаде» is only «поръчката е потвърдена и няма жив ваучер» (the service
+ * still refuses everything else), and the amount to collect is the assembler's own `codMinor()`. No page, no Livewire, no HTML here.
+ *
+ * NO PERSONAL DATA ENDS UP IN THE HISTORY: a row is a time, a closed event name and a closed source. The recipient's name and phone are returned for the
+ * create form only (they are the order's own data, shown to the person who may edit the order).
+ */
+final class VoucherBlock
+{
+    /** The states the block draws (the aggregate's six, with a `requesting` that is old enough to be recovered told apart). */
+    public const STATE_NONE = 'none';
+
+    public const STATE_REQUESTING = 'requesting';
+
+    public const STATE_REQUESTING_STALE = 'requesting_stale';
+
+    public function __construct(
+        private readonly CourierDirectory $couriers,
+        private readonly TrackingLinks $links,
+        private readonly ShipmentRepository $shipments,
+        private readonly OrderRepository $orders,
+        private readonly ShipmentRequestAssembler $assembler,
+        private readonly SenderProfile $sender,
+        private readonly Container $container,
+    ) {}
+
+    /** The courier whose one-click mode applies to this order, or null when the block must not be shown (a manual courier, no courier, a courier without a gateway). */
+    public function courierFor(?string $storedCourier): ?string
+    {
+        $code = $this->links->courierCode($storedCourier);
+
+        if ($code === null || $this->couriers->waybillMode($code) !== CourierOption::WAYBILLS_ONE_CLICK || ! $this->container->bound(CarrierRegistration::vouchersKey($code))) {
+            return null;
+        }
+
+        return $code;
+    }
+
+    /**
+     * @return array<string, mixed>|null null = the block does not apply to this order
+     */
+    public function forOrder(string $orderId, ?string $storedCourier, string $orderStatus): ?array
+    {
+        $code = $this->courierFor($storedCourier);
+
+        if ($code === null) {
+            return null;
+        }
+
+        $all = $this->shipments->findByOrderId($orderId);
+        $latest = $all === [] ? null : $all[array_key_last($all)];
+        $state = $this->stateOf($latest);
+        $confirmed = $orderStatus === OrderStatus::CONFIRMED->value;
+        $senderData = $this->sender->for($code);
+        $isFree = $latest === null || ! $latest->isLive();
+
+        // The create form is for an order that may get a voucher: confirmed, and nothing live. Everything else says why not.
+        $why = null;
+
+        if ($isFree && ! $confirmed) {
+            $why = $orderStatus === OrderStatus::SHIPPED->value ? 'status_shipped' : 'status_other';
+        } elseif ($isFree && $senderData['missing'] !== []) {
+            $why = 'sender_missing';
+        }
+
+        return [
+            'courier' => $code,
+            'courierName' => CourierDirectory::label($code),
+            'state' => $state,
+            'attempt' => $latest?->attempt(),
+            'shipment' => $latest === null ? null : $this->shipmentFacts($latest),
+            'showForm' => $isFree && $why === null,
+            'why' => $why,
+            'senderMissing' => $senderData['missing'],
+            'sizes' => $this->sizes($code),
+            'recipient' => ($isFree && $confirmed) || $state === ShipmentState::CREATED->value ? $this->recipient($orderId) : null,
+            'collect' => $isFree && $confirmed ? $this->collect($orderId) : null,
+            'history' => $this->history($all),
+        ];
+    }
+
+    private function stateOf(?Shipment $shipment): string
+    {
+        if ($shipment === null) {
+            return self::STATE_NONE;
+        }
+
+        if ($shipment->state() === ShipmentState::REQUESTING) {
+            $since = $shipment->updatedAt() ?? $shipment->createdAt();
+            $stale = $since !== null && DateTimeImmutable::createFromInterface(now()) >= $since->modify('+'.ShipmentService::REQUESTING_STALE_AFTER_SECONDS.' seconds');
+
+            return $stale ? self::STATE_REQUESTING_STALE : self::STATE_REQUESTING;
+        }
+
+        return $shipment->state()->value;
+    }
+
+    /** @return array<string, mixed> ids, the number, the size, the amount and the closed error code: nothing personal */
+    private function shipmentFacts(Shipment $shipment): array
+    {
+        $sizes = $shipment->options()['size_codes'] ?? [];
+
+        return [
+            'id' => (string) $shipment->id(),
+            'courier' => $shipment->carrierCode(),
+            'tracking' => $shipment->trackingNumber(),
+            'parcels' => array_values(array_filter(array_map(static fn ($parcel): ?string => $parcel->externalParcelId, $shipment->parcels()))),
+            'size' => is_array($sizes) && $sizes !== [] ? (string) $sizes[0] : null,
+            'codMinor' => $shipment->codMinor(),
+            'currency' => $shipment->currency(),
+            'errorCode' => $shipment->errorCode(),
+        ];
+    }
+
+    /** @return list<string> */
+    private function sizes(string $code): array
+    {
+        $key = CarrierRegistration::sizesKey($code);
+        $provider = $this->container->bound($key) ? $this->container->make($key) : null;
+
+        return $provider instanceof ParcelSizes ? $provider->sizeCodes() : [];
+    }
+
+    /**
+     * The recipient the voucher will use, exactly as the assembler reads it (the order's own name and phone). The phone is checked with the same parser:
+     * a number that is not a valid mobile is shown with its warning, and the service refuses it as `phone_invalid` anyway.
+     *
+     * @return array{name: string, phone: string, phoneValid: bool}|null
+     */
+    private function recipient(string $orderId): ?array
+    {
+        $order = $this->orders->findById($orderId);
+
+        if ($order === null) {
+            return null;
+        }
+
+        $parsed = PhoneNumbers::parse($order->phone(), $order->country());
+
+        return [
+            'name' => $order->recipientFullName(),
+            'phone' => $parsed !== null ? PhoneNumbers::formatForDisplay($parsed->e164, $order->country()) : $order->phone(),
+            'phoneValid' => $parsed !== null && ! $parsed->isFixedLine,
+        ];
+    }
+
+    /**
+     * The amount the customer will see in BOX NOW's payment link: the assembler's own rule, not a second calculation.
+     *
+     * @return array{kind: string, minor: ?int, currency: ?string}
+     */
+    private function collect(string $orderId): array
+    {
+        try {
+            $minor = $this->assembler->codMinor($orderId);
+        } catch (ShipmentRefusedException) {
+            return ['kind' => 'unclear', 'minor' => null, 'currency' => null];
+        }
+
+        $order = $this->orders->findById($orderId);
+
+        return $minor === null
+            ? ['kind' => 'prepaid', 'minor' => null, 'currency' => null]
+            : ['kind' => 'cod', 'minor' => $minor, 'currency' => $order?->currency()->code()];
+    }
+
+    /**
+     * Time, event, source: newest first. The event's free `detail` is NOT shown (it is for the journal).
+     *
+     * @param  list<Shipment>  $all
+     * @return list<array{when: string, event: string, source: string, attempt: int}>
+     */
+    private function history(array $all): array
+    {
+        $zone = app(StoreTimezone::class)->zone();
+        $rows = [];
+
+        foreach ($all as $shipment) {
+            foreach ($shipment->recordedEvents() as $event) {
+                $rows[] = [
+                    'at' => $event->occurredAt,
+                    'when' => $event->occurredAt->setTimezone($zone)->format('Y-m-d H:i'),
+                    'event' => $event->transition->value,
+                    'source' => $event->source->value,
+                    'attempt' => $shipment->attempt(),
+                ];
+            }
+        }
+
+        $rows = array_reverse($rows); // equal times: the later move first
+        usort($rows, static fn (array $a, array $b): int => $b['at'] <=> $a['at']);
+
+        return array_map(static fn (array $row): array => ['when' => $row['when'], 'event' => $row['event'], 'source' => $row['source'], 'attempt' => $row['attempt']], $rows);
+    }
+}

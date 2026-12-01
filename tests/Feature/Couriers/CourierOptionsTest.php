@@ -129,12 +129,28 @@ class CourierOptionsTest extends TestCase
 
     public function test_a_stored_one_click_without_a_gateway_behaves_as_manual_and_is_never_rewritten_by_reading(): void
     {
-        $this->storeSetting('couriers.boxnow.waybills', 'one_click');
+        // Econt has no voucher gateway (BOX NOW has had one since COUR-3a.5)
+        $this->storeSetting('couriers.econt.waybills', 'one_click');
 
-        $this->assertFalse($this->directory()->hasGateway('boxnow'));
-        $this->assertSame('one_click', $this->directory()->option('boxnow', 'waybills'), 'the stored choice');
-        $this->assertSame('manual', $this->directory()->waybillMode('boxnow'), 'how it behaves');
-        $this->assertSame('one_click', $this->stored('couriers.boxnow.waybills'));
+        $this->assertFalse($this->directory()->hasGateway('econt'));
+        $this->assertSame('one_click', $this->directory()->option('econt', 'waybills'), 'the stored choice');
+        $this->assertSame('manual', $this->directory()->waybillMode('econt'), 'how it behaves');
+        $this->assertSame('one_click', $this->stored('couriers.econt.waybills'));
+    }
+
+    public function test_only_box_now_has_the_label_capability_so_only_it_can_be_one_click(): void
+    {
+        $this->assertTrue($this->directory()->hasGateway('boxnow'));
+        $this->assertFalse($this->directory()->hasGateway('econt'));
+        $this->assertFalse($this->directory()->hasGateway('speedy'));
+
+        foreach (['boxnow', 'econt', 'speedy'] as $code) {
+            $this->storeSetting("couriers.{$code}.waybills", 'one_click');
+        }
+
+        $this->assertSame('one_click', $this->directory()->waybillMode('boxnow'));
+        $this->assertSame('manual', $this->directory()->waybillMode('econt'));
+        $this->assertSame('manual', $this->directory()->waybillMode('speedy'));
     }
 
     public function test_a_stored_one_click_with_a_gateway_behaves_as_one_click(): void
@@ -160,7 +176,7 @@ class CourierOptionsTest extends TestCase
 
     // ---- the «Куриери» page --------------------------------------------------------------------------------------------------------------------
 
-    public function test_the_page_shows_manual_and_the_hint_and_does_not_offer_one_click_without_a_gateway(): void
+    public function test_the_page_shows_manual_and_the_hint_and_offers_one_click_only_where_there_is_a_gateway(): void
     {
         $this->actAsPanelAdministrator();
 
@@ -177,9 +193,16 @@ class CourierOptionsTest extends TestCase
             $this->assertStringNotContainsString('data.'.$code.'.options.cod_accounting', $html, 'a one-value choice is not a Select');
             $this->assertStringContainsString('data-courier-option="'.$code.'.cod_accounting"', $html, 'it is shown as text');
             $this->assertStringContainsString(e(__('couriers.options.waybills')), $html);
-            $this->assertStringContainsString(e(__('couriers.options.waybills_no_gateway')), $html);
             $this->assertStringContainsString(e(__('couriers.options.values.manual')), $html);
-            $this->assertStringNotContainsString(e(__('couriers.options.values.one_click')), $html, 'one click is not offered: no courier has a gateway');
+
+            if ($code === 'boxnow') {
+                // COUR-3a.5: BOX NOW has the label capability, so «С един клик» is offered and the «no gateway» hint is gone
+                $this->assertStringContainsString(e(__('couriers.options.values.one_click')), $html);
+                $this->assertStringNotContainsString(e(__('couriers.options.waybills_no_gateway')), $html);
+            } else {
+                $this->assertStringContainsString(e(__('couriers.options.waybills_no_gateway')), $html);
+                $this->assertStringNotContainsString(e(__('couriers.options.values.one_click')), $html, 'one click is not offered: Econt and Speedy have no gateway');
+            }
             // the text: the label, the ONE value's label and the hint (an info icon now), for the shown courier only
             $this->assertSame(1, substr_count($html, e(__('couriers.options.cod_accounting'))), $code);
             $this->assertSame(1, substr_count($html, e(__('couriers.options.cod_accounting_help'))), $code);
@@ -209,14 +232,14 @@ class CourierOptionsTest extends TestCase
     public function test_a_stored_one_click_shows_as_manual_on_the_page_and_a_save_does_not_rewrite_it(): void
     {
         $this->actAsPanelAdministrator();
-        $this->storeSetting('couriers.boxnow.waybills', 'one_click');
+        $this->storeSetting('couriers.speedy.waybills', 'one_click');
 
-        $component = Livewire::test(CouriersSettings::class);
-        $this->assertSame('manual', $component->get('data.boxnow.options.waybills'));
+        $component = Livewire::test(CouriersSettings::class)->set('courier', 'speedy');
+        $this->assertSame('manual', $component->get('data.speedy.options.waybills'));
 
         $component->call('save')->assertHasNoErrors();
 
-        $this->assertSame('one_click', $this->stored('couriers.boxnow.waybills'), 'the stored text is kept');
+        $this->assertSame('one_click', $this->stored('couriers.speedy.waybills'), 'the stored text is kept');
     }
 
     public function test_saving_without_a_change_writes_no_option_and_no_journal_line_for_one(): void

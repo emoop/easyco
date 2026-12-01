@@ -74,6 +74,7 @@ use EasyCo\Order\Enums\OrderStatus;
 use EasyCo\Order\Exceptions\InvalidOrderTransitionException;
 use EasyCo\Order\Exceptions\OrderNotEditableException;
 use EasyCo\OperationalSales\SaleLine;
+use App\Shipments\VoucherBlock;
 use EasyCo\Order\Persistence\Eloquent\OrderModel;
 use EasyCo\Payment\Enums\PaymentStatus;
 use EasyCo\Payment\Enums\RefundChannel;
@@ -105,6 +106,7 @@ use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Html;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Enums\IconPosition;
 use Filament\Schemas\Components\Utilities\Set;
@@ -953,6 +955,20 @@ class OrderResource extends Resource
                         // COUR-3a.1: the waybill number is typed HERE, beside the number it sets (like «Редактиране» sits in its own section), not in the
                         // page's Actions menu: that menu holds the actions that change the order's status or its money.
                         ->headerActions([static::recordTrackingAction()])
+                        ->columns(1),
+                    // COUR-3a.5: «Товарителница / ваучер» — only for an order whose courier creates the waybill with one click (no block for a manual courier).
+                    Section::make(__('shipments.block.heading'))
+                        ->compact()
+                        ->extraAttributes(['data-voucher-section' => '1'])
+                        ->visible(fn (OrderModel $record): bool => app(VoucherBlock::class)->courierFor($record->carrier_code) !== null)
+                        ->schema([
+                            View::make('filament.orders.voucher-block')->viewData(static fn (OrderModel $record, $livewire): array => [
+                                'block' => app(VoucherBlock::class)->forOrder((string) $record->id, $record->carrier_code, (string) $record->status) ?? [],
+                                'manage' => static::staffHasPermission(Permission::ORDER_MANAGE),
+                                'page' => $livewire,
+                                'size' => $livewire->voucherSize ?? null,
+                            ]),
+                        ])
                         ->columns(1),
                     // The order-context fields: designed, not built. Read ONLY through OrderContextReader; a null is "n/a".
                     Section::make(__('orders.sections.order_details'))

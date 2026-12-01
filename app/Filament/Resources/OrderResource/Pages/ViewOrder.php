@@ -3,7 +3,20 @@
 namespace App\Filament\Resources\OrderResource\Pages;
 
 use App\Filament\Resources\OrderResource;
+use App\Shipments\SenderProfile;
+use App\Shipments\ShipmentResult;
+use App\Shipments\ShipmentService;
+use App\Shipments\VoucherBlock;
+use App\Shipments\VoucherMessages;
+use EasyCo\Shipments\Contracts\ShipmentRepository;
+use EasyCo\Shipments\Enums\ShipmentState;
+use EasyCo\Shipments\Shipment;
+use EasyCo\Staff\Enums\Permission;
+use Filament\Actions\Action;
+use Filament\Facades\Filament;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Filament\Support\Facades\FilamentView;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Support\HtmlString;
@@ -60,5 +73,177 @@ class ViewOrder extends ViewRecord
     protected function getHeaderActions(): array
     {
         return OrderResource::orderActions();
+    }
+
+    // ---- COUR-3a.5: the block «Товарителница / ваучер» (the view is resources/views/filament/orders/voucher-block.blade.php) -----------------------------------
+    // The page only forwards to ShipmentService and shows what it answers. Every method re-checks ORDER_MANAGE itself: a hidden button is not a lock.
+
+    /** The size the person picked in the create form (the courier's own code); null until one is picked. There is no default. */
+    public ?string $voucherSize = null;
+
+    private function authorizeVoucher(): void
+    {
+        abort_unless(OrderResource::staffHasPermission(Permission::ORDER_MANAGE), 403);
+    }
+
+    private function staffId(): ?int
+    {
+        $id = Filament::auth()->id();
+
+        return is_numeric($id) ? (int) $id : null;
+    }
+
+    /** The courier whose one-click block applies to this order, or null. */
+    private function voucherCourier(): ?string
+    {
+        return app(VoucherBlock::class)->courierFor($this->record->carrier_code);
+    }
+
+    private function liveVoucher(): ?Shipment
+    {
+        return app(ShipmentRepository::class)->findLiveByOrderId((string) $this->record->id);
+    }
+
+    private function voucherNotify(ShipmentResult $result): void
+    {
+        $good = in_array($result->kind, [ShipmentResult::CREATED, ShipmentResult::CANCELLED, ShipmentResult::ALREADY_CANCELLED], true);
+        $notice = Notification::make()->title(VoucherMessages::forResult($result));
+
+        match (true) {
+            $good => $notice->success(),
+            VoucherMessages::isFriendly($result) || $result->kind === ShipmentResult::CANCEL_PENDING || $result->kind === ShipmentResult::UNKNOWN => $notice->warning(),
+            default => $notice->danger(),
+        };
+
+        $notice->send();
+    }
+
+    public function createVoucher(): void
+    {
+        $this->authorizeVoucher();
+
+        $courier = $this->voucherCourier();
+        $blockData = $courier === null ? null : app(VoucherBlock::class)->forOrder((string) $this->record->id, $this->record->carrier_code, (string) $this->record->status);
+
+        if ($courier === null || $blockData === null) {
+            $this->voucherNotify(ShipmentResult::refused(ShipmentResult::REFUSAL_COURIER_NOT_READY));
+
+            return;
+        }
+
+        // The size is the person's choice: none is assumed. A value that is not one of the courier's sizes is the same as none.
+        if ($this->voucherSize === null || ! in_array($this->voucherSize, $blockData['sizes'], true)) {
+            Notification::make()->title(VoucherMessages::reason('size_missing'))->warning()->send();
+
+            return;
+        }
+
+        $sender = app(SenderProfile::class)->for($courier);
+
+        if ($sender['missing'] !== []) {
+            Notification::make()->title(VoucherMessages::reason('sender_missing'))->warning()->send();
+
+            return;
+        }
+
+        $result = app(ShipmentService::class)->create((string) $this->record->id, $courier, $this->voucherSize, $sender['originRef'], $sender['sender'], $this->staffId());
+
+        $this->afterVoucherCall();
+
+        if ($result->kind === ShipmentResult::CREATED) {
+            $this->voucherSize = null;
+        }
+
+        $this->voucherNotify($result);
+    }
+
+    public function downloadVoucherLabel(): ?StreamedResponse
+    {
+        $this->authorizeVoucher();
+
+        $shipment = $this->liveVoucher();
+
+        if ($shipment === null || $shipment->state() !== ShipmentState::CREATED) {
+            $this->voucherNotify(ShipmentResult::refused(ShipmentResult::REFUSAL_NOT_CREATED));
+
+            return null;
+        }
+
+        $result = app(ShipmentService::class)->label((string) $shipment->id());
+
+        if ($result->kind !== ShipmentResult::LABEL || $result->label === null) {
+            $this->voucherNotify($result);
+
+            return null;
+        }
+
+        $bytes = $result->label->pdf;
+
+        // streamed from memory: nothing is written to disk, not even a temporary file
+        return response()->streamDownload(static function () use ($bytes): void {
+            echo $bytes;
+        }, 'voucher-'.preg_replace('/[^A-Za-z0-9_-]/', '', (string) $shipment->trackingNumber()).'.pdf', ['Content-Type' => 'application/pdf']);
+    }
+
+    /** «Провери при BOX NOW»: ONE lookup for an unknown (or a `requesting` that is old enough) voucher. */
+    public function resolveVoucherAction(): Action
+    {
+        return Action::make('resolveVoucher')
+            ->label(fn (): string => __('shipments.block.resolve'))
+            ->size('sm')
+            ->color('gray')
+            ->visible(fn (): bool => OrderResource::staffHasPermission(Permission::ORDER_MANAGE))
+            ->action(function (): void {
+                $this->authorizeVoucher();
+
+                $shipment = $this->liveVoucher();
+
+                if ($shipment === null) {
+                    $this->voucherNotify(ShipmentResult::refused(ShipmentResult::REFUSAL_SHIPMENT_NOT_FOUND));
+
+                    return;
+                }
+
+                $result = app(ShipmentService::class)->resolveUnknown((string) $shipment->id(), $this->staffId());
+                $this->afterVoucherCall();
+                $this->voucherNotify($result);
+            });
+    }
+
+    /** «Анулирай ваучера» with a confirm modal; for a `cancel_requested` voucher the same call asks the courier again. */
+    public function cancelVoucherAction(): Action
+    {
+        return Action::make('cancelVoucher')
+            ->label(fn (): string => __($this->liveVoucher()?->state() === ShipmentState::CANCEL_REQUESTED ? 'shipments.block.cancel_again' : 'shipments.block.cancel'))
+            ->size('sm')
+            ->color('danger')
+            ->outlined()
+            ->requiresConfirmation()
+            ->modalHeading(fn (): string => __('shipments.block.cancel_heading'))
+            ->modalDescription(fn (): string => __('shipments.block.cancel_description'))
+            ->modalSubmitActionLabel(fn (): string => __('shipments.block.cancel_submit'))
+            ->modalCancelActionLabel(fn (): string => __('orders.modal.close'))
+            ->visible(fn (): bool => OrderResource::staffHasPermission(Permission::ORDER_MANAGE))
+            ->action(function (): void {
+                $this->authorizeVoucher();
+
+                $shipment = $this->liveVoucher();
+
+                if ($shipment === null) {
+                    $this->voucherNotify(ShipmentResult::refused(ShipmentResult::REFUSAL_SHIPMENT_NOT_FOUND));
+
+                    return;
+                }
+
+                $result = app(ShipmentService::class)->cancel((string) $shipment->id(), $this->staffId());
+                $this->afterVoucherCall();
+                $this->voucherNotify($result);
+            });
+    }
+
+    /** The order's own values (the tracking number) may have changed under the page: read them again. */
+    private function afterVoucherCall(): void
+    {
+        $this->record->refresh();
     }
 }
