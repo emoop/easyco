@@ -97,14 +97,18 @@ class CouriersSettingsPageTest extends TestCase
 
         $this->assertFalse($component->get('data.boxnow.enabled'));
         $this->assertSame('test', $component->get('data.boxnow.environment'));
-        foreach (['boxnow', 'econt', 'speedy'] as $code) {
-            $this->assertFalse($component->get("data.{$code}.enabled"), $code);
-            $this->assertFalse(app(CourierSettings::class)->isEnabled($code), $code);
-        }
+        $this->assertNull($component->get('data.econt.enabled'), 'COUR-UI-1: only the shown courier is loaded');
 
+        // each courier has a tab; opening one loads that courier (and only that one)
         $html = $component->html();
         foreach (['BOX NOW', 'Econt', 'Speedy'] as $name) {
             $this->assertStringContainsString($name, $html);
+        }
+
+        foreach (['boxnow', 'econt', 'speedy'] as $code) {
+            $component->set('courier', $code);
+            $this->assertFalse($component->get("data.{$code}.enabled"), $code);
+            $this->assertFalse(app(CourierSettings::class)->isEnabled($code), $code);
         }
 
         // COUR-3a's sender profile and defaults are not here, and no empty section stands in for them.
@@ -331,7 +335,7 @@ class CouriersSettingsPageTest extends TestCase
         $this->enableCourier('speedy', 'fake-speedy-user-for-tests');
         $this->app->instance(CourierHttp::class, (new FakeCourierHttp)->answer(new CourierResponse(200, '{"error":{"code":7,"id":"X1","message":"LEAKED-TEXT fake-speedy-user-for-tests","context":"LEAKED-CONTEXT"}}')));
 
-        $component = Livewire::test(CouriersSettings::class)->call('checkConnection', 'speedy');
+        $component = Livewire::test(CouriersSettings::class)->set('courier', 'speedy')->call('checkConnection', 'speedy');
 
         $this->assertSame(['ok' => false, 'code' => 'courier_error:7'], $component->get('connection.speedy'));
         $component->assertSee(__('couriers.errors.courier_error_code', ['courier' => CourierDirectory::label('speedy'), 'code' => 7]));
@@ -344,7 +348,7 @@ class CouriersSettingsPageTest extends TestCase
 
         // the same on the last run of the sync, and a code of 1 is still an authentication failure
         DB::table('courier_sync_runs')->insert(['carrier_code' => 'speedy', 'trigger' => 'manual', 'started_at' => now(), 'finished_at' => now(), 'outcome' => 'failed', 'error_code' => 'courier_error:7']);
-        Livewire::test(CouriersSettings::class)->assertSee(__('couriers.errors.courier_error_code', ['courier' => CourierDirectory::label('speedy'), 'code' => 7]));
+        Livewire::test(CouriersSettings::class)->set('courier', 'speedy')->assertSee(__('couriers.errors.courier_error_code', ['courier' => CourierDirectory::label('speedy'), 'code' => 7]));
 
         $this->app->instance(CourierHttp::class, (new FakeCourierHttp)->answer(new CourierResponse(200, '{"error":{"code":1,"message":"x"}}')));
         $this->assertSame(['ok' => false, 'code' => 'auth_failed'], Livewire::test(CouriersSettings::class)->call('checkConnection', 'speedy')->get('connection.speedy'));

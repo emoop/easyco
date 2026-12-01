@@ -1,0 +1,141 @@
+/* COUR-UI-1: the «Куриери» page: a row of tabs (one courier at a time) and ONE compact card. Plain CSS on Filament's own variables, loaded on every admin page but tied to
+   the classes of this page only (.cr-*, [data-courier-card]). Sizes follow the «Дизайн» screen (13px base, 32px controls). */
+
+.cr-tabs-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+    position: relative;
+}
+
+.cr-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 2rem;
+    padding: 0.25rem 0.75rem;
+    border: 1px solid var(--gray-300);
+    background: #fff;
+    color: var(--gray-700);
+    font-size: 13px;
+    line-height: 1.2;
+    cursor: pointer;
+}
+
+.cr-tab:hover {
+    background: var(--gray-50);
+}
+
+.cr-tab[aria-selected='true'] {
+    border-color: var(--primary-600);
+    background: var(--primary-50);
+    color: var(--gray-950);
+    font-weight: 600;
+    box-shadow: inset 0 -2px 0 var(--primary-600);
+}
+
+.cr-tab:focus-visible {
+    outline: 2px solid var(--primary-600);
+    outline-offset: 1px;
+}
+
+.cr-tab-state {
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--gray-500);
+}
+
+.cr-dot {
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 9999px;
+    background: var(--gray-400);
+    flex: none;
+}
+
+.cr-dot-ready {
+    background: #16a34a;
+}
+
+.cr-dot-missing {
+    background: #d97706;
+}
+
+.cr-tabs-info {
+    margin-inline-start: auto;
+    position: relative;
+}
+
+.cr-tabs-info .info-hint-bubble {
+    top: calc(100% + 0.25rem);
+    bottom: auto;
+    left: auto;
+    right: 0;
+    /* the default max-width is 100% of the (tiny) icon wrapper: here the bubble is as wide as the screen allows */
+    max-width: none;
+    width: min(320px, calc(100vw - 2rem));
+}
+
+/* an icon that is not inside a field (the connection test) anchors its bubble to the whole row, so it stays inside the card at any width */
+[data-courier-card] .fi-sc-flex {
+    position: relative;
+}
+
+/* the card */
+[data-courier-card] .cr-name {
+    font-size: 1.25rem;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+[data-courier-card] .cr-state {
+    margin-inline-start: 0.4rem;
+    vertical-align: middle;
+}
+
+[data-courier-card] .fi-section-header-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+/* compact controls and labels, as on the Design screen */
+[data-courier-card] .fi-fo-field-label-content,
+[data-courier-card] .fi-fo-field-label {
+    font-size: 13px;
+}
+
+[data-courier-card] .fi-input,
+[data-courier-card] .fi-select-input {
+    font-size: 13px;
+    line-height: 1.35;
+}
+
+[data-courier-card] .fi-input-wrp {
+    min-height: 2rem;
+}
+
+.cr-option-label {
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.cr-option-value {
+    font-size: 13px;
+    color: var(--gray-950);
+}
+
+/* compact: tighter padding inside the card and smaller headings of the nested sections */
+[data-courier-card] .fi-section-content {
+    padding: 0.75rem;
+}
+
+[data-courier-card] .fi-section .fi-section .fi-section-header-heading {
+    font-size: 14px;
+}
+
+[data-courier-card] .fi-section .fi-section .fi-section-header {
+    padding-block: 0.5rem;
+}

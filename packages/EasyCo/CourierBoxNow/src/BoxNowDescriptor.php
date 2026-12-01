@@ -51,7 +51,7 @@ final class BoxNowDescriptor implements CourierDescriptor
     {
         return [
             new CourierField('api_host', 'boxnow.api_host', CourierField::HOST, true, 100, self::API_HOST_DOMAINS, self::API_HOST_DEFAULTS),
-            new CourierField('partner_id', 'boxnow.partner_id', CourierField::TEXT, true, 60),
+            new CourierField('partner_id', 'boxnow.partner_id', CourierField::TEXT, true, 60, [], [], false),
             new CourierField('client_id', 'boxnow.client_id', CourierField::TEXT, true, 120),
             new CourierField('client_secret', 'boxnow.client_secret', CourierField::SECRET, true, 200),
         ];

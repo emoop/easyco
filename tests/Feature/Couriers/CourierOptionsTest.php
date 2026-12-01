@@ -165,24 +165,25 @@ class CourierOptionsTest extends TestCase
         $this->actAsPanelAdministrator();
 
         $component = Livewire::test(CouriersSettings::class);
-        $html = $component->html();
 
-        $this->assertSame('manual', $component->get('data.boxnow.options.waybills'));
-        foreach (['boxnow', 'speedy', 'econt'] as $code) {
+        // COUR-UI-1: ONE courier is shown at a time, so each courier is opened in turn (the checks are the same as before, per courier)
+        foreach (['boxnow' => 'merchant_receipt', 'speedy' => 'courier_receipt', 'econt' => 'cod_agreement'] as $code => $value) {
+            $component->set('courier', $code);
+            $html = $component->html();
+
+            $this->assertSame('manual', $component->get("data.{$code}.options.waybills"), $code);
             $this->assertNull($component->get("data.{$code}.options.cod_accounting"), 'a one-value choice has no form state: nothing is posted');
             $this->assertStringContainsString('data.'.$code.'.options.waybills', $html, 'the two-value choice is still a field');
             $this->assertStringNotContainsString('data.'.$code.'.options.cod_accounting', $html, 'a one-value choice is not a Select');
             $this->assertStringContainsString('data-courier-option="'.$code.'.cod_accounting"', $html, 'it is shown as text');
-        }
-        $this->assertStringContainsString(e(__('couriers.options.waybills')), $html);
-        $this->assertStringContainsString(e(__('couriers.options.waybills_no_gateway')), $html);
-        $this->assertStringContainsString(e(__('couriers.options.values.manual')), $html);
-        $this->assertStringNotContainsString(e(__('couriers.options.values.one_click')), $html, 'one click is not offered: no courier has a gateway');
-        // the text: the label, the ONE value's label and the hint, for each courier
-        $this->assertSame(3, substr_count($html, e(__('couriers.options.cod_accounting'))));
-        $this->assertSame(3, substr_count($html, e(__('couriers.options.cod_accounting_help'))));
-        foreach (['merchant_receipt', 'courier_receipt', 'cod_agreement'] as $value) {
-            $this->assertSame(1, substr_count($html, e(__('couriers.options.values.'.$value))), 'each courier shows its own value once');
+            $this->assertStringContainsString(e(__('couriers.options.waybills')), $html);
+            $this->assertStringContainsString(e(__('couriers.options.waybills_no_gateway')), $html);
+            $this->assertStringContainsString(e(__('couriers.options.values.manual')), $html);
+            $this->assertStringNotContainsString(e(__('couriers.options.values.one_click')), $html, 'one click is not offered: no courier has a gateway');
+            // the text: the label, the ONE value's label and the hint (an info icon now), for the shown courier only
+            $this->assertSame(1, substr_count($html, e(__('couriers.options.cod_accounting'))), $code);
+            $this->assertSame(1, substr_count($html, e(__('couriers.options.cod_accounting_help'))), $code);
+            $this->assertSame(1, substr_count($html, e(__('couriers.options.values.'.$value))), 'the shown courier shows its own value once');
         }
     }
 
@@ -236,7 +237,10 @@ class CourierOptionsTest extends TestCase
 
         $component = Livewire::test(CouriersSettings::class);
         $this->assertStringContainsString(e(__('couriers.options.values.one_click')), $component->html());
-        $this->assertSame(2, substr_count($component->html(), e(__('couriers.options.waybills_no_gateway'))), 'the no-gateway hint stays for Econt and Speedy only');
+        $this->assertStringNotContainsString(e(__('couriers.options.waybills_no_gateway')), $component->html(), 'BOX NOW has a gateway: no no-gateway hint');
+        $component->set('courier', 'econt');
+        $this->assertStringContainsString(e(__('couriers.options.waybills_no_gateway')), $component->html(), 'Econt has none');
+        $component->set('courier', 'boxnow');
 
         $component->set('data.boxnow.options.waybills', 'one_click')->call('save')->assertHasNoErrors();
 
