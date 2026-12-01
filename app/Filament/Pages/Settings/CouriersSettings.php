@@ -294,8 +294,7 @@ class CouriersSettings extends Page
             return TextInput::make("{$code}.options.{$option->key}")
                 ->label(__('couriers.options.'.$option->key))
                 ->helperText($hint)
-                ->maxLength(8)
-                ->regex('/^[A-Za-z0-9]*$/')
+                ->regex((string) $option->pattern)
                 ->extraInputAttributes(['data-courier-option' => $code.'.'.$option->key]);
         }
 

@@ -890,6 +890,69 @@ final class BoxNowGatewayTest extends TestCase
         }
     }
 
+    // ---- COUR-3a.4 corrections ----------------------------------------------------------------------------------------------------
+
+    public function test_an_unmapped_pxxx_code_is_rejected_and_the_text_is_never_read(): void
+    {
+        foreach (['P499', 'P403', 'P424'] as $code) {
+            $http = (new FakeCourierHttp)->answer($this->tokenAnswer())->answer($this->json(400, ['code' => $code, 'message' => 'bad destination locker, wrong phone, origin warehouse']));
+            $o = (new BoxNowGateway($http, new MemoryTokenStore, $this->cache))->create($this->request(), $this->credentials());
+
+            $this->assertSame(OutcomeStatus::FAILED, $o->status, $code);
+            $this->assertSame('rejected', $o->errorCode, $code.': no keyword fallback behind a structured code');
+            $this->assertSame(strtolower($code), $o->courierCode);
+        }
+
+        $this->assertNull(\EasyCo\CourierBoxNow\BoxNowErrors::byCode('P499'));
+    }
+
+    public function test_an_unmapped_pxxx_code_keeps_the_http_status_rule(): void
+    {
+        foreach ([[403, 'account_disabled'], [429, 'rate_limited'], [401, 'auth_failed']] as [$status, $closed]) {
+            $this->assertSame($closed, \EasyCo\CourierBoxNow\BoxNowErrors::classify($status, ['code' => 'P499', 'message' => 'locker'], false), (string) $status);
+        }
+
+        $this->assertSame('unknown_outcome', \EasyCo\CourierBoxNow\BoxNowErrors::classify(503, ['code' => 'P499', 'message' => 'locker'], true));
+        $this->assertSame('unknown_outcome', \EasyCo\CourierBoxNow\BoxNowErrors::classify(409, ['code' => 'P499'], true));
+    }
+
+    public function test_keywords_still_work_for_an_answer_with_no_structured_code(): void
+    {
+        $this->assertSame('locker_unavailable', \EasyCo\CourierBoxNow\BoxNowErrors::classify(400, ['message' => 'destination locker closed'], true));
+        $this->assertSame('invalid_origin', \EasyCo\CourierBoxNow\BoxNowErrors::classify(400, ['error' => ['message' => 'bad warehouse']], true));
+        $this->assertSame('rejected', \EasyCo\CourierBoxNow\BoxNowErrors::classify(400, ['message' => 'nothing known'], true));
+    }
+
+    #[DataProvider('tokenDown')]
+    public function test_a_token_call_that_cannot_reach_the_courier_is_courier_unavailable_and_nothing_is_sent(CourierResponse|CourierHttpException $answer): void
+    {
+        $http = (new FakeCourierHttp)->answer($answer);
+        $o = (new BoxNowGateway($http, new MemoryTokenStore, $this->cache))->create($this->request(), $this->credentials());
+
+        $this->assertSame(OutcomeStatus::FAILED, $o->status, 'nothing was sent: safe to repeat');
+        $this->assertSame('courier_unavailable', $o->errorCode);
+        $this->assertCount(1, $http->calls, 'no create was sent');
+    }
+
+    public static function tokenDown(): array
+    {
+        return [
+            '500' => [new CourierResponse(500, '')],
+            '503' => [new CourierResponse(503, '{"message":"down"}')],
+            'timeout' => [new CourierHttpException(CourierHttpException::TIMEOUT)],
+            'connection' => [new CourierHttpException(CourierHttpException::CONNECTION)],
+            'too large' => [new CourierHttpException(CourierHttpException::TOO_LARGE)],
+            '200 without a token' => [new CourierResponse(200, '{"nothing":1}')],
+        ];
+    }
+
+    public function test_a_create_timeout_after_a_good_token_is_still_unknown(): void
+    {
+        $this->http->answer($this->tokenAnswer())->answer(new CourierHttpException(CourierHttpException::TIMEOUT));
+
+        $this->assertSame(OutcomeStatus::UNKNOWN, $this->gateway->create($this->request(), $this->credentials())->status);
+    }
+
     private function tokenKey(): string
     {
         return hash('sha256', 'boxnow|test|fake-client-id');

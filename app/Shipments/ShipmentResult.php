@@ -1,0 +1,133 @@
+<?php
+
+namespace App\Shipments;
+
+use EasyCo\Shipments\Shipment;
+use EasyCo\Shipping\Carrier\LabelDocument;
+
+/**
+ * What a ShipmentService call answers: a typed result, never a raw exception for a business outcome (courier-integration-design.md §15.4).
+ *
+ * `kind` is WHAT HAPPENED; `code` is a closed code: a courier / gateway code of §15.6 (`cod_not_allowed`, `unknown_outcome`, `cannot_cancel`, ...) for a
+ * recorded attempt, or a REFUSAL reason (the constants below) when nothing was attempted. A result carries no customer data, no courier text, no URL.
+ */
+final class ShipmentResult
+{
+    // kinds
+    public const CREATED = 'created';
+
+    public const FAILED = 'failed';
+
+    public const UNKNOWN = 'unknown';
+
+    /** Nothing was attempted and no row was written: see `code` (a REFUSAL reason). */
+    public const REFUSED = 'refused';
+
+    public const CANCELLED = 'cancelled';
+
+    /** The cancel started: some parcel may be cancelled, the shipment is `cancel_requested`. */
+    public const CANCEL_PENDING = 'cancel_pending';
+
+    /** Every parcel answered with a clear refusal: nothing changed (state and history as they were). */
+    public const CANCEL_REFUSED = 'cancel_refused';
+
+    /** The shipment was already cancelled: nothing was called, nothing written. */
+    public const ALREADY_CANCELLED = 'already_cancelled';
+
+    /** A lookup that found nothing, or failed: the shipment stays as it was. */
+    public const STILL_UNKNOWN = 'still_unknown';
+
+    public const LABEL = 'label';
+
+    public const LABEL_UNAVAILABLE = 'label_unavailable';
+
+    // refusal reasons (nothing attempted, no row)
+    public const REFUSAL_ORDER_NOT_FOUND = 'order_not_found';
+
+    public const REFUSAL_ORDER_NOT_CONFIRMED = 'order_not_confirmed';
+
+    public const REFUSAL_BANK_TRANSFER_UNPAID = 'bank_transfer_unpaid';
+
+    public const REFUSAL_COURIER_NOT_READY = 'courier_not_ready';
+
+    public const REFUSAL_NOT_CONFIGURED = 'not_configured';
+
+    public const REFUSAL_NOT_A_LOCKER_ORDER = 'not_a_locker_order';
+
+    public const REFUSAL_PHONE_INVALID = 'phone_invalid';
+
+    public const REFUSAL_COD_STATE_UNCLEAR = 'cod_state_unclear';
+
+    public const REFUSAL_ORDER_INCOMPLETE = 'order_incomplete';
+
+    public const REFUSAL_BAD_SIZE = 'bad_size';
+
+    /** The order already has a live shipment (the database guard, `live_key`): `shipment` is that one. */
+    public const REFUSAL_ALREADY_LIVE = 'already_live';
+
+    public const REFUSAL_SHIPMENT_NOT_FOUND = 'shipment_not_found';
+
+    public const REFUSAL_NOT_UNKNOWN = 'not_unknown';
+
+    /** A `requesting` shipment younger than ShipmentService::REQUESTING_STALE_AFTER_SECONDS: the first call may still be running. Nothing was called. */
+    public const REFUSAL_STILL_REQUESTING = 'still_requesting';
+
+    public const REFUSAL_NOT_CANCELLABLE = 'not_cancellable';
+
+    public const REFUSAL_NOT_CREATED = 'not_created';
+
+    private function __construct(
+        public readonly string $kind,
+        public readonly ?string $code = null,
+        public readonly ?Shipment $shipment = null,
+        /** After a created shipment: did the order take the tracking number? null = not applicable. */
+        public readonly ?bool $trackingRecorded = null,
+        public readonly ?LabelDocument $label = null,
+    ) {}
+
+    public static function refused(string $reason, ?Shipment $shipment = null): self
+    {
+        return new self(self::REFUSED, $reason, $shipment);
+    }
+
+    public static function created(Shipment $shipment, ?bool $trackingRecorded): self
+    {
+        return new self(self::CREATED, null, $shipment, $trackingRecorded);
+    }
+
+    public static function failed(Shipment $shipment, string $code): self
+    {
+        return new self(self::FAILED, $code, $shipment);
+    }
+
+    public static function unknown(Shipment $shipment, string $code): self
+    {
+        return new self(self::UNKNOWN, $code, $shipment);
+    }
+
+    public static function of(string $kind, Shipment $shipment, ?string $code = null): self
+    {
+        return new self($kind, $code, $shipment);
+    }
+
+    public static function label(LabelDocument $label): self
+    {
+        return new self(self::LABEL, null, null, null, $label);
+    }
+
+    public static function labelUnavailable(string $code): self
+    {
+        return new self(self::LABEL_UNAVAILABLE, $code);
+    }
+
+    public function isRefused(): bool
+    {
+        return $this->kind === self::REFUSED;
+    }
+
+    /** Never prints a label or a shipment. */
+    public function __debugInfo(): array
+    {
+        return ['kind' => $this->kind, 'code' => $this->code, 'shipment' => $this->shipment?->id()];
+    }
+}

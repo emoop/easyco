@@ -9,6 +9,9 @@ final class ShipmentError
 
     public const AUTH_FAILED = 'auth_failed';
 
+    /** The courier could not be reached for the token step (5xx, timeout, connection lost): nothing was sent, safe to repeat. */
+    public const COURIER_UNAVAILABLE = 'courier_unavailable';
+
     public const ACCOUNT_DISABLED = 'account_disabled';
 
     public const ACCOUNT_OVERDUE = 'account_overdue';

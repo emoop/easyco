@@ -4,6 +4,7 @@ namespace EasyCo\CourierBoxNow\Providers;
 
 use EasyCo\CourierBoxNow\BoxNowCatalogue;
 use EasyCo\CourierBoxNow\BoxNowDescriptor;
+use EasyCo\CourierBoxNow\BoxNowGateway;
 use EasyCo\CourierBoxNow\BoxNowOptions;
 use EasyCo\CourierBoxNow\BoxNowTrackingLink;
 use EasyCo\Shipping\Carrier\CarrierCapability;
@@ -26,6 +27,9 @@ class CourierBoxNowServiceProvider extends ServiceProvider
         $this->app->bind(CarrierRegistration::descriptorKey(BoxNowDescriptor::CODE), BoxNowDescriptor::class);
         $this->app->bind(CarrierRegistration::optionsKey(BoxNowDescriptor::CODE), BoxNowOptions::class);
         $this->app->bind(CarrierRegistration::trackingKey(BoxNowDescriptor::CODE), BoxNowTrackingLink::class);
+        // COUR-3a.4: the voucher gateway for the shipments service. NOT registered as the `label` capability: that one decides whether the settings page
+        // offers «С един клик», which stays off until the order block exists (3a.5).
+        $this->app->bind(CarrierRegistration::vouchersKey(BoxNowDescriptor::CODE), BoxNowGateway::class);
     }
 
     public function boot(): void

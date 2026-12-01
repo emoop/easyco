@@ -829,6 +829,25 @@ final class OrderStatusChanger
     }
 
     /**
+     * The shipping guard of R9 for a caller that is not the status change: the shipments service refuses to ISSUE a voucher for a bank-transfer
+     * order that has no settled payment, exactly as ship() refuses to move it (courier-integration-design.md §15.4, COUR-3a.4). The SAME check, not a copy.
+     * Changes nothing and moves no status.
+     *
+     * @throws OrderTransitionRefusedException while the order is bank transfer and none of its payments has settled
+     * @throws InvalidArgumentException no such order
+     */
+    public function assertPaymentAllowsShipping(string $orderId): void
+    {
+        $order = $this->orders->findById($orderId);
+
+        if ($order === null) {
+            throw new InvalidArgumentException("OrderStatusChanger: no order exists with id \"{$orderId}\".");
+        }
+
+        $this->guardBankTransferSettled($order);
+    }
+
+    /**
      * R10's pre-check (§4.3, §4.5's table): confirms the order's payment
      * only when EXACTLY ONE of its payments is PENDING, has an answered
      * attempt, and is not already confirmed — never by calling

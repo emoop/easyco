@@ -56,6 +56,12 @@ final class CarrierRegistration
         return 'shipping.carrier.'.$code.'.options';
     }
 
+    /** Where a courier's ShipmentVoucherGateway is bound (COUR-3a.4). Not the `label` capability: that one still decides what the settings page offers. */
+    public static function vouchersKey(string $code): string
+    {
+        return 'shipping.carrier.'.$code.'.vouchers';
+    }
+
     /** The named container key of the courier's TrackingLink (optional: the public tracking page, §15.7). */
     public static function trackingKey(string $code): string
     {
