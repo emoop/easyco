@@ -231,7 +231,7 @@ class OrderTrackingRecorderTest extends TestCase
         $this->assertCount(1, $events);
         $this->assertNull($events[0]->from_status);
         $this->assertNull($events[0]->to_status);
-        $this->assertSame('Ръчно въведена товарителница № ABC-1234', $events[0]->reason);
+        $this->assertSame('Номерът за проследяване е записан: ABC-1234', $events[0]->reason);
     }
 
     public function test_a_correction_is_a_second_event_and_the_column_holds_the_current_number(): void
@@ -244,7 +244,7 @@ class OrderTrackingRecorderTest extends TestCase
         $this->assertSame('XYZ-9999', $this->numberOf($orderId));
         $events = $this->events($orderId);
         $this->assertCount(2, $events);
-        $this->assertSame('Поправена товарителница № XYZ-9999 (беше ABC-1234)', $events[1]->reason);
+        $this->assertSame('Номерът за проследяване е поправен: XYZ-9999 (беше ABC-1234)', $events[1]->reason);
     }
 
     public function test_the_history_line_of_a_cancelled_voucher_names_the_number_that_left(): void
@@ -254,7 +254,7 @@ class OrderTrackingRecorderTest extends TestCase
 
         $this->recorder()->record($orderId, null, OrderTrackingRecorder::SOURCE_SHIPMENT_CANCELLED, new DateTimeImmutable);
 
-        $this->assertSame('Анулирана товарителница № VCH-0001', $this->events($orderId)[0]->reason);
+        $this->assertSame('Ваучерът е анулиран, номерът е премахнат (беше VCH-0001)', $this->events($orderId)[0]->reason);
     }
 
     // ---- the hook ---------------------------------------------------------------------------------------------------------------------------------

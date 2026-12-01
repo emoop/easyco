@@ -3,6 +3,9 @@
 // COUR-3a.5: the order page block «Waybill / voucher» (courier-integration-design.md §15.15). Written for a shop assistant: what happened and what to do.
 // The keys are the same in lang/bg/shipments.php.
 return [
+    // COUR-3a.6: the refusal of an order edit while a voucher is live (also the tooltip of the disabled edit button).
+    'edit_blocked' => 'This order has a voucher. Cancel it in the «Waybill / voucher» block to edit the order.',
+
     'block' => [
         'heading' => 'Waybill / voucher',
         'attempt' => 'Attempt :n',
@@ -17,11 +20,11 @@ return [
         'size_label' => 'Compartment size',
         'collect' => 'Amount to pay',
         'collect_none' => 'None (paid)',
-        'collect_cod' => 'The customer will see :amount in the BOX NOW payment link.',
-        'collect_prepaid' => 'The order is paid: there is nothing to pay in the BOX NOW link.',
+        'collect_cod' => 'Amount to collect on delivery: :amount.',
+        'collect_prepaid' => 'The order is paid: there is nothing to collect on delivery.',
         'recipient' => 'Recipient',
         'phone' => 'Phone',
-        'sms' => 'BOX NOW sends this phone an SMS with a payment link and, after payment, a code to open the compartment.',
+        'sms' => 'BOX NOW sends its messages to the recipient on this phone.',
         'phone_hint' => 'The phone is the one on the order. If it is wrong, correct it with «Edit» on the order (an order without a live voucher can be edited) and try again.',
         'label' => 'Label',
         'create' => 'Create voucher',
@@ -91,6 +94,15 @@ return [
         'unknown' => 'We do not know whether BOX NOW created the voucher. Press «Check with BOX NOW» before trying again.',
         'failed' => 'The voucher was not created: :reason',
         'label_unavailable' => 'The label cannot be fetched now: :reason',
+    ],
+
+    // COUR-3a.6: an order was refused after it was confirmed; what became of its voucher. The order is refused in every case.
+    'auto_cancel' => [
+        'unclear' => 'The order was refused, but the state of its voucher is unclear. Check it in the «Waybill / voucher» block and at BOX NOW.',
+        'pending' => 'The order was refused, but BOX NOW did not confirm the voucher cancellation. Try again from the «Waybill / voucher» block.',
+        'refused' => 'The order was refused, but BOX NOW did not cancel the voucher: :reason',
+        'not_done' => 'The order was refused, but the voucher was not cancelled: :reason',
+        'failed' => 'The order was refused, but the voucher was not cancelled because of an error. Check it in the «Waybill / voucher» block.',
     ],
 
     // Every closed code: the service refusals (ShipmentResult), the courier codes (ShipmentError) and a few codes of the service itself.

@@ -319,7 +319,7 @@ class OrderViewPageTest extends TestCase
         // (§3.13 stage 5); those labels have since been renamed (§14's own
         // column pass), but </tbody> stays: it is locale-safe and a
         // tighter scope than any heading-based boundary.
-        $linesSectionStart = strpos($html, __('orders.sections.lines'));
+        $linesSectionStart = preg_match('/fi-section-header-heading[^>]*>\s*'.preg_quote(e(__('orders.sections.lines')), '/').'\s*</', $html, $heading, PREG_OFFSET_CAPTURE) === 1 ? $heading[0][1] : false;
         // Since the order-view polish each line is a BLOCK, not a table row; the blocks end where the money summary begins.
         $linesSectionEnd = strpos($html, '<table style="margin-inline-start', $linesSectionStart);
         $this->assertNotFalse($linesSectionStart, 'Items section heading not found in the rendered page');
@@ -418,15 +418,15 @@ class OrderViewPageTest extends TestCase
     /**
      * The Payment section's own slice: from its heading to History's heading.
      * Payment and History are this page's last two sections, so the closing
-     * boundary is a heading that always exists. The opening heading is also the
-     * FIRST place the word appears on the page — "Payment method"/"Payment
-     * status" are labels INSIDE this section, and every earlier section is
-     * about the order, the client, the address, the lines or the money totals —
-     * so the slice cannot silently widen into another section.
+     * boundary is a heading that always exists. The opening heading is found AS A
+     * HEADING (the word «Payment» is no longer first seen there since COUR-3a.6
+     * put «Payment and shipping» at the top of the main column), so the slice
+     * cannot silently widen into another section.
      */
     private function paymentHtml(string $html): string
     {
-        $start = strpos($html, __('orders.sections.payment'));
+        // COUR-3a.6: «Payment» is no longer the first place the word appears («Payment and shipping» leads the page), so the heading itself is found, not the word
+        $start = preg_match('/fi-section-header-heading[^>]*>\s*'.preg_quote(e(__('orders.sections.payment')), '/').'\s*</', $html, $heading, PREG_OFFSET_CAPTURE) === 1 ? $heading[0][1] : false;
         $this->assertNotFalse($start, 'Payment section heading not found in the rendered page');
 
         $end = strpos($html, __('orders.sections.history'), $start);

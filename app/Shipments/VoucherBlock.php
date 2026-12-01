@@ -165,7 +165,7 @@ final class VoucherBlock
     }
 
     /**
-     * The amount the customer will see in BOX NOW's payment link: the assembler's own rule, not a second calculation.
+     * The amount to collect on delivery: the assembler's own rule, not a second calculation.
      *
      * @return array{kind: string, minor: ?int, currency: ?string}
      */

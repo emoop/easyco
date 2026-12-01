@@ -115,11 +115,11 @@ return [
     // COUR-3a.1: the waybill number of an order (courier-integration-design.md §15.7). `reason` is the history line (always stored in Bulgarian, see lang/bg).
     'tracking' => [
         'reason' => [
-            'entered' => 'Waybill number entered by hand: :number',
-            'corrected' => 'Waybill number corrected: :number (was :previous)',
-            'cleared' => 'Waybill number removed: :number',
-            'shipment_created' => 'Waybill created:courier: :number',
-            'shipment_cancelled' => 'Waybill cancelled: :number',
+            'entered' => 'Tracking number recorded: :number',
+            'corrected' => 'Tracking number corrected: :number (was :previous)',
+            'cleared' => 'Tracking number removed (was :number)',
+            'shipment_created' => 'Voucher created, number :number',
+            'shipment_cancelled' => 'Voucher cancelled, the number was removed (was :number)',
         ],
         'refused' => [
             'status_not_allowed' => 'The waybill number cannot be changed while the order is «:status».',
@@ -604,6 +604,18 @@ return [
 
     'filters' => [
         'all_payment_methods' => 'All payment methods',
+        'attention' => 'Needs attention',
+        'courier_other' => 'Other courier',
+        'courier_none' => 'No courier',
+    ],
+
+    // COUR-3a.6: why an order needs attention (the marker in the list and the line on the order page).
+    'attention' => [
+        'voucher_failed' => 'The voucher was not created: make a new one',
+        'voucher_unknown' => 'It is not clear whether the voucher was created: check it',
+        'voucher_requesting_stale' => 'The voucher request has been hanging for too long: check it',
+        'voucher_cancel_unconfirmed' => 'The voucher cancellation is not confirmed',
+        'office_closed' => 'The chosen office or locker no longer works',
     ],
 
     // The View page's four header actions (order-lifecycle-design.md §8,

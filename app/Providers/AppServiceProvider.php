@@ -181,5 +181,8 @@ class AppServiceProvider extends ServiceProvider
         }
 
         Hook::action('order.placed', static fn (Order $order) => app(SendOrderConfirmation::class)->handle($order));
+
+        // COUR-3a.6: a refused (cancelled) order that was `confirmed` with a live voucher cancels the voucher after the commit
+        \App\Shipments\VoucherAutoCancel::register();
     }
 }

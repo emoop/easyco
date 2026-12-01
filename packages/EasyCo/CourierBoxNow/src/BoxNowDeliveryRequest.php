@@ -121,9 +121,11 @@ final class BoxNowDeliveryRequest
         // D3: COD -> invoiceValue = amountToBeCollected = the pending COD payment; prepaid -> "0.00" (BN-4: still to verify on the Sandbox).
         $money = BoxNowMoney::format($cod);
         $mode = $cod > 0 ? 'cod' : 'prepaid';
-        // BOX NOW asks for the REAL value of every parcel: a COD parcel carries the collected amount (as invoiceValue), a prepaid one the goods
-        // value (an invoiceValue of "0.00" stays; their own prepaid example has an item value of "15.10"). Several parcels share the goods value.
-        $itemValues = $cod > 0 ? [$money] : self::shares(max(0, $request->goodsValueMinor), count($parcels));
+        // COUR-3a.6 (BN-3): the item `value` is the REAL goods value the shop sells (the order's items subtotal: before an order-level discount, without
+        // delivery), for a COD and a prepaid parcel alike; several parcels share it. `invoiceValue` and `amountToBeCollected` stay what the customer pays.
+        // With no goods value (zero / unknown) the old behaviour stays: a COD parcel carries the collected amount, a prepaid one "0.00".
+        $goods = max(0, $request->goodsValueMinor);
+        $itemValues = $goods > 0 ? self::shares($goods, count($parcels)) : ($cod > 0 ? [$money] : self::shares(0, count($parcels)));
         $items = [];
         $snapshotItems = [];
 
@@ -149,8 +151,8 @@ final class BoxNowDeliveryRequest
             'invoiceValue' => $money,
             'paymentMode' => $mode,
             'amountToBeCollected' => $money,
-            // BOX NOW's guide: allowReturn must ALWAYS be false.
-            'allowReturn' => false,
+            // COUR-3a.6 (owner decision): a parcel the customer does not collect may come back to the shop through BOX NOW; the shop sends TRUE.
+            'allowReturn' => true,
             'origin' => [
                 'contactNumber' => self::compact((string) $request->originContactPhone),
                 'contactEmail' => (string) $request->originContactEmail,
@@ -172,7 +174,7 @@ final class BoxNowDeliveryRequest
             'payment_mode' => $mode,
             'invoice_value' => $money,
             'amount_to_be_collected' => $money,
-            'allow_return' => false,
+            'allow_return' => true,
             'currency' => $request->currency,
             'origin_location_id' => (string) $request->originRef,
             'destination_location_id' => (string) $request->pickupPointReference,

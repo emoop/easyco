@@ -113,11 +113,11 @@ return [
     // COUR-3a.1: the waybill («товарителница») number of an order (courier-integration-design.md §15.7). `reason` is what the history line says (always in Bulgarian).
     'tracking' => [
         'reason' => [
-            'entered' => 'Ръчно въведена товарителница № :number',
-            'corrected' => 'Поправена товарителница № :number (беше :previous)',
-            'cleared' => 'Изтрита товарителница № :number',
-            'shipment_created' => 'Създадена товарителница:courier № :number',
-            'shipment_cancelled' => 'Анулирана товарителница № :number',
+            'entered' => 'Номерът за проследяване е записан: :number',
+            'corrected' => 'Номерът за проследяване е поправен: :number (беше :previous)',
+            'cleared' => 'Номерът за проследяване е изтрит (беше :number)',
+            'shipment_created' => 'Ваучерът е създаден, номер :number',
+            'shipment_cancelled' => 'Ваучерът е анулиран, номерът е премахнат (беше :number)',
         ],
         'refused' => [
             'status_not_allowed' => 'Номерът на товарителница не може да се променя при статус «:status».',
@@ -601,6 +601,18 @@ return [
 
     'filters' => [
         'all_payment_methods' => 'Всички начини на плащане',
+        'attention' => 'Изисква внимание',
+        'courier_other' => 'Друг куриер',
+        'courier_none' => 'Без куриер',
+    ],
+
+    // COUR-3a.6: защо поръчката изисква внимание (маркерът в списъка и редът на страницата на поръчката).
+    'attention' => [
+        'voucher_failed' => 'Ваучерът не е създаден: направете нов',
+        'voucher_unknown' => 'Не е ясно дали ваучерът е създаден: проверете го',
+        'voucher_requesting_stale' => 'Заявката за ваучер виси твърде дълго: проверете я',
+        'voucher_cancel_unconfirmed' => 'Анулирането на ваучера не е потвърдено',
+        'office_closed' => 'Избраният офис или автомат вече не работи',
     ],
 
     // The View page's four header actions — see en/orders.php's own comment.

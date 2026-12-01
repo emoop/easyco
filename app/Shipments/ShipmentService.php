@@ -48,7 +48,7 @@ use Throwable;
  *   cancel():  one `:cancel` per parcel; `cancelled` only when EVERY parcel answered success.
  *   label():   the bytes of the courier's label for the whole request; nothing is stored (a label holds the recipient's name and phone).
  *
- * IT NEVER CHANGES AN ORDER'S STATUS, and never clears the order's tracking number on a cancel (3a.6 decides). It checks nothing about a user: the caller
+ * IT NEVER CHANGES AN ORDER'S STATUS. A cancel that ends in `cancelled` clears the order's tracking number (COUR-3a.6), but only when it is still THIS shipment's number. It checks nothing about a user: the caller
  * (the admin action, 3a.5) is what is authorised (ORDER_MANAGE), exactly like the other services here; `$staffId` is only recorded.
  *
  * NO PERSONAL DATA leaves this class: the stored snapshots, the hook payloads, the journal and the logs carry ids, amounts and closed codes only.
@@ -329,7 +329,8 @@ final class ShipmentService
      *   - EVERY parcel answered success -> `cancelled` (through cancel_requested when it was `created`), hook `shipment.cancelled`;
      *   - some parcel succeeded or an answer was lost (unknown) -> `cancel_requested` (a later call asks again; cancelling twice is harmless at the courier);
      *   - EVERY parcel was refused (cannot_cancel, ...) -> nothing changes, the closed code is returned.
-     * The order's tracking number is NOT cleared here (3a.6 decides). A repeat on a cancelled shipment is a no-op.
+     * When it ends in `cancelled` the order's tracking number is cleared in the same transaction (source `shipment_cancelled`) if it still equals this shipment's
+     * number; `cancel_requested` leaves it. A repeat on a cancelled shipment is a no-op.
      */
     public function cancel(string $shipmentId, ?int $staffId = null): ShipmentResult
     {
@@ -389,6 +390,7 @@ final class ShipmentService
 
                 $shipment->markCancelled($at, $staffId);
                 $this->shipments->save($shipment);
+                $this->clearTrackingOf($shipment, $at);
                 AfterCommit::fire('shipment.cancelled', ShipmentSnapshot::of($shipment), HookEventContext::fromShipmentEvent($this->lastEvent($shipment)));
             });
             $this->journalState($shipment, $from);
@@ -509,6 +511,22 @@ final class ShipmentService
         } catch (TrackingRecordRefusedException) {
             return false;
         }
+    }
+
+    /**
+     * COUR-3a.6: the cancelled voucher's number leaves the order, through the one recorder (history row + `order.tracking_recorded`). ONLY when the order's
+     * current number is exactly this shipment's: a different number typed by hand is never wiped. Inside the cancel's own transaction, never inside a courier call.
+     */
+    private function clearTrackingOf(Shipment $shipment, DateTimeImmutable $at): void
+    {
+        $number = $shipment->trackingNumber();
+        $current = DB::table('orders')->where('id', $shipment->orderId())->value('tracking_number');
+
+        if ($number === null || $number === '' || $current === null || (string) $current !== $number) {
+            return;
+        }
+
+        $this->tracking->record($shipment->orderId(), null, OrderTrackingRecorder::SOURCE_SHIPMENT_CANCELLED, $at, (string) $shipment->id());
     }
 
     /** `shipment.created` / `shipment.creation_failed`, queued for AFTER the outermost commit; ids and closed codes only (§15.13.3 R2, R6). */
