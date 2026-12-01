@@ -13,6 +13,6 @@ final class BoxNowOptions implements CourierOptions
 {
     public function options(): array
     {
-        return [CourierOption::waybills(), CourierOption::codAccounting('merchant_receipt')];
+        return [CourierOption::waybills(), CourierOption::codAccounting('merchant_receipt'), CourierOption::orderNumberPrefix()];
     }
 }

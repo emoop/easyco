@@ -289,6 +289,16 @@ class CouriersSettings extends Page
             ));
         }
 
+        // COUR-3a.3.1: a short free text checked by the option's own pattern (BOX NOW's order-number prefix)
+        if ($option->isText()) {
+            return TextInput::make("{$code}.options.{$option->key}")
+                ->label(__('couriers.options.'.$option->key))
+                ->helperText($hint)
+                ->maxLength(8)
+                ->regex('/^[A-Za-z0-9]*$/')
+                ->extraInputAttributes(['data-courier-option' => $code.'.'.$option->key]);
+        }
+
         // One click is offered only where the courier can create the waybill itself (a shipment gateway); none can yet.
         if ($option->key === CourierOption::WAYBILLS && ! $directory->hasGateway($code)) {
             $values = array_values(array_diff($values, [CourierOption::WAYBILLS_ONE_CLICK]));
@@ -391,6 +401,15 @@ class CouriersSettings extends Page
                 }
 
                 $posted = $input['options'][$option->key] ?? null;
+
+                // an emptied text field is posted as null: that is the empty text, which clears the stored value
+                if ($option->isText() && $posted === null) {
+                    $posted = '';
+                }
+
+                if (is_string($posted) && $option->isText()) {
+                    $posted = trim($posted);
+                }
 
                 if (! is_string($posted) || ! $option->accepts($posted)) {
                     continue;

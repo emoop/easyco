@@ -30,8 +30,8 @@ use EasyCo\Shipping\Exceptions\InvalidCarrierDataException;
  *  - Reads (find, labels, origins) may be retried by the client.
  *  - A lost answer to a create (timeout, 5xx, 409, P410, a body we cannot read) is `unknown`, never `failed`.
  *
- * VERIFY on the Sandbox (§15.12): the weight rule, the name of the id field of the create answer (`referenceNumber` or `id`, both are
- * accepted), the origins answer shape, the currency list.
+ * The create answer is `{"id": ..., "parcels": [{"id": ...}]}` (OpenAPI v1.72); `referenceNumber` is still accepted for the request id.
+ * VERIFY on the Sandbox (§15.12): the weight fallback, the origins answer shape, the currency list.
  */
 final class BoxNowGateway
 {
@@ -39,6 +39,9 @@ final class BoxNowGateway
 
     /** The token is dropped this long before BOX NOW's own expiry. */
     private const TOKEN_MARGIN_SECONDS = 60;
+
+    /** Parcel states that mean "no longer a live voucher", both spellings. */
+    private const CANCELLED_STATES = ['canceled', 'cancelled', 'canceled-return', 'cancelled-return'];
 
     public function __construct(
         private readonly CourierHttp $http,
@@ -81,7 +84,7 @@ final class BoxNowGateway
             return $this->failure($response, $json, true, $snapshot);
         }
 
-        $requestId = self::safeId($json['referenceNumber'] ?? $json['id'] ?? null);
+        $requestId = self::safeId($json['id'] ?? $json['referenceNumber'] ?? null);
         $parcelIds = self::parcelIds($json['parcels'] ?? null);
         $responseSnapshot = $this->responseSnapshot($response->status, $json);
 
@@ -102,7 +105,7 @@ final class BoxNowGateway
      * A READ by OUR order number (`GET /api/v1/parcels?orderNumber=`): the parcels BOX NOW holds for a reference, e.g. to resolve an
      * `unknown` create (§15.4). `ok` with an empty `parcelIds` = BOX NOW has none.
      */
-    public function findByReference(string $reference, CourierCredentials $credentials): ShipmentOutcome
+    public function findByReference(string $reference, CourierCredentials $credentials, ?string $prefix = null): ShipmentOutcome
     {
         $conn = $this->connection($credentials);
 
@@ -110,8 +113,10 @@ final class BoxNowGateway
             return ShipmentOutcome::failed(ShipmentError::NOT_CONFIGURED);
         }
 
-        if (preg_match(BoxNowDeliveryRequest::SAFE_ID, $reference) !== 1) {
-            return ShipmentOutcome::failed(ShipmentError::REJECTED, 'bad_reference');
+        try {
+            $reference = BoxNowDeliveryRequest::orderNumber($reference, $prefix);
+        } catch (BoxNowLocalRefusal $e) {
+            return ShipmentOutcome::failed($e->closedCode, $e->courierCode);
         }
 
         $call = HttpCall::read(BoxNowDescriptor::CODE, 'find_parcels', CallKind::ADMIN);
@@ -145,8 +150,15 @@ final class BoxNowGateway
                 continue;
             }
 
-            // The lookup is by our reference: a parcel that names another order number is not ours.
-            if (isset($item['orderNumber']) && $item['orderNumber'] !== $reference) {
+            // The lookup is by our (prefixed) order number: a parcel that names another one is not ours. v1.72 puts it in `deliveryRequest.orderNumber`.
+            $named = is_array($item['deliveryRequest'] ?? null) && isset($item['deliveryRequest']['orderNumber']) ? $item['deliveryRequest']['orderNumber'] : ($item['orderNumber'] ?? null);
+
+            if ($named !== null && $named !== $reference) {
+                continue;
+            }
+
+            // A cancelled parcel is not a voucher that exists any more (v1.72 spells it `canceled`, the older guide `cancelled`).
+            if (in_array($item['state'] ?? null, self::CANCELLED_STATES, true)) {
                 continue;
             }
 
@@ -205,10 +217,12 @@ final class BoxNowGateway
     }
 
     /** The labels of ALL parcels of one delivery request, by OUR reference: `GET /api/v1/delivery-requests/{orderNumber}/label.pdf`. */
-    public function labelForReference(string $reference, CourierCredentials $credentials, string $format = 'pdf'): ShipmentOutcome
+    public function labelForReference(string $reference, CourierCredentials $credentials, string $format = 'pdf', ?string $prefix = null): ShipmentOutcome
     {
-        if (preg_match(BoxNowDeliveryRequest::SAFE_ID, $reference) !== 1) {
-            return ShipmentOutcome::failed(ShipmentError::REJECTED, 'bad_reference');
+        try {
+            $reference = BoxNowDeliveryRequest::orderNumber($reference, $prefix);
+        } catch (BoxNowLocalRefusal $e) {
+            return ShipmentOutcome::failed($e->closedCode, $e->courierCode);
         }
 
         return $this->fetchLabel('/api/v1/delivery-requests/'.$reference.'/label.', $format, $credentials, 'label_request');
@@ -461,7 +475,7 @@ final class BoxNowGateway
     {
         $snapshot = ['status' => $status];
 
-        $id = self::safeId($json['referenceNumber'] ?? $json['id'] ?? null);
+        $id = self::safeId($json['id'] ?? $json['referenceNumber'] ?? null);
 
         if ($id !== null) {
             $snapshot['id'] = $id;
@@ -471,6 +485,13 @@ final class BoxNowGateway
 
         if ($parcels !== null && $parcels !== []) {
             $snapshot['parcels'] = array_map(static fn (string $parcel): array => ['id' => $parcel], $parcels);
+        }
+
+        // A P410 answer names the parcels of the existing order with that number: a HINT for staff, never enough alone to resolve a shipment.
+        $existing = self::parcelIdList($json['parcelIds'] ?? null);
+
+        if ($existing !== []) {
+            $snapshot['parcel_ids'] = $existing;
         }
 
         $code = BoxNowErrors::codeOf($json);
@@ -508,6 +529,28 @@ final class BoxNowGateway
         }
 
         return $ids;
+    }
+
+    /** @return list<string> the safe ids of a plain list of ids (at most 10), nothing when it is anything else */
+    private static function parcelIdList(mixed $ids): array
+    {
+        if (! is_array($ids) || ! array_is_list($ids) || count($ids) > 10) {
+            return [];
+        }
+
+        $out = [];
+
+        foreach ($ids as $id) {
+            $safe = self::safeId($id);
+
+            if ($safe === null) {
+                return [];
+            }
+
+            $out[] = $safe;
+        }
+
+        return $out;
     }
 
     private static function safeId(mixed $value): ?string

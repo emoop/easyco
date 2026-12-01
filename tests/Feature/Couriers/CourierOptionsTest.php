@@ -105,7 +105,7 @@ class CourierOptionsTest extends TestCase
     {
         $keys = array_map(static fn (CourierOption $option): string => $option->key, $this->directory()->optionsOf($code));
 
-        $this->assertSame(['waybills', 'cod_accounting'], $keys);
+        $this->assertSame($code === 'boxnow' ? ['waybills', 'cod_accounting', 'order_number_prefix'] : ['waybills', 'cod_accounting'], $keys);
         $this->assertSame('manual', $this->directory()->option($code, 'waybills'));
         $this->assertSame($cod, $this->directory()->option($code, 'cod_accounting'));
         $this->assertSame([$cod], $this->directory()->optionOf($code, 'cod_accounting')->values);
@@ -248,6 +248,57 @@ class CourierOptionsTest extends TestCase
         Livewire::test(CouriersSettings::class)->set('data.boxnow.options.waybills', 'manual')->call('save')->assertHasNoErrors();
 
         $this->assertNull($this->stored('couriers.boxnow.waybills'), 'the default is stored as absent');
+    }
+
+    public function test_the_order_number_prefix_is_a_text_option_with_an_empty_default_and_a_pattern(): void
+    {
+        $option = $this->directory()->optionOf('boxnow', 'order_number_prefix');
+
+        $this->assertNotNull($option);
+        $this->assertTrue($option->isText());
+        $this->assertSame('', $this->directory()->option('boxnow', 'order_number_prefix'));
+        $this->assertNull($this->directory()->optionOf('econt', 'order_number_prefix'));
+
+        foreach (['', 'TEST', 'abc123', 'ABCDEFGH'] as $good) {
+            $this->assertTrue($option->accepts($good), $good);
+        }
+
+        foreach (['ABCDEFGHI', 'TE-ST', 'TE ST', 'ТЕСТ', "TEST
+", '#1'] as $bad) {
+            $this->assertFalse($option->accepts($bad), $bad);
+        }
+
+        $this->storeSetting('couriers.boxnow.order_number_prefix', 'bad prefix!');
+        $this->assertSame('', $this->directory()->option('boxnow', 'order_number_prefix'), 'a stored bad value reads as the default');
+        $this->storeSetting('couriers.boxnow.order_number_prefix', 'TEST');
+        $this->assertSame('TEST', $this->directory()->option('boxnow', 'order_number_prefix'));
+    }
+
+    public function test_a_text_option_must_have_no_values_and_a_default_that_matches_its_pattern(): void
+    {
+        foreach ([['x_prefix', ['a'], '', '/^[a-z]*$/D'], ['x_prefix', [], 'A1', '/^[a-z]*$/D']] as [$key, $values, $default, $pattern]) {
+            try {
+                new CourierOption($key, $values, $default, $pattern);
+                $this->fail('must be refused');
+            } catch (InvalidCarrierDataException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function test_the_page_saves_clears_and_journals_the_prefix_and_refuses_a_bad_one(): void
+    {
+        $this->actAsPanelAdministrator();
+
+        Livewire::test(CouriersSettings::class)->set('data.boxnow.options.order_number_prefix', 'TEST')->call('save')->assertHasNoErrors();
+        $this->assertSame('TEST', $this->stored('couriers.boxnow.order_number_prefix'));
+        $this->assertSame('TEST', ActivityLogModel::query()->where('field', 'couriers.boxnow.order_number_prefix')->latest('id')->first()?->new_value);
+
+        Livewire::test(CouriersSettings::class)->set('data.boxnow.options.order_number_prefix', 'TE-ST')->call('save')->assertHasErrors();
+        $this->assertSame('TEST', $this->stored('couriers.boxnow.order_number_prefix'), 'a bad prefix changes nothing');
+
+        Livewire::test(CouriersSettings::class)->set('data.boxnow.options.order_number_prefix', '')->call('save')->assertHasNoErrors();
+        $this->assertNull($this->stored('couriers.boxnow.order_number_prefix'), 'an emptied prefix is stored as absent');
     }
 
     public function test_a_value_outside_the_list_is_ignored_on_save(): void
