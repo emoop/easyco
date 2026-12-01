@@ -71,7 +71,7 @@ final class BoxNowGatewayTest extends TestCase
             countryCode: 'BG',
             settlement: 'Sofia',
             currency: $o['currency'] ?? 'EUR',
-            goodsValueMinor: 2550,
+            goodsValueMinor: $o['goods'] ?? 2550,
             pickupPointReference: '5365',
             cashOnDeliveryMinor: array_key_exists('cod', $o) ? $o['cod'] : 2550,
             weightGrams: $o['weight'] ?? 1600,
@@ -421,7 +421,7 @@ final class BoxNowGatewayTest extends TestCase
         $this->assertSame('25.50', $body['invoiceValue']);
         $this->assertSame('cod', $body['paymentMode']);
         $this->assertSame('25.50', $body['amountToBeCollected']);
-        $this->assertFalse($body['allowReturn'], 'BOX NOW: allowReturn is ALWAYS false');
+        $this->assertTrue($body['allowReturn'], 'COUR-3a.6: allowReturn is sent as true');
         $this->assertSame('2', $body['origin']['locationId']);
         $this->assertSame('5365', $body['destination']['locationId']);
         $this->assertSame('+359888123456', $body['destination']['contactNumber']);
@@ -441,7 +441,7 @@ final class BoxNowGatewayTest extends TestCase
         $this->assertSame('prepaid', $body['paymentMode']);
         $this->assertSame('0.00', $body['invoiceValue']);
         $this->assertSame('0.00', $body['amountToBeCollected']);
-        $this->assertFalse($body['allowReturn'], 'never true, whatever a stray option says');
+        $this->assertTrue($body['allowReturn'], 'true whatever a stray option says');
         $this->assertSame(['49-1-1', '49-1-2'], array_column($body['items'], 'id'));
         $this->assertSame(['12.75', '12.75'], array_column($body['items'], 'value'), 'a prepaid item carries the real goods value (2550 shared over two parcels), not 0.00');
         $this->assertSame([0.5, 1.0], array_column($body['items'], 'weight'), 'an unknown weight is the one fallback constant (1000 g = 1 kg)');
@@ -703,8 +703,23 @@ final class BoxNowGatewayTest extends TestCase
         $this->assertSame('0.00', $this->sentBody()['items'][0]['value']);
 
         $http = (new FakeCourierHttp)->answer($this->tokenAnswer())->answer($this->created());
-        (new BoxNowGateway($http, new MemoryTokenStore, $this->cache))->create($this->request(['cod' => 1510]), $this->credentials());
-        $this->assertSame(['15.10', '15.10'], [$http->calls[1]['body']['invoiceValue'], $http->calls[1]['body']['items'][0]['value']]);
+        (new BoxNowGateway($http, new MemoryTokenStore, $this->cache))->create($this->request(['cod' => 1510, 'goods' => 0]), $this->credentials());
+        $this->assertSame(['15.10', '15.10'], [$http->calls[1]['body']['invoiceValue'], $http->calls[1]['body']['items'][0]['value']], 'COD with no goods value: the old rule, the collected amount');
+    }
+
+    public function test_the_item_value_is_the_goods_value_before_the_order_discount_while_the_money_fields_stay_what_the_customer_pays(): void
+    {
+        // the real shop: items 50.00, promo -5.00, delivery 0.00, total 45.00 -> item 50.00, invoiceValue and amountToBeCollected 45.00
+        $http = (new FakeCourierHttp)->answer($this->tokenAnswer())->answer($this->created());
+        (new BoxNowGateway($http, new MemoryTokenStore, $this->cache))->create($this->request(['goods' => 5000, 'cod' => 4500]), $this->credentials());
+        $body = $http->calls[1]['body'];
+        $this->assertSame(['45.00', '45.00', 'cod', '50.00'], [$body['invoiceValue'], $body['amountToBeCollected'], $body['paymentMode'], $body['items'][0]['value']]);
+
+        // prepaid: the same item value, the money fields 0.00
+        $http = (new FakeCourierHttp)->answer($this->tokenAnswer())->answer($this->created());
+        (new BoxNowGateway($http, new MemoryTokenStore, $this->cache))->create($this->request(['goods' => 5000, 'cod' => null]), $this->credentials());
+        $body = $http->calls[1]['body'];
+        $this->assertSame(['0.00', '0.00', 'prepaid', '50.00'], [$body['invoiceValue'], $body['amountToBeCollected'], $body['paymentMode'], $body['items'][0]['value']]);
     }
 
     public function test_an_odd_goods_value_is_shared_over_parcels_without_losing_a_cent(): void

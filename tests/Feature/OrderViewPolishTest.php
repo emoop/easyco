@@ -251,8 +251,10 @@ class OrderViewPolishTest extends TestCase
         $label = e(__('orders.context.fields.visitor_id'));
         $this->assertSame(1, substr_count($html, $label), 'one visitor id label on the page');
         $this->assertGreaterThan(strpos($html, __('orders.sections.origin')), strpos($html, $label), 'it is inside the Origin card');
-        $this->assertLessThan(strpos($html, __('orders.sections.delivery')), strpos($html, e(__('orders.sections.client'))));
-        $customerCard = substr($html, strpos($html, e(__('orders.sections.client'))), strpos($html, __('orders.sections.delivery')) - strpos($html, e(__('orders.sections.client'))));
+        // COUR-3a.6 part H moved «Доставка» into the main column; the card after the client card in the sidebar is now «Съвпадения»
+        $nextCard = strpos($html, e(__('blocks.matches.section')));
+        $this->assertLessThan($nextCard, strpos($html, e(__('orders.sections.client'))));
+        $customerCard = substr($html, strpos($html, e(__('orders.sections.client'))), $nextCard - strpos($html, e(__('orders.sections.client'))));
         $this->assertStringNotContainsString($label, $customerCard);
 
         // The FULL value is the tooltip and what the copy button copies (at least twice in the markup), never the visible text.
@@ -299,7 +301,13 @@ class OrderViewPolishTest extends TestCase
         $this->assertSame(0, substr_count($html, e(__('orders.context.fields.customer_ip'))), 'no IP address label in any card');
 
         // The Customer card keeps exactly its other fields, in order.
-        $customer = substr($html, strpos($html, e(__('orders.sections.client'))), strpos($html, __('orders.sections.delivery')) - strpos($html, e(__('orders.sections.client'))));
+        // COUR-3a.6: the client card ends at the next SIDEBAR card («Съвпадения»); «Доставка» now renders before it, in the main column
+        $clientStart = strpos($html, e(__('orders.sections.client')));
+        $clientEnd = strpos($html, e(__('blocks.matches.section')), (int) $clientStart);
+        $this->assertNotFalse($clientStart);
+        $this->assertNotFalse($clientEnd, 'the next sidebar card is after the client card');
+        $this->assertGreaterThan($clientStart, $clientEnd);
+        $customer = substr($html, $clientStart, $clientEnd - $clientStart);
         $this->assertSame(0, preg_match('/'.preg_quote(__('orders.context.fields.visitor_id'), '/').'/', $customer));
         $previous = -1;
         foreach (['Ivan Ivanov', 'buyer@example.com', '+359888123456', __('orders.guest'), __('orders.fields.client_id')] as $value) {

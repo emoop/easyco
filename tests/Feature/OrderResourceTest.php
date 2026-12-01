@@ -383,7 +383,7 @@ class OrderResourceTest extends TestCase
 
         $columns = array_keys(Livewire::test(ListOrders::class)->instance()->getTable()->getColumns());
 
-        $this->assertSame(['id', 'placed_at', 'recipient_name', 'status', 'total'], $columns);
+        $this->assertSame(['id', 'placed_at', 'recipient_name', 'status', 'carrier_code', 'total', 'attention'], $columns, 'COUR-3a.6 added the courier column and the attention marker');
 
         foreach (['client_name', 'channel', 'payment_method', 'payment_status', 'item_count'] as $removed) {
             $this->assertNotContains($removed, $columns, "[{$removed}] was removed from the Orders list");
@@ -404,7 +404,7 @@ class OrderResourceTest extends TestCase
         // deliberately not built, since the orders table only ever holds
         // online orders and it would always offer a single value.
         $this->assertSame(
-            ['payment_method'],
+            ['payment_method', 'courier', 'attention'],
             array_keys(Livewire::test(ListOrders::class)->instance()->getTable()->getFilters()),
         );
 

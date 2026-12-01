@@ -860,8 +860,9 @@ class ShipmentServiceTest extends TestCase
         $this->assertSame(['created', 'cancel_requested', 'cancelled'], $this->eventNames($id));
         $this->assertCount(1, $cancelled);
         $this->assertSame('cancelled', $cancelled[0][0]->state);
-        $this->assertSame('1234567890', $this->trackingOf($orderId), 'the tracking number is NOT cleared here (3a.6)');
-        $this->assertCount(0, $tracking, 'a cancel writes no tracking event (3a.6 decides)');
+        $this->assertNull($this->trackingOf($orderId), 'COUR-3a.6: a cancel that ends in cancelled clears the number of the order');
+        $this->assertCount(1, $tracking, 'and fires order.tracking_recorded once');
+        $this->assertSame('shipment_cancelled', $tracking[0][4]);
         $this->assertSame('confirmed', $this->statusOf($orderId));
     }
 

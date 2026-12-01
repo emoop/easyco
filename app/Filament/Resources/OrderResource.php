@@ -115,6 +115,7 @@ use Filament\Support\Enums\TextSize;
 use Filament\Support\Facades\FilamentTimezone;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\FiltersLayout;
+use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
@@ -435,6 +436,9 @@ class OrderResource extends Resource
                     $query->where('status', $statusView);
                 }
 
+                // COUR-3a.6: the attention reasons arrive as 0/1 columns of THIS query (no extra query, no N+1).
+                \App\Orders\OrderAttention::addSelects($query);
+
                 return $query;
             })
             ->columns([
@@ -468,9 +472,24 @@ class OrderResource extends Resource
                     ->formatStateUsing(fn (?string $state): string => static::optionLabel('status', $state))
                     ->badge()
                     ->color(fn (string $state): string => static::statusColor($state)),
+                // COUR-3a.6 part G: the courier as the order page and the e-mails show it (display name of an integrated courier; any other stored text
+                // as it is; empty -> a dash). Not sortable: the stored values are not uniform.
+                TextColumn::make('carrier_code')
+                    ->label(__('orders.fields.carrier_code'))
+                    ->formatStateUsing(fn (?string $state): string => app(\App\Orders\CourierFilter::class)->display($state))
+                    ->toggleable(),
                 TextColumn::make('total')
                     ->label(__('orders.fields.total'))
                     ->getStateUsing(fn (OrderModel $record): string => static::formatOrderMoney($record, 'total_minor')),
+                // COUR-3a.6 part F: a small marker with the reasons in its tooltip.
+                IconColumn::make('attention')
+                    ->label('')
+                    ->getStateUsing(fn (OrderModel $record): bool => \App\Orders\OrderAttention::fromRow($record) !== [])
+                    ->icon(fn (bool $state): ?string => $state ? 'heroicon-o-exclamation-triangle' : null)
+                    ->color('warning')
+                    ->tooltip(fn (OrderModel $record): ?string => ($reasons = \App\Orders\OrderAttention::fromRow($record)) === []
+                        ? null
+                        : implode("\n", array_map(static fn (string $reason): string => \App\Orders\OrderAttention::label($reason), $reasons))),
             ])
             ->filters([
                 SelectFilter::make('payment_method')
@@ -486,6 +505,25 @@ class OrderResource extends Resource
                     ->query(fn (Builder $query, array $data): Builder => blank($data['value'] ?? null)
                         ? $query
                         : app(OrderAdminReader::class)->applyLatestPaymentMethodFilter($query, (string) $data['value'])),
+                // COUR-3a.6 part G: matched through CourierDirectory::canonicalCode(), never by equality on the column.
+                SelectFilter::make('courier')
+                    ->label(__('orders.fields.carrier_code'))
+                    ->multiple()
+                    ->options(fn (): array => app(\App\Orders\CourierFilter::class)->options())
+                    ->query(function (Builder $query, array $data): Builder {
+                        app(\App\Orders\CourierFilter::class)->apply($query, array_values(array_map('strval', $data['values'] ?? [])));
+
+                        return $query;
+                    }),
+                // COUR-3a.6 part F
+                \Filament\Tables\Filters\Filter::make('attention')
+                    ->label(__('orders.filters.attention'))
+                    ->toggle()
+                    ->query(function (Builder $query): Builder {
+                        \App\Orders\OrderAttention::applyFilter($query);
+
+                        return $query;
+                    }),
             ], layout: FiltersLayout::Dropdown)
             // REPORTED DIFFERENCE FROM THIS STAGE'S OWN BRIEF: placed via
             // ->toolbarActions(), not ->headerActions() — verified directly
@@ -568,6 +606,18 @@ class OrderResource extends Resource
                         ->hiddenLabel()
                         ->columnSpanFull()
                         ->getStateUsing(fn (OrderModel $record): string => static::headerSubtitle($record)),
+                    // COUR-3a.6 part F: why the order needs attention, as one compact line (the same reasons as the list's marker).
+                    TextEntry::make('header_attention')
+                        ->hiddenLabel()
+                        ->columnSpanFull()
+                        ->icon('heroicon-o-exclamation-triangle')
+                        ->color('warning')
+                        ->extraAttributes(['data-order-attention' => '1'])
+                        ->visible(fn (OrderModel $record): bool => app(\App\Orders\OrderAttention::class)->forOrder((string) $record->id) !== [])
+                        ->getStateUsing(fn (OrderModel $record): string => implode(' · ', array_map(
+                            static fn (string $reason): string => \App\Orders\OrderAttention::label($reason),
+                            app(\App\Orders\OrderAttention::class)->forOrder((string) $record->id),
+                        ))),
                 ]),
             // TWO COLUMNS on a large screen — the main column (2/3) and the sidebar (1/3) — and ONE column below it, the main
             // column first. Filament's own Grid/Group only: the column counts and spans are inline CSS variables, so no
@@ -575,6 +625,88 @@ class OrderResource extends Resource
             Grid::make(['default' => 1, 'lg' => 3])
                 ->schema([
                     Group::make([
+                    Section::make(__('orders.sections.delivery'))
+                        ->compact()
+                        ->schema([
+                            TextEntry::make('delivery_type')
+                                ->label(__('orders.fields.delivery_type'))
+                                ->inlineLabel()
+                                ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
+                                ->formatStateUsing(fn (string $state): string => __("orders.delivery_type_options.{$state}")),
+                            TextEntry::make('recipient_first_name')
+                                ->label(__('orders.fields.recipient_first_name'))
+                                ->inlineLabel()
+                                ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE]),
+                            TextEntry::make('recipient_last_name')
+                                ->label(__('orders.fields.recipient_last_name'))
+                                ->inlineLabel()
+                                ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
+                                ->placeholder(__('orders.not_available')),
+                            static::divider(),
+                            // The address (a street address) or the pickup point: every part the order stores, in one block.
+                            TextEntry::make('delivery_address')
+                                ->hiddenLabel()
+                                ->html()
+                                ->getStateUsing(fn (OrderModel $record): string => static::deliveryAddressHtml($record)),
+                            // ACC-3c: the second address that ALSO receives the delivery mails ("Изпращам до друг човек"); only when there is one. Plain text, escaped by the entry.
+                            static::divider()->visible(fn (OrderModel $record): bool => filled($record->recipient_email)),
+                            TextEntry::make('recipient_email')
+                                ->label(__('orders.fields.recipient_email'))
+                                ->copyable()
+                                ->visible(fn (OrderModel $record): bool => filled($record->recipient_email)),
+                            // The customer's own note to the order (checkout RN-1), its own block under the address: customer input, so escaped
+                            // (e() then nl2br: the line breaks they typed are kept); only when there is one.
+                            static::divider()->visible(fn (OrderModel $record): bool => filled($record->customer_note)),
+                            TextEntry::make('customer_note')
+                                ->label(__('orders.fields.customer_note'))
+                                ->html()
+                                ->visible(fn (OrderModel $record): bool => filled($record->customer_note))
+                                ->getStateUsing(fn (OrderModel $record): string => nl2br(e((string) $record->customer_note))),
+                        ])
+                        ->columns(1),
+                    Section::make(__('orders.sections.payment_shipping'))
+                        ->compact()
+                        ->schema([
+                            TextEntry::make('side_payment_method')
+                                ->label(__('orders.fields.payment_method'))
+                                ->inlineLabel()
+                                ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
+                                ->getStateUsing(fn (OrderModel $record): string => static::forOrder($record)->latestPayment !== null
+                                    ? static::optionLabel('payment_method', static::forOrder($record)->latestPayment->method())
+                                    : __('orders.no_payment')),
+                            // The shipping method the customer chose (the snapshot taken at placement) with its price.
+                            TextEntry::make('shipping_method_name')
+                                ->label(__('orders.fields.shipping_method'))
+                                ->inlineLabel()
+                                ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
+                                ->visible(fn (OrderModel $record): bool => filled($record->shipping_method_name))
+                                ->getStateUsing(fn (OrderModel $record): string => $record->shipping_method_name.' · '.static::formatOrderMoney($record, 'shipping_minor').static::shippingFactsSuffix($record)),
+                            // MEAS-1: the parcel weight snapshotted at placement (for the courier waybill); "—" when unknown (an older order, or a line with no weight).
+                            TextEntry::make('parcel_weight_grams')
+                                ->label(__('orders.fields.parcel_weight'))
+                                ->inlineLabel()
+                                ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
+                                ->getStateUsing(fn (OrderModel $record): string => static::parcelWeightLabel($record->parcel_weight_grams)),
+                            TextEntry::make('tracking_number')
+                                ->label(__('orders.fields.tracking_number'))
+                                ->inlineLabel()
+                                ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
+                                ->visible(fn (OrderModel $record): bool => filled($record->tracking_number))
+                                // COUR-3a.1: a link to the courier's public tracking page when one is known (an https address from the courier's package,
+                                // both parts escaped here; plain text otherwise). Filament's own ->url() omits rel, so the anchor is built by hand.
+                                ->formatStateUsing(static function (string $state, OrderModel $record): string|HtmlString {
+                                    $url = app(TrackingLinks::class)->url($record->carrier_code, $state);
+
+                                    return $url === null
+                                        ? $state
+                                        : new HtmlString('<a href="'.e($url).'" target="_blank" rel="noopener noreferrer" title="'.e(__('orders.tracking.link_title')).'">'.e($state).'</a>');
+                                })
+                                ->copyable(),
+                        ])
+                        // COUR-3a.1: the waybill number is typed HERE, beside the number it sets (like «Редактиране» sits in its own section), not in the
+                        // page's Actions menu: that menu holds the actions that change the order's status or its money.
+                        ->headerActions([static::recordTrackingAction()])
+                        ->columns(1),
                     Section::make(__('orders.sections.lines'))
                         ->compact()
                         ->schema([
@@ -796,6 +928,20 @@ class OrderResource extends Resource
                         ->schema(fn (OrderModel $record): array => static::compactType(static::refundsSchema($record))),
                     ])->columnSpan(['lg' => 2]),
                     Group::make([
+                    // COUR-3a.5: «Товарителница / ваучер» — only for an order whose courier creates the waybill with one click (no block for a manual courier).
+                    Section::make(__('shipments.block.heading'))
+                        ->compact()
+                        ->extraAttributes(['data-voucher-section' => '1'])
+                        ->visible(fn (OrderModel $record): bool => app(VoucherBlock::class)->courierFor($record->carrier_code) !== null)
+                        ->schema([
+                            View::make('filament.orders.voucher-block')->viewData(static fn (OrderModel $record, $livewire): array => [
+                                'block' => app(VoucherBlock::class)->forOrder((string) $record->id, $record->carrier_code, (string) $record->status) ?? [],
+                                'manage' => static::staffHasPermission(Permission::ORDER_MANAGE),
+                                'page' => $livewire,
+                                'size' => $livewire->voucherSize ?? null,
+                            ]),
+                        ])
+                        ->columns(1),
                     Section::make(__('orders.sections.client'))
                         ->compact()
                         ->schema([
@@ -874,102 +1020,6 @@ class OrderResource extends Resource
                                 ->html()
                                 ->getStateUsing(fn (OrderModel $record): string => OrderMatchesCard::html($record)),
                         ]),
-                    Section::make(__('orders.sections.delivery'))
-                        ->compact()
-                        ->schema([
-                            TextEntry::make('delivery_type')
-                                ->label(__('orders.fields.delivery_type'))
-                                ->inlineLabel()
-                                ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
-                                ->formatStateUsing(fn (string $state): string => __("orders.delivery_type_options.{$state}")),
-                            TextEntry::make('recipient_first_name')
-                                ->label(__('orders.fields.recipient_first_name'))
-                                ->inlineLabel()
-                                ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE]),
-                            TextEntry::make('recipient_last_name')
-                                ->label(__('orders.fields.recipient_last_name'))
-                                ->inlineLabel()
-                                ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
-                                ->placeholder(__('orders.not_available')),
-                            static::divider(),
-                            // The address (a street address) or the pickup point: every part the order stores, in one block.
-                            TextEntry::make('delivery_address')
-                                ->hiddenLabel()
-                                ->html()
-                                ->getStateUsing(fn (OrderModel $record): string => static::deliveryAddressHtml($record)),
-                            // ACC-3c: the second address that ALSO receives the delivery mails ("Изпращам до друг човек"); only when there is one. Plain text, escaped by the entry.
-                            static::divider()->visible(fn (OrderModel $record): bool => filled($record->recipient_email)),
-                            TextEntry::make('recipient_email')
-                                ->label(__('orders.fields.recipient_email'))
-                                ->copyable()
-                                ->visible(fn (OrderModel $record): bool => filled($record->recipient_email)),
-                            // The customer's own note to the order (checkout RN-1), its own block under the address: customer input, so escaped
-                            // (e() then nl2br: the line breaks they typed are kept); only when there is one.
-                            static::divider()->visible(fn (OrderModel $record): bool => filled($record->customer_note)),
-                            TextEntry::make('customer_note')
-                                ->label(__('orders.fields.customer_note'))
-                                ->html()
-                                ->visible(fn (OrderModel $record): bool => filled($record->customer_note))
-                                ->getStateUsing(fn (OrderModel $record): string => nl2br(e((string) $record->customer_note))),
-                        ])
-                        ->columns(1),
-                    Section::make(__('orders.sections.payment_shipping'))
-                        ->compact()
-                        ->schema([
-                            TextEntry::make('side_payment_method')
-                                ->label(__('orders.fields.payment_method'))
-                                ->inlineLabel()
-                                ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
-                                ->getStateUsing(fn (OrderModel $record): string => static::forOrder($record)->latestPayment !== null
-                                    ? static::optionLabel('payment_method', static::forOrder($record)->latestPayment->method())
-                                    : __('orders.no_payment')),
-                            // The shipping method the customer chose (the snapshot taken at placement) with its price.
-                            TextEntry::make('shipping_method_name')
-                                ->label(__('orders.fields.shipping_method'))
-                                ->inlineLabel()
-                                ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
-                                ->visible(fn (OrderModel $record): bool => filled($record->shipping_method_name))
-                                ->getStateUsing(fn (OrderModel $record): string => $record->shipping_method_name.' · '.static::formatOrderMoney($record, 'shipping_minor').static::shippingFactsSuffix($record)),
-                            // MEAS-1: the parcel weight snapshotted at placement (for the courier waybill); "—" when unknown (an older order, or a line with no weight).
-                            TextEntry::make('parcel_weight_grams')
-                                ->label(__('orders.fields.parcel_weight'))
-                                ->inlineLabel()
-                                ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
-                                ->getStateUsing(fn (OrderModel $record): string => static::parcelWeightLabel($record->parcel_weight_grams)),
-                            TextEntry::make('tracking_number')
-                                ->label(__('orders.fields.tracking_number'))
-                                ->inlineLabel()
-                                ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
-                                ->visible(fn (OrderModel $record): bool => filled($record->tracking_number))
-                                // COUR-3a.1: a link to the courier's public tracking page when one is known (an https address from the courier's package,
-                                // both parts escaped here; plain text otherwise). Filament's own ->url() omits rel, so the anchor is built by hand.
-                                ->formatStateUsing(static function (string $state, OrderModel $record): string|HtmlString {
-                                    $url = app(TrackingLinks::class)->url($record->carrier_code, $state);
-
-                                    return $url === null
-                                        ? $state
-                                        : new HtmlString('<a href="'.e($url).'" target="_blank" rel="noopener noreferrer" title="'.e(__('orders.tracking.link_title')).'">'.e($state).'</a>');
-                                })
-                                ->copyable(),
-                        ])
-                        // COUR-3a.1: the waybill number is typed HERE, beside the number it sets (like «Редактиране» sits in its own section), not in the
-                        // page's Actions menu: that menu holds the actions that change the order's status or its money.
-                        ->headerActions([static::recordTrackingAction()])
-                        ->columns(1),
-                    // COUR-3a.5: «Товарителница / ваучер» — only for an order whose courier creates the waybill with one click (no block for a manual courier).
-                    Section::make(__('shipments.block.heading'))
-                        ->compact()
-                        ->extraAttributes(['data-voucher-section' => '1'])
-                        ->visible(fn (OrderModel $record): bool => app(VoucherBlock::class)->courierFor($record->carrier_code) !== null)
-                        ->schema([
-                            View::make('filament.orders.voucher-block')->viewData(static fn (OrderModel $record, $livewire): array => [
-                                'block' => app(VoucherBlock::class)->forOrder((string) $record->id, $record->carrier_code, (string) $record->status) ?? [],
-                                'manage' => static::staffHasPermission(Permission::ORDER_MANAGE),
-                                'page' => $livewire,
-                                'size' => $livewire->voucherSize ?? null,
-                            ]),
-                        ])
-                        ->columns(1),
                     // The order-context fields: designed, not built. Read ONLY through OrderContextReader; a null is "n/a".
                     Section::make(__('orders.sections.order_details'))
                         ->compact()
@@ -2098,6 +2148,9 @@ class OrderResource extends Resource
             ->visible(fn (OrderModel $record): bool => static::staffHasPermission(Permission::ORDER_MANAGE)
                 && in_array($record->status, [OrderStatus::PLACED->value, OrderStatus::CONFIRMED->value], true)
                 && ! (static::forOrder($record)->latestPayment?->isSettled() ?? false))
+            // COUR-3a.6: with a live voucher the button stays, greyed, and says why (the server refuses it too).
+            ->disabled(fn (OrderModel $record): bool => app(\App\Shipments\OrderEditGuard::class)->blocks((string) $record->id, OrderStatus::from((string) $record->status)))
+            ->tooltip(fn (OrderModel $record): ?string => app(\App\Shipments\OrderEditGuard::class)->blocks((string) $record->id, OrderStatus::from((string) $record->status)) ? __('shipments.edit_blocked') : null)
             ->action(function (array $data, OrderModel $record, $livewire): void {
                 try {
                     $order = app(OrderRepository::class)->findById((string) $record->id);
@@ -3095,6 +3148,15 @@ class OrderResource extends Resource
             Notification::make()
                 ->title(__('orders.actions.refused_title'))
                 ->body($e->getMessage())
+                ->danger()
+                ->send();
+
+            return;
+        } catch (\App\Services\Exceptions\OrderEditBlockedByVoucherException) {
+            // COUR-3a.6: a live voucher; the same sentence as the disabled edit button's tooltip.
+            Notification::make()
+                ->title(__('orders.actions.refused_title'))
+                ->body(__('shipments.edit_blocked'))
                 ->danger()
                 ->send();
 

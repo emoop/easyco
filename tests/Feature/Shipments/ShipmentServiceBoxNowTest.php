@@ -91,7 +91,7 @@ class ShipmentServiceBoxNowTest extends TestCase
             return $body['orderNumber'] === 'TEST'.$orderId.'-1'
                 && $body['items'][0]['id'] === 'TEST'.$orderId.'-1-1'
                 && $body['paymentMode'] === 'cod' && $body['amountToBeCollected'] === '25.50'
-                && $body['allowReturn'] === false
+                && $body['allowReturn'] === true
                 && $body['destination']['locationId'] === '5365'
                 && $request->hasHeader('Authorization', 'Bearer fake-token-for-tests-only');
         });

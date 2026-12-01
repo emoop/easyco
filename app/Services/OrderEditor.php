@@ -112,6 +112,7 @@ final class OrderEditor
         private readonly PromotionUsageContextAssembler $usageContextAssembler,
         private readonly CatalogScopeResolver $scopeResolver,
         private readonly PaymentReceiptReader $paymentReceipts,
+        private readonly \App\Shipments\OrderEditGuard $voucherGuard,
     ) {}
 
     /**
@@ -121,6 +122,7 @@ final class OrderEditor
      * @throws InvalidArgumentException Empty/unknown order id; a malformed or contradictory change; a legacy line with no §3.13 snapshot; an anomalous payment state.
      * @throws StaleOrderEditException If $expectedRevision is no longer the order's edit_revision.
      * @throws OrderNotEditableException If the status is not placed/confirmed, or a payment has already settled.
+     * @throws \App\Services\Exceptions\OrderEditBlockedByVoucherException If the order has a live voucher (COUR-3a.6).
      * @throws \App\Services\Exceptions\PaymentReceiptUnreconciledException If a bank transfer was received for the order and not reconciled.
      * @throws PromotionNoLongerValidException If a code that is kept or newly set is not valid for the resulting lines — never silently dropped; the merchant removes it explicitly.
      * @throws \EasyCo\Inventory\Exceptions\InsufficientStockException If an added/increased unit cannot be reserved.
@@ -195,6 +197,10 @@ final class OrderEditor
         if (! in_array($order->status(), [OrderStatus::PLACED, OrderStatus::CONFIRMED], true)) {
             throw OrderNotEditableException::because($order->status());
         }
+
+        // 2b. COUR-3a.6: a live voucher at a courier blocks every edit (App\Shipments\OrderEditGuard, courier-integration-design.md §15.16). After the status
+        // gate on purpose: a shipped order is still refused by the status first, and the «cancel the voucher to edit» advice is given only where it would help.
+        $this->voucherGuard->assertAllowed($orderId, $order->status());
 
         // 3. E3's money gate: one settled payment refuses the WHOLE edit.
         $orderPayments = $this->payments->findByOrderId($orderId);

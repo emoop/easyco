@@ -26,7 +26,7 @@ use InvalidArgumentException;
  *   - writing the value the order already has is NO CHANGE: no write, no event, no hook (false is returned).
  *
  * SOURCES: `manual` (typed by staff; the number must match [A-Za-z0-9-]{4,40}), `shipment_created` (a number from a courier), `shipment_cancelled` (a clear).
- * The two shipment sources are for the shipments service (COUR-3a.4); nothing calls them yet.
+ * The two shipment sources are for the shipments service (`shipment_created` on a create, `shipment_cancelled` when a voucher ends in `cancelled`, COUR-3a.6).
  *
  * NO PERMISSION CHECK, like every service here: the action that calls this is what is authorised (ORDER_MANAGE).
  */

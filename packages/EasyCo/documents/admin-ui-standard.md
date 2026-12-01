@@ -1,4 +1,4 @@
-# EasyCo — admin form standard (the owner's rule, 2026-11-03; point 2 amended 2026-11-04)
+# EasyCo — admin form standard (the owner's rule, 2026-11-03; point 2 amended 2026-11-04; point 9 added 2026-12-01)
 
 The merchant must orient himself easily: the same things look and behave the same everywhere. Every prompt that touches an admin form MUST follow this standard and the coder must check it before reporting.
 
@@ -14,3 +14,4 @@ The merchant must orient himself easily: the same things look and behave the sam
 6. **Texts** in bg and en, sentence case, labels without a final period.
 7. **Check in the browser** at 1280px and 360px (screenshots read by the coder), INCLUDING the narrow panels at their real width: no helper paragraphs under fields, no overlapping labels, no shifting controls, one column on a phone, no horizontal scroll.
 8. **Documents cannot catch everything.** The owner's eye on the real screen decides; an exception he asks for is valid and is recorded here (2026-11-04: the home zone panel is one field per row, including the Hero slider; the same later for the carousel, tiles and grids if they look cramped).
+9. **A long page with several similar blocks (2026-12-01, the «Куриери» page: BOX NOW, Econt, Speedy one under another was an endless scroll and the merchant forgot which courier he was editing).** One block at a time: a row of TABS picks the block (the courier); the card shows its name and its state (e.g. off / on / data missing) in a clear header together with its own «Запази»; saving applies ONLY to the shown block; switching tabs with unsaved changes asks first. Inside the card the rarely needed groups (e.g. production and test credentials) are collapsible sections, CLOSED by default, with a short state badge in their header (e.g. «Активна», «Попълнено» / «Липсват данни»; never a secret value); a section that holds a validation error opens itself. The selected tab is in the URL. On such a page a short host name may share a row with another field: the owner's wish for this page overrides the «URLs full width» line of point 2.

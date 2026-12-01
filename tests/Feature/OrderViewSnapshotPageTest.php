@@ -278,7 +278,7 @@ class OrderViewSnapshotPageTest extends TestCase
     /** The Items section from its heading to the money summary — where the line blocks are, and nothing else. */
     private function itemsArea(string $html): string
     {
-        $start = strpos($html, __('orders.sections.lines'));
+        $start = preg_match('/fi-section-header-heading[^>]*>\s*'.preg_quote(e(__('orders.sections.lines')), '/').'\s*</', $html, $heading, PREG_OFFSET_CAPTURE) === 1 ? $heading[0][1] : false;
         $end = ($start === false) ? false : strpos($html, '<table style="margin-inline-start', $start);
 
         $this->assertNotFalse($start, 'Items section heading not found in the rendered page');

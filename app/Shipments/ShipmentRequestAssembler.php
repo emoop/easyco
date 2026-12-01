@@ -17,7 +17,9 @@ use Illuminate\Support\Facades\DB;
  *  - locker: the courier's own reference from the order's `order_pickup_points` snapshot row, which must be of THIS courier (a typed, described point has no row);
  *  - COD: the amount of the order's only PENDING, NON-VOIDED `cash_on_delivery` payment (not `total_minor`: order editing voids that payment and issues a new one);
  *    no COD payment at all = prepaid; only voided ones, several live ones, or a settled one = `cod_state_unclear`;
- *  - goods value: the total without shipping; one parcel = one compartment of the size given; the weight is the order's all-or-nothing parcel weight
+ *  - goods value (COUR-3a.6): the order's SUBTOTAL (Order::subtotal(), the «Items subtotal» row: price x quantity per line with the line's own discount,
+ *    BEFORE an order-level discount such as a promo code, WITHOUT delivery). It is what BOX NOW shows as the parcel's item value; the amount the customer
+ *    pays stays the COD payment (below); one parcel = one compartment of the size given; the weight is the order's all-or-nothing parcel weight
  *    (MEAS-1), or ParcelSpec::UNKNOWN_WEIGHT_FALLBACK_GRAMS when it is unknown (a placeholder the owner still confirms with BOX NOW).
  */
 final class ShipmentRequestAssembler
@@ -56,8 +58,6 @@ final class ShipmentRequestAssembler
             throw new ShipmentRefusedException(ShipmentResult::REFUSAL_ORDER_INCOMPLETE);
         }
 
-        $goods = $order->total()->minorValue() - $order->shipping()->minorValue();
-
         return new ShipmentDraft(
             orderId: (string) $order->id(),
             carrierCode: $carrierCode,
@@ -69,7 +69,7 @@ final class ShipmentRequestAssembler
             settlement: $settlement,
             lockerRef: trim((string) $point->external_ref),
             codMinor: $this->codMinor((string) $order->id()),
-            goodsValueMinor: max(0, $goods),
+            goodsValueMinor: max(0, $order->subtotal()->minorValue()),
             weightGrams: $order->parcelWeightGrams() ?? ParcelSpec::UNKNOWN_WEIGHT_FALLBACK_GRAMS,
             sizeCode: $sizeCode,
             originRef: $originRef,

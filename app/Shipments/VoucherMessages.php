@@ -42,6 +42,29 @@ final class VoucherMessages
         };
     }
 
+    /**
+     * What the person is told after an order was refused and its voucher was cancelled automatically (COUR-3a.6 part E): the level and one sentence.
+     * The order IS refused in every case; the sentence says what became of the voucher and what to do.
+     *
+     * @return array{0: string, 1: string} `success` | `warning` | `danger`, and the text
+     */
+    public static function forAutoCancel(ShipmentResult $result, bool $unclear): array
+    {
+        if ($result->kind === ShipmentResult::CANCELLED || $result->kind === ShipmentResult::ALREADY_CANCELLED) {
+            return ['success', (string) __('shipments.notify.cancelled')];
+        }
+
+        if ($unclear || ($result->isRefused() && $result->code === ShipmentResult::REFUSAL_NOT_CANCELLABLE)) {
+            return ['warning', (string) __('shipments.auto_cancel.unclear')];
+        }
+
+        return match ($result->kind) {
+            ShipmentResult::CANCEL_PENDING => ['warning', (string) __('shipments.auto_cancel.pending')],
+            ShipmentResult::CANCEL_REFUSED => ['danger', (string) __('shipments.auto_cancel.refused', ['reason' => self::reason($result->code)])],
+            default => ['danger', (string) __('shipments.auto_cancel.not_done', ['reason' => self::reason($result->code)])],
+        };
+    }
+
     /** `still_requesting` is not a mistake: the first call may still be running. Shown as a calm notice, not as an error. */
     public static function isFriendly(ShipmentResult $result): bool
     {
