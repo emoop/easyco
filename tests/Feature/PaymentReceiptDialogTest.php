@@ -685,7 +685,7 @@ class PaymentReceiptDialogTest extends TestCase
 
         $html = $this->page($order)->html();
 
-        foreach (['2026-09-28', '90.00 EUR', 'BG-LIST', 'Test Administrator', __('orders.receipt.section.short_by', ['difference' => '10.00 EUR'])] as $expected) {
+        foreach (['28.09.2026', '90.00 EUR', 'BG-LIST', 'Test Administrator', __('orders.receipt.section.short_by', ['difference' => '10.00 EUR'])] as $expected) {
             $this->assertStringContainsString($expected, $html);
         }
 

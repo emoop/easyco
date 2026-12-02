@@ -185,7 +185,7 @@ class OrderViewPolishTest extends TestCase
         $order = $this->fullOrder();
         $html = $this->html($order['orderId']);
 
-        $this->assertMatchesRegularExpression('/'.preg_quote(__('orders.payment_method_options.cash_on_delivery'), '/').' · '.preg_quote(__('orders.channel_options.web'), '/').' · Sep 28, 2026 \d\d:\d\d · IP n\/a/u', $html);
+        $this->assertMatchesRegularExpression('/'.preg_quote(__('orders.payment_method_options.cash_on_delivery'), '/').' · '.preg_quote(__('orders.channel_options.web'), '/').' · 28\.09\.2026 \d\d:\d\d · IP n\/a/u', $html);
     }
 
     public function test_primary_text_keeps_its_style_and_secondary_text_is_smaller_and_muted(): void

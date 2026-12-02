@@ -202,7 +202,7 @@ class CheckoutFieldsSettingsTest extends TestCase
 
         $html = Livewire::test(ViewOrder::class, ['record' => $orderId])->html();
 
-        $this->assertMatchesRegularExpression('/Terms accepted.{0,1500}?Yes · [A-Z][a-z]{2} \d{1,2}, \d{4} \d\d:\d\d · 2026-10-14/s', $html);
+        $this->assertMatchesRegularExpression('/Terms accepted.{0,1500}?Yes · \d\d\.\d\d\.\d{4} \d\d:\d\d · 14\.10\.2026/s', $html);
         $this->assertMatchesRegularExpression('/Call before shipping.{0,1500}?Yes/s', $html);
         $this->assertStringContainsString('Newsletter consent', $html);
         $this->assertStringContainsString('Yes — «Subscribe me to the shop&#039;s newsletter with news and offers.»', $html, 'the exact sentence the customer ticked, escaped');

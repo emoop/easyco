@@ -46,3 +46,74 @@
     row-gap: 0.125rem;
 }
 
+/*
+ * ORD-UI-2b: the blocks inside «Payment and shipping» (bank transfers, payment history, refunds).
+ * Their headings are one step smaller than a card heading, all alike.
+ */
+.eo-order-compact .fi-section .fi-section .fi-section-header-heading {
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+}
+
+/*
+ * A collapsed block with no box must still hide its content: Filament's rule for a not-contained section (`display: grid`) is more specific than its
+ * rule for a collapsed one, so without this line the history and the refunds are always open.
+ */
+.eo-order-compact .fi-section.fi-section-not-contained.fi-collapsed > .fi-section-content-ctn {
+    display: none;
+}
+
+/* The payment history: a compact table from `md`, one two-line entry per attempt below it. Colours are inherited, the lines translucent (light and dark). */
+.eo-ph {
+    width: 100%;
+    min-width: 0;
+    font-size: 0.8125rem;
+}
+
+.eo-ph-wide {
+    display: none;
+    overflow-x: auto;
+}
+
+.eo-ph table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: start;
+}
+
+.eo-ph th,
+.eo-ph td {
+    padding: 0.25rem 0.5rem 0.25rem 0;
+    border-bottom: 1px solid rgba(128, 128, 128, 0.3);
+    text-align: start;
+    vertical-align: top;
+}
+
+.eo-ph th {
+    font-weight: 500;
+}
+
+.eo-nowrap {
+    white-space: nowrap;
+}
+
+.eo-ph-narrow li {
+    padding: 0.25rem 0;
+    border-bottom: 1px solid rgba(128, 128, 128, 0.3);
+}
+
+.eo-ph-sub {
+    font-size: 0.75rem;
+    opacity: 0.65;
+}
+
+@media (min-width: 48rem) {
+    .eo-ph-wide {
+        display: block;
+    }
+
+    .eo-ph-narrow {
+        display: none;
+    }
+}
+

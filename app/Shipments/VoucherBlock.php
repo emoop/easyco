@@ -199,7 +199,7 @@ final class VoucherBlock
             foreach ($shipment->recordedEvents() as $event) {
                 $rows[] = [
                     'at' => $event->occurredAt,
-                    'when' => $event->occurredAt->setTimezone($zone)->format('Y-m-d H:i'),
+                    'when' => $event->occurredAt->setTimezone($zone)->format(\App\Filament\Support\OrderPageDate::DATE_TIME),
                     'event' => $event->transition->value,
                     'source' => $event->source->value,
                     'attempt' => $shipment->attempt(),

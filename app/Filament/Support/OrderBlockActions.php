@@ -110,7 +110,7 @@ final class OrderBlockActions
 
         return $block->expires_at === null
             ? (string) __('blocks.blocked_forever')
-            : (string) __('blocks.blocked_until', ['date' => $block->expires_at->timezone(\Filament\Support\Facades\FilamentTimezone::get())->format('M j, Y')]);
+            : (string) __('blocks.blocked_until', ['date' => OrderPageDate::date($block->expires_at)]);
     }
 
     /** @return list<\Filament\Schemas\Components\Component> the duration and the reason: 180 days (default) / forever / another number of days */

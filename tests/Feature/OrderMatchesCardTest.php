@@ -232,7 +232,7 @@ class OrderMatchesCardTest extends TestCase
 
         $card = $this->card($mine);
 
-        $this->assertStringContainsString('The phone is blocked until '.now()->addDays(30)->format('M j, Y'), $card);
+        $this->assertStringContainsString('The phone is blocked until '.now()->addDays(30)->format('d.m.Y'), $card);
         $this->assertStringContainsString('color: rgb(185, 28, 28)', $card);
 
         $block = OrderBlockModel::query()->sole();

@@ -5,8 +5,6 @@ namespace App\Filament\Support;
 use App\Filament\Resources\OrderResource;
 use App\Services\OrderMatchReader;
 use EasyCo\Order\Persistence\Eloquent\OrderModel;
-use Filament\Support\Facades\FilamentTimezone;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Lang;
 
 /**
@@ -57,7 +55,7 @@ final class OrderMatchesCard
             $until = $block['until'];
             $text = $until === null
                 ? __('blocks.matches.blocked_'.$block['type'].'_forever')
-                : __('blocks.matches.blocked_'.$block['type'], ['date' => Carbon::instance($until)->timezone(FilamentTimezone::get())->format('M j, Y')]);
+                : __('blocks.matches.blocked_'.$block['type'], ['date' => OrderPageDate::date($until)]);
             $html .= '<p style="'.self::RED.'">'.e($text).'</p>';
         }
 
@@ -76,7 +74,7 @@ final class OrderMatchesCard
             $status = Lang::has('orders.status_options.'.$match['status']) ? __('orders.status_options.'.$match['status']) : $match['status'];
             $stands = in_array($match['status'], ['cancelled', 'refunded'], true);
             $keys = implode(', ', array_map(static fn (string $key): string => __('blocks.matches.key_'.($key === 'name' ? 'name' : $key)), $match['keys']));
-            $date = Carbon::instance($match['placed_at'])->timezone(FilamentTimezone::get())->format('M j, Y');
+            $date = OrderPageDate::date($match['placed_at']);
             $link = '<a class="fi-link" href="'.e(OrderResource::getUrl('view', ['record' => $match['id']])).'">'.e(__('blocks.matches.order', ['id' => $match['id']])).'</a>';
 
             $html .= '<li style="margin-bottom: 0.35rem;'.($match['weak'] ? ' '.self::GREY.';' : '').'">'
