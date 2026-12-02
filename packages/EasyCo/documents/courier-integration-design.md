@@ -1310,7 +1310,7 @@ In the existing COUR-3a stages (§15.9) one **hook test per new event** is added
 | none, order `confirmed` | the create form |
 | none, other status | no form; one line: `shipped` -> «Ваучер вече не се създава за изпратена поръчка»; any other -> «Ваучер се създава за потвърдена поръчка». The block stays visible in `shipped` |
 | `requesting` | «Заявката се обработва…»; once older than 300 s the same «Провери при BOX NOW» as for `unknown` (a younger one answers `still_requesting`, shown as a calm notice) |
-| `created` | tracking number (copyable), parcel id, size, amount to pay, recipient phone; «Етикет» (PDF streamed from memory, never stored) and «Анулирай ваучера» (confirm modal) |
+| `created` | tracking number (copyable), parcel id, size, amount to pay, recipient phone; «Етикет» (COUR-3a.7: a link that opens `GET admin/orders/{order}/voucher-label` in a new tab; the PDF is served `inline`, fetched from the courier on every press, never stored; login + `order_manage`, 20 per minute per member of staff; a refusal is a small localized page with status 404 / 409 / 502) and «Анулирай ваучера» (confirm modal) |
 | `failed` | the closed reason in plain words, what to do, and the create form again (the attempt number comes from the aggregate) |
 | `unknown` | «Не знаем дали BOX NOW е създал ваучера» and «Провери при BOX NOW»; no form while it is unknown (the `live_key` guard would refuse a second voucher anyway) |
 | `cancel_requested` | explanation and «Анулирай отново»: the service has no separate resolve for it, asking `cancel()` again is its documented way (repeating a cancel is harmless at BOX NOW) |

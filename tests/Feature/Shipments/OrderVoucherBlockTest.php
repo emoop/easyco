@@ -130,6 +130,11 @@ class OrderVoucherBlockTest extends TestCase
         return preg_match('/<button[^>]*data-voucher-create[^>]*>/s', $page->html(), $m) === 1 ? $m[0] : null;
     }
 
+    private function labelUrl(string $orderId): string
+    {
+        return route('filament.admin.orders.voucher-label', ['order' => $orderId]);
+    }
+
     private function created(string $orderId): void
     {
         $this->gateway->answerCreate(FakeVoucherGateway::created());
@@ -411,15 +416,17 @@ class OrderVoucherBlockTest extends TestCase
 
     // ---- 4, 7, 8: created, cancel, cancelled -------------------------------------------------------------------------------------------------
 
-    public function test_the_label_is_streamed_as_a_pdf_and_nothing_is_stored(): void
+    public function test_the_label_is_served_as_a_pdf_and_nothing_is_stored(): void
     {
         $orderId = $this->order();
         $this->created($orderId);
         $before = DB::table('shipment_events')->count();
         $this->gateway->answerLabel(FakeVoucherGateway::pdf());
 
-        $this->page($orderId)->call('downloadVoucherLabel')->assertFileDownloaded('voucher-1234567890.pdf', "%PDF-1.4\nfake", 'application/pdf');
+        $response = $this->get($this->labelUrl($orderId))->assertOk();
 
+        $this->assertSame("%PDF-1.4\nfake", $response->getContent());
+        $this->assertSame('application/pdf', $response->headers->get('Content-Type'));
         $this->assertNull($this->row($orderId)->label_path);
         $this->assertSame($before, DB::table('shipment_events')->count(), 'no «label stored» row: the bytes are never kept');
     }
@@ -430,7 +437,8 @@ class OrderVoucherBlockTest extends TestCase
         $this->created($orderId);
         $this->gateway->answerLabel(ShipmentOutcome::failed(ShipmentError::LABEL_UNAVAILABLE));
 
-        $this->page($orderId)->call('downloadVoucherLabel')->assertNotified(__('shipments.notify.label_unavailable', ['reason' => __('shipments.reason.label_unavailable')]));
+        $this->get($this->labelUrl($orderId))->assertStatus(409)
+            ->assertSee(__('shipments.notify.label_unavailable', ['reason' => __('shipments.reason.label_unavailable')]));
     }
 
     public function test_cancelling_asks_first_cancels_and_offers_a_new_attempt_for_a_confirmed_order(): void
@@ -531,7 +539,7 @@ class OrderVoucherBlockTest extends TestCase
 
         // a failed request ends that component: one fresh component per attempt
         $this->page($orderId)->call('createVoucher')->assertForbidden();
-        $this->page($orderId)->call('downloadVoucherLabel')->assertForbidden();
+        $this->get($this->labelUrl($orderId))->assertForbidden();
         // the two Filament actions are hidden for this user, and the cancel / resolve handlers re-check the permission themselves
         $this->page($orderId)->assertActionHidden('cancelVoucher')->assertActionHidden('resolveVoucher');
 

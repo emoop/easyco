@@ -106,6 +106,9 @@ class AdminPanelProvider extends PanelProvider
                 Route::get('storefront-settings', [DesignRedirectController::class, 'home'])->name('redirect.home');
                 // ACC-4c: the staff-only download of a personal-data export (acc-4-gdpr-design.md §7): login (this group) + `privacy_manage`; no customer link exists
                 Route::get('privacy/exports/{uuid}', PrivacyExportDownloadController::class)->middleware('staff.can:privacy_manage')->name('privacy.exports.download');
+                // COUR-3a.7: the courier label of an order's voucher, inline in a new tab; login (this group) + `order_manage`; nothing is stored
+                Route::get('orders/{order}/voucher-label', \App\Http\Controllers\Admin\VoucherLabelController::class)
+                    ->middleware(['staff.can:order_manage', 'throttle:voucher-label'])->name('orders.voucher-label');
             })
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\Filament\Widgets')
             ->widgets([
