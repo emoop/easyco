@@ -73,7 +73,7 @@ class OrderViewLayoutTest extends TestCase
             ->assertOk()
             // header
             ->assertSee(__('orders.fields.id'))->assertSee(__('orders.status_options.shipped'))->assertSee(__('orders.fields.payment_status'))
-            ->assertSeeInOrder([__('orders.payment_method_options.cash_on_delivery'), __('orders.channel_options.web'), 'Sep 28, 2026'])   // the subtitle line
+            ->assertSeeInOrder([__('orders.payment_method_options.cash_on_delivery'), __('orders.channel_options.web'), '28.09.2026'])   // the subtitle line
             // items + totals
             ->assertSee(__('orders.sections.lines'))->assertSee(__('orders.fields.subtotal'))->assertSee(__('orders.fields.shipping'))->assertSee(__('orders.fields.total'))
             // payment

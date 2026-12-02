@@ -84,4 +84,31 @@ class OrderPaymentCardTest extends TestCase
         $this->assertStringContainsString(__('orders.fields.payment_method_status'), $html);
         $this->assertStringContainsString(__('orders.fields.attempted_at'), $html);
     }
+
+    /** ORD-UI-2b: both layouts of the history are in the page (CSS shows one); every value of the narrow entry says what it is. */
+    public function test_the_history_has_a_table_and_a_labelled_compact_entry_and_is_collapsed(): void
+    {
+        $order = $this->refundableOrder([['quantity' => 1, 'unit' => 1000]], method: 'cash_on_delivery', settle: false);
+        $old = \EasyCo\Payment\Payment::create($order['orderId'], 'cash_on_delivery', $this->eur(1000), \EasyCo\Payment\Enums\PaymentStatus::PENDING);
+        $old->recordAttemptResult(\EasyCo\Payment\Enums\PaymentStatus::PENDING, null, null, new \DateTimeImmutable('2026-12-01 15:25:00'));
+        $old->void(new \DateTimeImmutable('2026-12-01 16:00:00'));
+        app(\EasyCo\Payment\Contracts\PaymentRepository::class)->save($old);
+        \Filament\Support\Facades\FilamentTimezone::set('Europe/Sofia');
+
+        $html = $this->html($order['orderId']);
+
+        $this->assertMatchesRegularExpression('/<div class="eo-ph-wide"><table>.*?<td class="eo-nowrap">01\.12\.2026 17:25<\/td>/s', $html, 'store time, one format');
+        $this->assertStringContainsString('<div class="eo-ph-sub">01.12.2026 17:25 · '.e(__('orders.payment_history.why')).': '.e(__('orders.payment_history.superseded')).'</div>', $html);
+        $this->assertMatchesRegularExpression('/<section[^>]*isCollapsed: true[^>]*>|isCollapsed: true.{0,2000}?fi-section-not-contained.{0,2000}?'.preg_quote(e(__('orders.payment_history.heading')), '/').'/s', $html);
+    }
+
+    public function test_a_date_like_terms_version_is_shown_in_the_page_format_and_other_text_as_stored(): void
+    {
+        $this->assertSame('24.11.2026', \App\Filament\Support\OrderPageDate::fromText('2026-11-24'));
+        $this->assertSame('24.11.2026 15:01', \App\Filament\Support\OrderPageDate::fromText('2026-11-24 15:01'));
+
+        foreach (['p3r2', 'v2', 'unversioned', '2026-13-40', ''] as $text) {
+            $this->assertSame($text, \App\Filament\Support\OrderPageDate::fromText($text));
+        }
+    }
 }

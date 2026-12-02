@@ -15,6 +15,7 @@ use App\Enums\OrderBlockType;
 use App\Filament\Support\HelpLink;
 use App\Filament\Support\OrderBlockActions;
 use App\Filament\Support\OrderMatchesCard;
+use App\Filament\Support\OrderPageDate;
 use App\Support\OrderDeliveryGeo;
 use App\Services\Exceptions\MoneyOnlyRefundRefusedException;
 use App\Services\Exceptions\OperationKeyReusedException;
@@ -712,14 +713,14 @@ class OrderResource extends Resource
                                 ->inlineLabel()
                                 ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
                                 ->visible(fn (OrderModel $record): bool => static::hasGateway($record) && static::forOrder($record)->latestPayment?->attemptedAt() !== null)
-                                ->getStateUsing(fn (OrderModel $record): ?string => static::forOrder($record)->latestPayment?->attemptedAt()?->format('Y-m-d H:i')),
+                                ->getStateUsing(fn (OrderModel $record): ?string => OrderPageDate::dateTime(static::forOrder($record)->latestPayment?->attemptedAt())),
                             // The instant the money was confirmed, and what an adapter reported: only when recorded.
                             TextEntry::make('payment_confirmed_at')
                                 ->label(__('orders.fields.payment_confirmed_at'))
                                 ->inlineLabel()
                                 ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
                                 ->visible(fn (OrderModel $record): bool => static::forOrder($record)->latestPayment?->confirmedAt() !== null)
-                                ->getStateUsing(fn (OrderModel $record): ?string => static::forOrder($record)->latestPayment?->confirmedAt()?->format('Y-m-d H:i')),
+                                ->getStateUsing(fn (OrderModel $record): ?string => OrderPageDate::dateTime(static::forOrder($record)->latestPayment?->confirmedAt())),
                             TextEntry::make('provider_reference')
                                 ->label(__('orders.fields.provider_reference'))
                                 ->inlineLabel()
@@ -776,23 +777,10 @@ class OrderResource extends Resource
                                 ->collapsed()
                                 ->visible(fn (OrderModel $record): bool => static::paymentHistoryRows($record) !== [])
                                 ->schema([
-                                    RepeatableEntry::make('payment_history')
+                                    TextEntry::make('payment_history')
                                         ->hiddenLabel()
-                                        ->getStateUsing(fn (OrderModel $record): array => static::paymentHistoryRows($record))
-                                        ->table([
-                                            RepeatableTableColumn::make(__('orders.payment_history.amount')),
-                                            RepeatableTableColumn::make(__('orders.fields.payment_method')),
-                                            RepeatableTableColumn::make(__('orders.fields.payment_status')),
-                                            RepeatableTableColumn::make(__('orders.fields.attempted_at')),
-                                            RepeatableTableColumn::make(__('orders.payment_history.why')),
-                                        ])
-                                        ->schema([
-                                            TextEntry::make('amount')->hiddenLabel(),
-                                            TextEntry::make('method')->hiddenLabel(),
-                                            TextEntry::make('status')->hiddenLabel(),
-                                            TextEntry::make('attempted_at')->hiddenLabel(),
-                                            TextEntry::make('why')->hiddenLabel(),
-                                        ]),
+                                        ->html()
+                                        ->getStateUsing(fn (OrderModel $record): string => static::paymentHistoryHtml(static::paymentHistoryRows($record))),
                                 ]),
                             // Refunds R2b (shipping-domain-design.md §7.2.5, §7.2.17): nothing at all (no empty box)
                             // for an order that has no refund; otherwise the four figures and one block per refund.
@@ -1275,9 +1263,10 @@ class OrderResource extends Resource
             return e(static::contextText($context->termsAccepted));
         }
 
-        $at = Carbon::instance($context->termsAcceptedAt)->timezone(FilamentTimezone::get())->format('M j, Y H:i');
+        $at = OrderPageDate::dateTime($context->termsAcceptedAt);
         $version = (string) $context->termsVersion;
-        $versionHtml = e($version);
+        // shown in the page's date format when it reads as a date; what is stored and linked is the string itself
+        $versionHtml = e(OrderPageDate::fromText($version));
 
         if (preg_match('/^p(\d+)r(\d+)$/D', $version, $parts) === 1 && PageResource::canViewAny()) {
             $versionHtml = '<a class="fi-link" href="'.e(PageResource::getUrl('revision', ['record' => (int) $parts[1], 'revision' => (int) $parts[2]])).'">'.e($version).'</a>';
@@ -1340,7 +1329,7 @@ class OrderResource extends Resource
 
         if ($view->ipAnonymisedAt !== null) {
             return __('orders.context.ip_anonymised', [
-                'date' => Carbon::instance($view->ipAnonymisedAt)->timezone(FilamentTimezone::get())->format('M j, Y'),
+                'date' => OrderPageDate::date($view->ipAnonymisedAt),
                 'network' => (string) $view->ipNetwork,
             ]);
         }
@@ -1370,7 +1359,7 @@ class OrderResource extends Resource
         $view = static::context($record);
 
         if ($view->invoiceRequested === true) {
-            $at = $view->invoiceRequestedAt === null ? null : Carbon::instance($view->invoiceRequestedAt)->timezone(FilamentTimezone::get())->format('M j, Y H:i');
+            $at = OrderPageDate::dateTime($view->invoiceRequestedAt);
 
             return implode(' · ', array_filter([__('orders.yes'), $at]));
         }
@@ -1388,7 +1377,7 @@ class OrderResource extends Resource
         return implode(' · ', array_filter([
             $view->latestPayment !== null ? static::optionLabel('payment_method', $view->latestPayment->method()) : null,
             static::optionLabel('channel', $view->channel),
-            $placed->timezone(FilamentTimezone::get())->format('M j, Y H:i'),
+            OrderPageDate::dateTime($placed),
             static::clientAddressShort($record),
         ]));
     }
@@ -2694,7 +2683,7 @@ class OrderResource extends Resource
                         ->label(__('orders.refunds.fields.recorded_at'))
                         ->visible(filled($row['recorded_at']))
                         ->getStateUsing(fn (): ?string => $row['recorded_at'])
-                        ->dateTime(),
+                        ->dateTime(OrderPageDate::DATE_TIME),
                     TextEntry::make("refund_{$id}_recorded_by")
                         ->label(__('orders.refunds.fields.recorded_by'))
                         ->visible(filled($row['recorded_by']))
@@ -2707,7 +2696,7 @@ class OrderResource extends Resource
                         ->label(__('orders.refunds.fields.paid_out_at'))
                         ->visible(filled($row['paid_out_at']))
                         ->getStateUsing(fn (): ?string => $row['paid_out_at'])
-                        ->dateTime(),
+                        ->dateTime(OrderPageDate::DATE_TIME),
                     TextEntry::make("refund_{$id}_paid_out_by")
                         ->label(__('orders.refunds.fields.paid_out_by'))
                         ->visible(filled($row['paid_out_by']))
@@ -2724,7 +2713,7 @@ class OrderResource extends Resource
                         ->label(__('orders.refunds.fields.cancelled_at'))
                         ->visible(filled($row['cancelled_at']))
                         ->getStateUsing(fn (): ?string => $row['cancelled_at'])
-                        ->dateTime(),
+                        ->dateTime(OrderPageDate::DATE_TIME),
                     TextEntry::make("refund_{$id}_cancelled_by")
                         ->label(__('orders.refunds.fields.cancelled_by'))
                         ->visible(filled($row['cancelled_by']))
@@ -3678,7 +3667,7 @@ class OrderResource extends Resource
     {
         $rows = array_map(
             fn (OrderAdminEventView $event): array => [
-                'occurred_at' => $event->occurredAt->format('Y-m-d H:i'),
+                'occurred_at' => OrderPageDate::dateTime($event->occurredAt),
                 'type' => static::optionLabel('event_type', $event->type),
                 'from_status' => static::optionLabel('status', $event->fromStatus),
                 'to_status' => static::optionLabel('status', $event->toStatus),
@@ -3782,7 +3771,7 @@ class OrderResource extends Resource
                 'amount' => app(PriceDisplayFormatter::class)->format($money->decimalValue(), $money->currency()),
                 'method' => static::optionLabel('payment_method', $payment->method()),
                 'status' => static::optionLabel('payment_status', $payment->status()->value),
-                'attempted_at' => $payment->attemptedAt()?->format('Y-m-d H:i') ?? __('orders.not_available'),
+                'attempted_at' => OrderPageDate::dateTime($payment->attemptedAt()) ?? __('orders.not_available'),
                 'why' => match (true) {
                     $payment->status() === PaymentStatus::FAILED => __('orders.payment_history.failed'),
                     $payment->voidedAt() !== null => __('orders.payment_history.superseded'),
@@ -3790,6 +3779,34 @@ class OrderResource extends Resource
                 },
             ];
         }, $others);
+    }
+
+    /**
+     * ORD-UI-2b: the older payments as ONE block holding both layouts (public/css/admin/order-view.css shows one of them): from `md` a compact table (amount and
+     * date never wrap; it scrolls sideways only if it still cannot fit), below `md` one two-line entry per attempt, so every value keeps its meaning without
+     * column headers. Every value is escaped here.
+     *
+     * @param  array<int, array<string, string>>  $rows
+     */
+    private static function paymentHistoryHtml(array $rows): string
+    {
+        $why = e(__('orders.payment_history.why'));
+        $head = '';
+
+        foreach ([__('orders.payment_history.amount'), __('orders.fields.payment_method'), __('orders.fields.payment_status'), __('orders.fields.attempted_at'), __('orders.payment_history.why')] as $label) {
+            $head .= '<th scope="col">'.e($label).'</th>';
+        }
+
+        $body = '';
+        $entries = '';
+
+        foreach ($rows as $row) {
+            $v = array_map(static fn (string $value): string => e($value), $row);
+            $body .= '<tr><td class="eo-nowrap">'.$v['amount'].'</td><td>'.$v['method'].'</td><td>'.$v['status'].'</td><td class="eo-nowrap">'.$v['attempted_at'].'</td><td>'.$v['why'].'</td></tr>';
+            $entries .= '<li><div>'.$v['amount'].' · '.$v['method'].' · '.$v['status'].'</div><div class="eo-ph-sub">'.$v['attempted_at'].' · '.$why.': '.$v['why'].'</div></li>';
+        }
+
+        return '<div class="eo-ph"><div class="eo-ph-wide"><table><thead><tr>'.$head.'</tr></thead><tbody>'.$body.'</tbody></table></div><ul class="eo-ph-narrow">'.$entries.'</ul></div>';
     }
 
     /** History's fixed column set, in order — see historyRows()'s own docblock for what each key is. @return array<int, array{key: string, label: string}> */

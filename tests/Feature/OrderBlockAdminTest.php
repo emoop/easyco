@@ -197,7 +197,7 @@ class OrderBlockAdminTest extends TestCase
         $page->assertActionVisible($this->entry('block_ip'));
 
         $html = $this->get(OrderResource::getUrl('view', ['record' => $order]))->assertOk()->getContent();
-        $this->assertStringContainsString('Blocked until '.now()->addDays(30)->format('M j, Y'), $html);
+        $this->assertStringContainsString('Blocked until '.now()->addDays(30)->format('d.m.Y'), $html);
         $this->assertStringContainsString('Blocked permanently', $html);
     }
 

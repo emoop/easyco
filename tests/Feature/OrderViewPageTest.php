@@ -488,7 +488,7 @@ class OrderViewPageTest extends TestCase
         $this->assertStringContainsString(__('orders.fields.payment_row'), $paymentHtml);
         $this->assertStringContainsString(__('orders.payment_settled_yes'), $paymentHtml);
         $this->assertStringContainsString(__('orders.fields.payment_confirmed_at'), $paymentHtml);
-        $this->assertStringContainsString('2026-09-25 09:30', $paymentHtml);
+        $this->assertStringContainsString('25.09.2026 12:30', $paymentHtml, 'stored 09:30 UTC, shown in the store timezone (Europe/Sofia)');
         // ORD-UI-2: cash on delivery has no gateway, so its permanent «pending» status and attempt time are not shown
         $this->assertStringNotContainsString(__('orders.fields.payment_method_status'), $paymentHtml);
         $this->assertStringNotContainsString(__('orders.fields.attempted_at').'<', $paymentHtml);
@@ -895,8 +895,8 @@ class OrderViewPageTest extends TestCase
         $this->assertStringContainsString(__('orders.payment_history.heading'), $html);
         $this->assertStringContainsString(__('orders.payment_history.failed'), $html, 'a genuine failed attempt');
         $this->assertStringContainsString(__('orders.payment_history.superseded'), $html, 'a voided row');
-        $this->assertStringContainsString('2020-01-01 10:00', $html);
-        $this->assertStringContainsString('2020-01-02 10:00', $html);
+        $this->assertStringContainsString('01.01.2020 12:00', $html);
+        $this->assertStringContainsString('02.01.2020 12:00', $html);
     }
 
     public function test_an_order_with_one_payment_shows_no_payment_history_disclosure(): void

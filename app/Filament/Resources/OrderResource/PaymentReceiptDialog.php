@@ -285,7 +285,7 @@ final class PaymentReceiptDialog
         foreach ($receipts as $receipt) {
             $byId[(string) $receipt->id()] = $receipt;
             $options[(string) $receipt->id()] = __('orders.receipt.correct.option', [
-                'day' => $receipt->receivedOn(),
+                'day' => \App\Filament\Support\OrderPageDate::fromText($receipt->receivedOn()),
                 'amount' => self::format($receipt->amount()),
                 'reference' => $receipt->bankReference(),
             ]);
@@ -661,7 +661,7 @@ final class PaymentReceiptDialog
         }
 
         return array_map(static fn (PaymentReceipt $receipt): array => [
-            'day' => $receipt->receivedOn(),
+            'day' => \App\Filament\Support\OrderPageDate::fromText($receipt->receivedOn()),
             'amount' => self::format($receipt->amount()),
             'reference' => $receipt->bankReference(),
             'who' => $view['who'][(string) $receipt->id()] ?? __('orders.system_actor'),

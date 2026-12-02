@@ -257,7 +257,7 @@ class OrderRefundsSectionTest extends TestCase
             $this->assertSame('2026-10-04 20:00:00', (string) DB::table('payment_refunds')->where('id', $refund->id())->value('paid_out_at'), 'stored in UTC');
 
             // And shown back in the merchant's own time.
-            $this->page($order['orderId'])->assertSee('Oct 4, 2026 23:00:00')->assertDontSee('Oct 4, 2026 20:00:00');
+            $this->page($order['orderId'])->assertSee('04.10.2026 23:00')->assertDontSee('04.10.2026 20:00');
         } finally {
             Carbon::setTestNow();
         }
