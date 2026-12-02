@@ -426,7 +426,7 @@ class OrderViewPageTest extends TestCase
     private function paymentHtml(string $html): string
     {
         // COUR-3a.6: «Payment» is no longer the first place the word appears («Payment and shipping» leads the page), so the heading itself is found, not the word
-        $start = preg_match('/fi-section-header-heading[^>]*>\s*'.preg_quote(e(__('orders.sections.payment')), '/').'\s*</', $html, $heading, PREG_OFFSET_CAPTURE) === 1 ? $heading[0][1] : false;
+        $start = preg_match('/fi-section-header-heading[^>]*>\s*'.preg_quote(e(__('orders.sections.payment_shipping')), '/').'\s*</', $html, $heading, PREG_OFFSET_CAPTURE) === 1 ? $heading[0][1] : false;
         $this->assertNotFalse($start, 'Payment section heading not found in the rendered page');
 
         $end = strpos($html, __('orders.sections.history'), $start);
@@ -485,15 +485,13 @@ class OrderViewPageTest extends TestCase
             $this->get(OrderResource::getUrl('view', ['record' => $order->id()]))->assertOk()->getContent()
         );
 
-        $this->assertStringContainsString(__('orders.fields.payment_settled'), $paymentHtml);
+        $this->assertStringContainsString(__('orders.fields.payment_row'), $paymentHtml);
         $this->assertStringContainsString(__('orders.payment_settled_yes'), $paymentHtml);
         $this->assertStringContainsString(__('orders.fields.payment_confirmed_at'), $paymentHtml);
         $this->assertStringContainsString('2026-09-25 09:30', $paymentHtml);
-        $this->assertStringContainsString(
-            __('orders.payment_status_options.pending'),
-            $paymentHtml,
-            "the adapter's own word is still rendered next to it — a second fact, not a replacement"
-        );
+        // ORD-UI-2: cash on delivery has no gateway, so its permanent «pending» status and attempt time are not shown
+        $this->assertStringNotContainsString(__('orders.fields.payment_method_status'), $paymentHtml);
+        $this->assertStringNotContainsString(__('orders.fields.attempted_at').'<', $paymentHtml);
     }
 
     /**
@@ -539,7 +537,7 @@ class OrderViewPageTest extends TestCase
         );
 
         $this->assertStringContainsString(__('orders.payment_settled_yes'), $paymentHtml, 'the adapter settled it: the money is held');
-        $this->assertStringContainsString(__('orders.payment_status_options.captured'), $paymentHtml);
+        $this->assertStringNotContainsString(__('orders.fields.payment_method_status'), $paymentHtml, 'ORD-UI-2: a bank transfer has no gateway');
         $this->assertStringContainsString('ref-captured-001', $paymentHtml);
         $this->assertStringNotContainsString(
             __('orders.fields.payment_confirmed_at'),
@@ -567,7 +565,7 @@ class OrderViewPageTest extends TestCase
         );
 
         $this->assertStringContainsString(
-            __('orders.fields.payment_settled'),
+            __('orders.fields.payment_row'),
             $paymentHtml,
             'a payment row exists, so this entry always has an answer to give'
         );
@@ -595,7 +593,7 @@ class OrderViewPageTest extends TestCase
         );
 
         $this->assertStringContainsString(__('orders.no_payment'), $paymentHtml);
-        $this->assertStringNotContainsString(__('orders.fields.payment_settled'), $paymentHtml);
+        $this->assertDoesNotMatchRegularExpression('/>\s*'.preg_quote(__('orders.fields.payment_row'), '/').'\s*</', $paymentHtml);
         $this->assertDoesNotMatchRegularExpression('/>\s*'.preg_quote(__('orders.payment_settled_yes'), '/').'\s*</', $paymentHtml);
         $this->assertDoesNotMatchRegularExpression('/>\s*'.preg_quote(__('orders.payment_settled_no'), '/').'\s*</', $paymentHtml);
     }
@@ -893,7 +891,7 @@ class OrderViewPageTest extends TestCase
 
         $html = $this->get(OrderResource::getUrl('view', ['record' => $order->id()]))->assertOk()->getContent();
 
-        $this->assertStringContainsString(__('orders.payment_status_options.pending'), $this->paymentHtml($html), 'the current payment renders as before');
+        $this->assertStringContainsString(__('orders.payment_settled_no'), $this->paymentHtml($html), 'the current payment renders in the merged card');
         $this->assertStringContainsString(__('orders.payment_history.heading'), $html);
         $this->assertStringContainsString(__('orders.payment_history.failed'), $html, 'a genuine failed attempt');
         $this->assertStringContainsString(__('orders.payment_history.superseded'), $html, 'a voided row');

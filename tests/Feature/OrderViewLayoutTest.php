@@ -77,7 +77,7 @@ class OrderViewLayoutTest extends TestCase
             // items + totals
             ->assertSee(__('orders.sections.lines'))->assertSee(__('orders.fields.subtotal'))->assertSee(__('orders.fields.shipping'))->assertSee(__('orders.fields.total'))
             // payment
-            ->assertSee(__('orders.sections.payment'))->assertSee(__('orders.fields.payment_method'))->assertSee(__('orders.fields.payment_confirmed_at'))
+            ->assertSee(__('orders.sections.payment_shipping'))->assertSee(__('orders.fields.payment_method'))->assertSee(__('orders.fields.payment_confirmed_at'))
             // customer
             ->assertSee(__('orders.sections.client'))->assertSee('Ivan Ivanov')->assertSee('buyer@example.com')->assertSee('+359888123456')
             ->assertSee(__('orders.guest'))->assertSee(__('orders.fields.client_id'))
@@ -97,7 +97,7 @@ class OrderViewLayoutTest extends TestCase
         $this->assertSame((int) $row->subtotal_minor - (int) $row->discount_minor + (int) $row->shipping_minor, (int) $row->total_minor);
 
         $this->page($order['orderId'])
-            ->assertSeeInOrder([__('orders.sections.lines'), __('orders.fields.subtotal'), '20.00', 'Discount (SUMMER20)', '2.00', __('orders.fields.shipping'), '(Test courier)', '3.50', __('orders.fields.total'), '21.50', __('orders.sections.payment')])
+            ->assertSeeInOrder([__('orders.sections.lines'), __('orders.fields.subtotal'), '20.00', 'Discount (SUMMER20)', '2.00', __('orders.fields.shipping'), '(Test courier)', '3.50', __('orders.fields.total'), '21.50'])
             ->assertDontSee(__('orders.sections.promotion'), false);
     }
 
@@ -166,7 +166,8 @@ class OrderViewLayoutTest extends TestCase
 
         $headings = fn (Group $group): array => array_map(static fn ($c): string => (string) $c->getHeading(), array_filter($group->getDefaultChildComponents(), static fn ($c) => $c instanceof Section));
         // COUR-3a.6 part H: the delivery cards lead the main column; the voucher block leads the sidebar
-        $this->assertSame([__('orders.sections.delivery'), __('orders.sections.payment_shipping'), __('orders.sections.lines'), __('orders.sections.payment')], array_slice(array_values($headings($main)), 0, 4));
+        $this->assertSame([__('orders.sections.delivery'), __('orders.sections.payment_shipping'), __('orders.sections.lines')], array_values($headings($main)));
+        $this->assertNotContains(__('orders.sections.payment'), $headings($main), 'ORD-UI-2: the «Payment» card is merged into «Payment and shipping»');
         $this->assertSame(
             [__('shipments.block.heading'), __('orders.sections.client'), __('blocks.matches.section'), __('orders.sections.order_details'), __('orders.sections.invoice'), __('orders.sections.origin')],
             array_values($headings($sidebar)),

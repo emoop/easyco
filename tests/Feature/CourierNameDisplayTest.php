@@ -73,8 +73,10 @@ class CourierNameDisplayTest extends TestCase
 
         $html = Livewire::test(ViewOrder::class, ['record' => $orderId])->html();
 
-        $this->assertStringContainsString(__('orders.fields.carrier_code').': '.$bg, $html);
-        $this->assertStringNotContainsString(__('orders.fields.carrier_code').': speedy', $html);
+        // ORD-UI-2: the courier is its own entry (label, then value) beside the delivery type, no longer the first line of the address block
+        $entry = static fn (string $value): string => '/>\s*'.preg_quote(e(__('orders.fields.carrier_code')), '/').'\s*<.{0,900}?>\s*'.preg_quote(e($value), '/').'\s*</s';
+        $this->assertMatchesRegularExpression($entry($bg), $html);
+        $this->assertDoesNotMatchRegularExpression($entry('speedy'), $html);
         // the courier's OWN office code keeps its label
         $this->assertStringContainsString(__('orders.fields.pickup_point_reference').': office-1', $html);
         // exactly what the request carried (the request's own trimming aside): the order is not rewritten to a code or a name

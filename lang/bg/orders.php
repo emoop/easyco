@@ -69,6 +69,7 @@ return [
         // attempted_at's own '<participle> at' shape.
         'payment_settled' => 'Парите са получени',
         'payment_confirmed_at' => 'Получено на',
+        'payment_row' => 'Плащане',
         'occurred_at' => 'Дата',
         'event_type' => 'Събитие',
         'from_status' => 'От',
@@ -723,8 +724,8 @@ return [
     // badge (en/orders.php's own comment carries the full argument): the
     // positive one is §4.1's "money is held", the negative one states the money
     // as NOT RECORDED, never "unpaid" (§4.5 / §3 item 3).
-    'payment_settled_yes' => 'Да',
-    'payment_settled_no' => 'Не',
+    'payment_settled_yes' => 'Получени',
+    'payment_settled_no' => 'Не са получени',
     'payment_history' => [
         'heading' => 'История на плащанията',
         'amount' => 'Сума',

@@ -213,10 +213,13 @@ class OrderViewPolishTest extends TestCase
         $order = $this->fullOrder();
         $html = $this->html($order['orderId']);
 
-        foreach (['visitor_id', 'terms_accepted', 'confirmation_requested', 'call_before_shipping', 'company_name', 'vat_number', 'billing_address', 'source_type', 'campaign', 'landing_page', 'referrer'] as $field) {
+        foreach (['visitor_id', 'terms_accepted', 'call_before_shipping', 'company_name', 'vat_number', 'billing_address', 'source_type', 'campaign', 'landing_page', 'referrer'] as $field) {
             $label = __('orders.context.fields.'.$field);
             $this->assertMatchesRegularExpression('/'.preg_quote(e($label), '/').'.{0,900}?n\/a/s', $html, "{$label} must read n/a");
         }
+
+        // ORD-UI-2: the «order confirmation requested» row is gone (the checkout never asks it)
+        $this->assertStringNotContainsString(e(__('orders.context.fields.confirmation_requested')), $html);
 
         // The IP is shown in the header subtitle only, and not recorded reads n/a there.
         $this->assertStringContainsString('IP n/a', $html);
@@ -398,7 +401,7 @@ class OrderViewPolishTest extends TestCase
 
         // true / false are Yes / No (recorded), null stays n/a (not recorded).
         $this->assertMatchesRegularExpression('/'.preg_quote(e(__('orders.context.fields.terms_accepted')), '/').'.{0,600}?'.__('orders.yes').'/s', $html);
-        $this->assertMatchesRegularExpression('/'.preg_quote(e(__('orders.context.fields.confirmation_requested')), '/').'.{0,600}?'.__('orders.no').'/s', $html);
+        $this->assertStringNotContainsString(e(__('orders.context.fields.confirmation_requested')), $html, 'recorded or not, the row is not shown');
         $this->assertMatchesRegularExpression('/'.preg_quote(e(__('orders.context.fields.call_before_shipping')), '/').'.{0,600}?n\/a/s', $html);
     }
 

@@ -26,3 +26,23 @@
 .fi-in-entry-has-inline-label > .fi-in-entry-content-col {
     align-self: center;
 }
+
+/*
+ * ORD-UI-2: every card of the order page uses the compact size and row spacing of the Items card. Scoped by the class OrderResource puts on its
+ * two-column grid, so no other page is touched. Only sizes and gaps: no colour, so dark mode is Filament's own.
+ */
+.eo-order-compact .fi-in-entry-label {
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+}
+
+.eo-order-compact .fi-section-content.fi-sc,
+.eo-order-compact .fi-section-content .fi-sc {
+    row-gap: 0.375rem;
+    column-gap: 1rem;
+}
+
+.eo-order-compact .fi-section-content .fi-in-entry {
+    row-gap: 0.125rem;
+}
+
