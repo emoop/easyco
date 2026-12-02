@@ -73,6 +73,8 @@ use EasyCo\Order\Enums\OrderDeliveryType;
 use EasyCo\Order\Enums\OrderStatus;
 use EasyCo\Order\Exceptions\InvalidOrderTransitionException;
 use EasyCo\Order\Exceptions\OrderNotEditableException;
+use EasyCo\Payment\Registry\PaymentFlow;
+use EasyCo\Payment\Registry\PaymentMethodRegistry;
 use EasyCo\OperationalSales\SaleLine;
 use App\Shipments\VoucherBlock;
 use EasyCo\Order\Persistence\Eloquent\OrderModel;
@@ -623,16 +625,26 @@ class OrderResource extends Resource
             // column first. Filament's own Grid/Group only: the column counts and spans are inline CSS variables, so no
             // theme build is needed. History spans the full width underneath.
             Grid::make(['default' => 1, 'lg' => 3])
+                // ORD-UI-2: every card of the page shares the compact type and row spacing (public/css/admin/order-view.css).
+                ->extraAttributes(['class' => 'eo-order-compact'])
                 ->schema([
                     Group::make([
                     Section::make(__('orders.sections.delivery'))
                         ->compact()
                         ->schema([
                             TextEntry::make('delivery_type')
+                                ->columnSpan(fn (OrderModel $record): int|string => $record->delivery_type === OrderDeliveryType::STREET_ADDRESS->value ? 'full' : 1)
                                 ->label(__('orders.fields.delivery_type'))
                                 ->inlineLabel()
                                 ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
                                 ->formatStateUsing(fn (string $state): string => __("orders.delivery_type_options.{$state}")),
+                            // ORD-UI-2: the courier of a pick-up order sits beside the delivery type (it was the first line of the address block).
+                            TextEntry::make('delivery_courier')
+                                ->label(__('orders.fields.carrier_code'))
+                                ->inlineLabel()
+                                ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
+                                ->visible(fn (OrderModel $record): bool => $record->delivery_type !== OrderDeliveryType::STREET_ADDRESS->value)
+                                ->getStateUsing(fn (OrderModel $record): string => app(\App\Couriers\CourierDirectory::class)->displayName($record->carrier_code) ?? __('orders.not_available')),
                             TextEntry::make('recipient_first_name')
                                 ->label(__('orders.fields.recipient_first_name'))
                                 ->inlineLabel()
@@ -642,28 +654,31 @@ class OrderResource extends Resource
                                 ->inlineLabel()
                                 ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
                                 ->placeholder(__('orders.not_available')),
-                            static::divider(),
+                            static::divider()->columnSpanFull(),
                             // The address (a street address) or the pickup point: every part the order stores, in one block.
                             TextEntry::make('delivery_address')
+                                ->columnSpanFull()
                                 ->hiddenLabel()
                                 ->html()
                                 ->getStateUsing(fn (OrderModel $record): string => static::deliveryAddressHtml($record)),
                             // ACC-3c: the second address that ALSO receives the delivery mails ("Изпращам до друг човек"); only when there is one. Plain text, escaped by the entry.
-                            static::divider()->visible(fn (OrderModel $record): bool => filled($record->recipient_email)),
+                            static::divider()->columnSpanFull()->visible(fn (OrderModel $record): bool => filled($record->recipient_email)),
                             TextEntry::make('recipient_email')
+                                ->columnSpanFull()
                                 ->label(__('orders.fields.recipient_email'))
                                 ->copyable()
                                 ->visible(fn (OrderModel $record): bool => filled($record->recipient_email)),
                             // The customer's own note to the order (checkout RN-1), its own block under the address: customer input, so escaped
                             // (e() then nl2br: the line breaks they typed are kept); only when there is one.
-                            static::divider()->visible(fn (OrderModel $record): bool => filled($record->customer_note)),
+                            static::divider()->columnSpanFull()->visible(fn (OrderModel $record): bool => filled($record->customer_note)),
                             TextEntry::make('customer_note')
+                                ->columnSpanFull()
                                 ->label(__('orders.fields.customer_note'))
                                 ->html()
                                 ->visible(fn (OrderModel $record): bool => filled($record->customer_note))
                                 ->getStateUsing(fn (OrderModel $record): string => nl2br(e((string) $record->customer_note))),
                         ])
-                        ->columns(1),
+                        ->columns(['default' => 1, 'md' => 2]),
                     Section::make(__('orders.sections.payment_shipping'))
                         ->compact()
                         ->schema([
@@ -674,6 +689,49 @@ class OrderResource extends Resource
                                 ->getStateUsing(fn (OrderModel $record): string => static::forOrder($record)->latestPayment !== null
                                     ? static::optionLabel('payment_method', static::forOrder($record)->latestPayment->method())
                                     : __('orders.no_payment')),
+                            // ORD-UI-2: the old «Payment» card is merged here. ONE row says whether the money is in; for a bank transfer a partial, over or accepted
+                            // mismatch keeps its own wording. The method's own status and attempt time are shown only for a method with a real gateway.
+                            TextEntry::make('payment_settled')
+                                ->label(__('orders.fields.payment_row'))
+                                ->inlineLabel()
+                                ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
+                                ->badge(fn (OrderModel $record): bool => static::forOrder($record)->latestPayment?->isSettled() === true)
+                                ->visible(fn (OrderModel $record): bool => static::forOrder($record)->latestPayment !== null)
+                                ->getStateUsing(fn (OrderModel $record): string => static::paymentReceivedText($record)),
+                            TextEntry::make('payment_status')
+                                ->label(__('orders.fields.payment_method_status'))
+                                ->inlineLabel()
+                                ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
+                                ->badge()
+                                ->visible(fn (OrderModel $record): bool => static::hasGateway($record))
+                                ->getStateUsing(fn (OrderModel $record): string => ($payment = static::forOrder($record)->latestPayment) !== null
+                                    ? static::optionLabel('payment_status', $payment->status()->value)
+                                    : __('orders.no_payment')),
+                            TextEntry::make('attempted_at')
+                                ->label(__('orders.fields.attempted_at'))
+                                ->inlineLabel()
+                                ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
+                                ->visible(fn (OrderModel $record): bool => static::hasGateway($record) && static::forOrder($record)->latestPayment?->attemptedAt() !== null)
+                                ->getStateUsing(fn (OrderModel $record): ?string => static::forOrder($record)->latestPayment?->attemptedAt()?->format('Y-m-d H:i')),
+                            // The instant the money was confirmed, and what an adapter reported: only when recorded.
+                            TextEntry::make('payment_confirmed_at')
+                                ->label(__('orders.fields.payment_confirmed_at'))
+                                ->inlineLabel()
+                                ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
+                                ->visible(fn (OrderModel $record): bool => static::forOrder($record)->latestPayment?->confirmedAt() !== null)
+                                ->getStateUsing(fn (OrderModel $record): ?string => static::forOrder($record)->latestPayment?->confirmedAt()?->format('Y-m-d H:i')),
+                            TextEntry::make('provider_reference')
+                                ->label(__('orders.fields.provider_reference'))
+                                ->inlineLabel()
+                                ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
+                                ->visible(fn (OrderModel $record): bool => static::forOrder($record)->latestPayment?->providerReference() !== null)
+                                ->getStateUsing(fn (OrderModel $record): ?string => static::forOrder($record)->latestPayment?->providerReference()),
+                            TextEntry::make('failure_reason')
+                                ->label(__('orders.fields.failure_reason'))
+                                ->inlineLabel()
+                                ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
+                                ->visible(fn (OrderModel $record): bool => static::forOrder($record)->latestPayment?->failureReason() !== null)
+                                ->getStateUsing(fn (OrderModel $record): ?string => static::forOrder($record)->latestPayment?->failureReason()),
                             // The shipping method the customer chose (the snapshot taken at placement) with its price.
                             TextEntry::make('shipping_method_name')
                                 ->label(__('orders.fields.shipping_method'))
@@ -702,11 +760,55 @@ class OrderResource extends Resource
                                         : new HtmlString('<a href="'.e($url).'" target="_blank" rel="noopener noreferrer" title="'.e(__('orders.tracking.link_title')).'">'.e($state).'</a>');
                                 })
                                 ->copyable(),
+                            // The bank transfers received, the older payments and the refunds: each only when it exists.
+                            // Refunds R4a-4: the bank transfers received (a bank-transfer latest payment only).
+                            PaymentReceiptDialog::section()->columnSpanFull()->contained(false),
+                            // Every payment that is NOT the current one, collapsed by default so
+                            // the everyday view stays quiet. It replaces the old "N attempts"
+                            // count, which added a customer's genuine retries to the reissues an
+                            // edit or a return causes and so said nothing true. Hidden outright
+                            // when there is nothing to disclose (an order with one payment).
+                            Section::make(__('orders.payment_history.heading'))
+                                ->columnSpanFull()
+                                ->contained(false)
+                                ->compact()
+                                ->collapsible()
+                                ->collapsed()
+                                ->visible(fn (OrderModel $record): bool => static::paymentHistoryRows($record) !== [])
+                                ->schema([
+                                    RepeatableEntry::make('payment_history')
+                                        ->hiddenLabel()
+                                        ->getStateUsing(fn (OrderModel $record): array => static::paymentHistoryRows($record))
+                                        ->table([
+                                            RepeatableTableColumn::make(__('orders.payment_history.amount')),
+                                            RepeatableTableColumn::make(__('orders.fields.payment_method')),
+                                            RepeatableTableColumn::make(__('orders.fields.payment_status')),
+                                            RepeatableTableColumn::make(__('orders.fields.attempted_at')),
+                                            RepeatableTableColumn::make(__('orders.payment_history.why')),
+                                        ])
+                                        ->schema([
+                                            TextEntry::make('amount')->hiddenLabel(),
+                                            TextEntry::make('method')->hiddenLabel(),
+                                            TextEntry::make('status')->hiddenLabel(),
+                                            TextEntry::make('attempted_at')->hiddenLabel(),
+                                            TextEntry::make('why')->hiddenLabel(),
+                                        ]),
+                                ]),
+                            // Refunds R2b (shipping-domain-design.md §7.2.5, §7.2.17): nothing at all (no empty box)
+                            // for an order that has no refund; otherwise the four figures and one block per refund.
+                            Section::make(fn (OrderModel $record): string => __('orders.refunds.heading_count', ['count' => count(static::refundsView($record)['rows'])]))
+                                ->columnSpanFull()
+                                ->contained(false)
+                                ->compact()
+                                ->collapsible()
+                                ->collapsed()
+                                ->visible(fn (OrderModel $record): bool => static::refundsView($record)['rows'] !== [])
+                                ->schema(fn (OrderModel $record): array => static::compactType(static::refundsSchema($record))),
                         ])
                         // COUR-3a.1: the waybill number is typed HERE, beside the number it sets (like «Редактиране» sits in its own section), not in the
                         // page's Actions menu: that menu holds the actions that change the order's status or its money.
                         ->headerActions([static::recordTrackingAction()])
-                        ->columns(1),
+                        ->columns(['default' => 1, 'md' => 2]),
                     Section::make(__('orders.sections.lines'))
                         ->compact()
                         ->schema([
@@ -761,171 +863,6 @@ class OrderResource extends Resource
                         // resolved by InteractsWithActions::resolveSchemaComponentAction()).
                         // Every test drives it through that same context.
                         ->headerActions([static::editAction()]),
-                    Section::make(__('orders.sections.payment'))
-                        ->compact()
-                        ->schema([
-                            TextEntry::make('payment_method')
-                                ->label(__('orders.fields.payment_method'))
-                                ->getStateUsing(function (OrderModel $record): string {
-                                    $payment = static::forOrder($record)->latestPayment;
-
-                                    return $payment !== null
-                                        ? static::optionLabel('payment_method', $payment->method())
-                                        : __('orders.no_payment');
-                                }),
-                            TextEntry::make('payment_status')
-                                ->label(__('orders.fields.payment_method_status'))
-                                ->badge()
-                                ->visible(fn (OrderModel $record): bool => static::forOrder($record)->latestPayment !== null)
-                                // Not just a defensive null-check — getStateUsing()
-                                // closures are not guaranteed to be skipped just
-                                // because ->visible() returned false (Filament
-                                // may still evaluate state internally), so this
-                                // reads defensively rather than trusting the
-                                // sibling ->visible() call above alone.
-                                ->getStateUsing(function (OrderModel $record): string {
-                                    $payment = static::forOrder($record)->latestPayment;
-
-                                    return $payment !== null
-                                        ? static::optionLabel('payment_status', $payment->status()->value)
-                                        : __('orders.no_payment');
-                                }),
-                            // §8.4's hole, closed (stage 7c-1): before these two
-                            // entries, NOT ONE fact in this section changed when
-                            // "Mark as received" ran — the section kept rendering
-                            // "Pending" and nothing moved at all, which reads like a
-                            // failed click. Both read the SAME forOrder() call every
-                            // other closure here makes, off the same Payment object,
-                            // so neither adds a query: the reader's own payment read
-                            // already carries the columns §4/§7.3 added, because
-                            // OrderAdminOrderView::latestPayment is the domain
-                            // Payment itself, not a copy of a few of its fields
-                            // (§8.4 puts it as "that DTO's latest-payment part gains
-                            // confirmedAt and voidedAt" — this DTO's latest-payment
-                            // part IS the aggregate that already exposes both, so the
-                            // intent is met without a second home for the two dates).
-                            //
-                            // IS "SETTLED" THE PREDICATE R8/R9 CALL? LITERALLY:
-                            // Payment::isSettled() is the one place §11 item 17 puts
-                            // "money is held" (§4.1), so this badge cannot disagree
-                            // with the guard that decides whether the order may ship
-                            // or how much may be refunded. It stays a SEPARATE entry
-                            // from payment_status on purpose: that one says exactly
-                            // what the adapter said (§4.2's whole argument, including
-                            // a raw value nothing here recognises), this one says
-                            // whether money is held — a captured row is settled with
-                            // no confirmation ever recorded, and only the pair can
-                            // say both facts at once.
-                            //
-                            // A BADGE ONLY FOR THE POSITIVE FACT, AND NO COLOUR
-                            // ANYWHERE. ->badge() takes a closure, so "settled" wears
-                            // a badge and the not-recorded case is a plain sentence —
-                            // §4.5 requires exactly that: the money stated as not
-                            // recorded, "no computed 'unpaid' badge" (§3 item 3) and
-                            // "no silence either". No ->color() for either state,
-                            // matching payment_status' own bare badge above: a green
-                            // "settled" beside a colourless "Captured" would rank two
-                            // facts §4.2 deliberately keeps side by side, and the
-                            // colour would say nothing the words do not.
-                            //
-                            // VISIBLE WHENEVER A PAYMENT ROW EXISTS — including the
-                            // COD delivery that could not confirm anything (§4.5's
-                            // first face), where it reads "Money not recorded" rather
-                            // than vanishing. For an order with NO payment row at
-                            // all, the two entries above already say it in this
-                            // page's own established words (orders.no_payment on
-                            // method and status), so this one has no subject to speak
-                            // about and stays hidden instead of repeating it a third
-                            // time. getStateUsing() still reads defensively, like the
-                            // sibling above: Filament may evaluate state itself.
-                            TextEntry::make('payment_settled')
-                                ->label(__('orders.fields.payment_settled'))
-                                ->badge(fn (OrderModel $record): bool => static::forOrder($record)->latestPayment?->isSettled() === true)
-                                ->visible(fn (OrderModel $record): bool => static::forOrder($record)->latestPayment !== null)
-                                ->getStateUsing(function (OrderModel $record): string {
-                                    $payment = static::forOrder($record)->latestPayment;
-
-                                    return $payment !== null && $payment->isSettled()
-                                        ? __('orders.payment_settled_yes')
-                                        : __('orders.payment_settled_no');
-                                }),
-                            // The instant §4.1's confirm() ran — NOT attemptedAt()
-                            // (when the adapter answered) and not the payment's
-                            // placement: the same honest, narrower claim Payment's
-                            // own confirmedAt() docblock makes, in this section's own
-                            // timestamp format. Hidden when NULL, the ordinary state
-                            // of an online-captured or still-pending payment — the
-                            // entry states a fact, it does not stand in for a missing
-                            // one ('—' would claim a record exists).
-                            //
-                            // The confirmation ACTION needs nothing here: it is
-                            // already hidden once the payment stops being confirmable
-                            // (markAsReceivedAction()'s own ->visible(), which
-                            // isConfirmable() makes false the moment confirmedAt is
-                            // set), so §8.4's "the button's absence is the correct
-                            // state, not a missing feature" holds today — this entry
-                            // is what turns that absence from silence into a
-                            // statement.
-                            TextEntry::make('payment_confirmed_at')
-                                ->label(__('orders.fields.payment_confirmed_at'))
-                                ->visible(fn (OrderModel $record): bool => static::forOrder($record)->latestPayment?->confirmedAt() !== null)
-                                ->getStateUsing(fn (OrderModel $record): ?string => static::forOrder($record)->latestPayment?->confirmedAt()?->format('Y-m-d H:i')),
-                            TextEntry::make('provider_reference')
-                                ->label(__('orders.fields.provider_reference'))
-                                ->visible(fn (OrderModel $record): bool => static::forOrder($record)->latestPayment?->providerReference() !== null)
-                                ->getStateUsing(fn (OrderModel $record): ?string => static::forOrder($record)->latestPayment?->providerReference()),
-                            TextEntry::make('failure_reason')
-                                ->label(__('orders.fields.failure_reason'))
-                                ->visible(fn (OrderModel $record): bool => static::forOrder($record)->latestPayment?->failureReason() !== null)
-                                ->getStateUsing(fn (OrderModel $record): ?string => static::forOrder($record)->latestPayment?->failureReason()),
-                            TextEntry::make('attempted_at')
-                                ->label(__('orders.fields.attempted_at'))
-                                ->visible(fn (OrderModel $record): bool => static::forOrder($record)->latestPayment?->attemptedAt() !== null)
-                                ->getStateUsing(fn (OrderModel $record): ?string => static::forOrder($record)->latestPayment?->attemptedAt()?->format('Y-m-d H:i')),
-                        ])
-                        // D3 (tightened): columns(4), matching Summary's own
-                        // density (id/placed_at/status/channel, one row of 4) —
-                        // not one fact per full-width row.
-                        ->columns(3),
-                    // Refunds R4a-4: the bank transfers received (a bank-transfer latest payment only).
-                    PaymentReceiptDialog::section(),
-                    // Every payment that is NOT the current one, collapsed by default so
-                    // the everyday view stays quiet. It replaces the old "N attempts"
-                    // count, which added a customer's genuine retries to the reissues an
-                    // edit or a return causes and so said nothing true. Hidden outright
-                    // when there is nothing to disclose (an order with one payment).
-                    Section::make(__('orders.payment_history.heading'))
-                        ->compact()
-                        ->collapsible()
-                        ->collapsed()
-                        ->visible(fn (OrderModel $record): bool => static::paymentHistoryRows($record) !== [])
-                        ->schema([
-                            RepeatableEntry::make('payment_history')
-                                ->hiddenLabel()
-                                ->getStateUsing(fn (OrderModel $record): array => static::paymentHistoryRows($record))
-                                ->table([
-                                    RepeatableTableColumn::make(__('orders.payment_history.amount')),
-                                    RepeatableTableColumn::make(__('orders.fields.payment_method')),
-                                    RepeatableTableColumn::make(__('orders.fields.payment_status')),
-                                    RepeatableTableColumn::make(__('orders.fields.attempted_at')),
-                                    RepeatableTableColumn::make(__('orders.payment_history.why')),
-                                ])
-                                ->schema([
-                                    TextEntry::make('amount')->hiddenLabel(),
-                                    TextEntry::make('method')->hiddenLabel(),
-                                    TextEntry::make('status')->hiddenLabel(),
-                                    TextEntry::make('attempted_at')->hiddenLabel(),
-                                    TextEntry::make('why')->hiddenLabel(),
-                                ]),
-                        ]),
-                    // Refunds R2b (shipping-domain-design.md §7.2.5, §7.2.17): nothing at all (no empty box)
-                    // for an order that has no refund; otherwise the four figures and one block per refund.
-                    Section::make(fn (OrderModel $record): string => __('orders.refunds.heading_count', ['count' => count(static::refundsView($record)['rows'])]))
-                        ->compact()
-                        ->collapsible()
-                        ->collapsed()
-                        ->visible(fn (OrderModel $record): bool => static::refundsView($record)['rows'] !== [])
-                        ->schema(fn (OrderModel $record): array => static::compactType(static::refundsSchema($record))),
                     ])->columnSpan(['lg' => 2]),
                     Group::make([
                     // COUR-3a.5: «Товарителница / ваучер» — only for an order whose courier creates the waybill with one click (no block for a manual courier).
@@ -1035,11 +972,6 @@ class OrderResource extends Resource
                                 ->inlineLabel()
                                 ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
                                 ->getStateUsing(fn (OrderModel $record): string => static::consentText($record)),
-                            TextEntry::make('ctx_confirmation_requested')
-                                ->label(__('orders.context.fields.confirmation_requested'))
-                                ->inlineLabel()
-                                ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
-                                ->getStateUsing(fn (OrderModel $record): string => static::contextText(static::context($record)->confirmationRequested)),
                             TextEntry::make('ctx_call_before_shipping')
                                 ->label(__('orders.context.fields.call_before_shipping'))
                                 ->inlineLabel()
@@ -1238,6 +1170,33 @@ class OrderResource extends Resource
         }
 
         return is_array($children['default'] ?? null) ? $children['default'] : [];
+    }
+
+    /** «Received» / «Not received»; a bank transfer's partial, over or accepted-mismatch wording is kept. A failed or voided payment is not received. */
+    private static function paymentReceivedText(OrderModel $record): string
+    {
+        $payment = static::forOrder($record)->latestPayment;
+
+        if ($payment === null || $payment->status() === PaymentStatus::FAILED || $payment->isVoided()) {
+            return __('orders.payment_settled_no');
+        }
+
+        $state = PaymentReceiptDialog::paymentState($record, fn (string $status): string => static::optionLabel('payment_status', $status));
+
+        return match ($state) {
+            __('orders.payment_state.paid') => __('orders.payment_settled_yes'),
+            __('orders.payment_state.awaiting') => __('orders.payment_settled_no'),
+            default => $state,
+        };
+    }
+
+    /** Does the payment's method have a real gateway? Asked of the method's own registered descriptor (its flow), never of method names. An unregistered method has none known. */
+    private static function hasGateway(OrderModel $record): bool
+    {
+        $payment = static::forOrder($record)->latestPayment;
+        $descriptor = $payment === null ? null : app(PaymentMethodRegistry::class)->find($payment->method());
+
+        return $descriptor !== null && $descriptor->flow !== PaymentFlow::OFFLINE;
     }
 
     /** The muted style of the page's SECONDARY level of text (labels' companions: dates, references, SKU, unit prices). */
@@ -1463,7 +1422,6 @@ class OrderResource extends Resource
             $geo = OrderDeliveryGeo::forPickup($record->country, $record->settlement);
 
             $lines = [
-                $text(__('orders.fields.carrier_code').': '.(app(\App\Couriers\CourierDirectory::class)->displayName($record->carrier_code) ?? $na)),
                 // The courier's id of the point: only when the order has one (a DESCRIBED point, typed by the customer, has none).
                 filled($record->pickup_point_reference) ? $text(__('orders.fields.pickup_point_reference').': '.$record->pickup_point_reference) : null,
                 // The office as the customer saw it (stage 4f display snapshot), only when the order stored it.

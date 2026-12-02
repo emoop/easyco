@@ -142,3 +142,24 @@
 .vb .info-hint-bubble {
     max-width: min(280px, calc(100vw - 2rem));
 }
+
+/* ORD-UI-2: dark mode. The size choices, the copy button and the warning box had light backgrounds only (their text was unreadable on dark). */
+.dark .vb-size,
+.dark .vb-copy-btn {
+    background: var(--gray-900);
+    border-color: var(--gray-700);
+    color: var(--gray-100);
+}
+
+.dark .vb-size:has(input:checked) {
+    border-color: var(--primary-500);
+    background: var(--gray-800);
+    color: var(--primary-300);
+}
+
+.dark .vb-warn {
+    border-color: var(--warning-700, #b45309);
+    background: var(--gray-900);
+    color: var(--gray-100);
+}
+

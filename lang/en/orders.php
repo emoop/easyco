@@ -70,6 +70,7 @@ return [
         // '<participle> at' shape for the instant §4.1's confirm() ran.
         'payment_settled' => 'Money received',
         'payment_confirmed_at' => 'Received at',
+        'payment_row' => 'Payment',
         'occurred_at' => 'Date',
         'event_type' => 'Event',
         'from_status' => 'From',
@@ -737,8 +738,8 @@ return [
     // computed 'unpaid' badge, because a payment row with no confirmation can
     // just as truthfully be a COD delivery that never had to confirm (§3
     // item 3 — "no computed 'unpaid' badge — but no silence either").
-    'payment_settled_yes' => 'Yes',
-    'payment_settled_no' => 'No',
+    'payment_settled_yes' => 'Received',
+    'payment_settled_no' => 'Not received',
     'payment_history' => [
         'heading' => 'Payment history',
         'amount' => 'Amount',

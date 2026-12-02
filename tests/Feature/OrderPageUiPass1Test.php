@@ -405,8 +405,8 @@ class OrderPageUiPass1Test extends TestCase
 
         $this->page($order)
             ->assertSee('Paid, mismatch accepted (90.00 of 100.00 EUR)')
-            ->assertSee(__('orders.fields.payment_method_status'))
-            ->assertSee(__('orders.fields.payment_settled'));
+            ->assertDontSee(__('orders.fields.payment_method_status'))   // ORD-UI-2: no gateway for a bank transfer
+            ->assertSee(__('orders.fields.payment_row'));
     }
 
     public function test_the_state_of_cash_on_delivery_and_of_a_failed_or_voided_payment(): void
@@ -428,26 +428,26 @@ class OrderPageUiPass1Test extends TestCase
         $this->assertSame('adapter:failed', $this->state($failedOrder));
     }
 
-    public function test_the_payment_section_has_the_technical_status_and_money_received_yes_or_no(): void
+    public function test_the_merged_card_says_received_or_not_and_hides_the_method_status_without_a_gateway(): void
     {
         $bank = $this->bankOrder();
         $paid = $this->bankOrder();
         $this->receive($paid, 10000);
 
-        foreach (['en' => ['Status from the payment method', 'Money received', 'Yes', 'No'], 'bg' => ['Статус от платежния метод', 'Парите са получени', 'Да', 'Не']] as $locale => [$technical, $received, $yes, $no]) {
+        foreach (['en' => ['Status from the payment method', 'Payment', 'Received', 'Not received'], 'bg' => ['Статус от платежния метод', 'Плащане', 'Получени', 'Не са получени']] as $locale => [$technical, $received, $yes, $no]) {
             App::setLocale($locale);
 
             $this->assertSame($technical, __('orders.fields.payment_method_status'));
-            $this->assertSame($received, __('orders.fields.payment_settled'));
+            $this->assertSame($received, __('orders.fields.payment_row'));
             $this->assertSame($yes, __('orders.payment_settled_yes'));
             $this->assertSame($no, __('orders.payment_settled_no'));
 
             $notReceived = preg_replace('/\s+/', ' ', $this->page($bank)->html());
-            $this->assertStringContainsString($technical, $notReceived);
-            $this->assertMatchesRegularExpression('/'.preg_quote($received, '/').'.{0,600}?>\s*'.preg_quote($no, '/').'\s*</us', $notReceived);
+            $this->assertStringNotContainsString($technical, $notReceived, 'ORD-UI-2: a method with no gateway shows no method status');
+            $this->assertMatchesRegularExpression('/>\s*'.preg_quote($received, '/').'\s*<.{0,600}?>\s*'.preg_quote($no, '/').'\s*</us', $notReceived);
 
             $isReceived = preg_replace('/\s+/', ' ', $this->page($paid)->html());
-            $this->assertMatchesRegularExpression('/'.preg_quote($received, '/').'.{0,600}?>\s*'.preg_quote($yes, '/').'\s*</us', $isReceived);
+            $this->assertMatchesRegularExpression('/>\s*'.preg_quote($received, '/').'\s*<.{0,600}?>\s*'.preg_quote($yes, '/').'\s*</us', $isReceived);
         }
     }
 
