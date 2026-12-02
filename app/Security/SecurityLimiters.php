@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Route;
  *    itself, during ITS boot, and a second «custom» update route on the same path would never be matched, so the stock route is left alone and the group does the job (it
  *    also works with a cached route table).
  *  - `csp-report`: POST /csp-report, 30 per minute per IP.
+ *  - `voucher-label` (COUR-3a.7): GET admin/orders/{order}/voucher-label, `security.voucher_label_per_minute` (20) per member of staff.
  *  - `privacy-confirm` (ACC-4d): POST /account/privacy/confirm, `privacy.confirm_per_minute` (10) per IP; the refusal is a no-store HTML 429.
  */
 final class SecurityLimiters
@@ -38,6 +39,13 @@ final class SecurityLimiters
                 429,
                 $headers + ['Cache-Control' => 'no-store, private', 'X-Robots-Tag' => 'noindex', 'Content-Type' => 'text/html; charset=UTF-8'],
             )));
+
+        // COUR-3a.7: every press of the label link asks the courier for the label, so it is limited per member of staff
+        RateLimiter::for('voucher-label', static function (Request $request): Limit {
+            $staff = Auth::guard('staff')->id();
+
+            return Limit::perMinute((int) config('security.voucher_label_per_minute', 20))->by('voucher-label|'.($staff !== null ? 'staff:'.$staff : 'ip:'.$request->ip()));
+        });
 
         Route::pushMiddlewareToGroup('web', ThrottleLivewireUpdates::class);
     }

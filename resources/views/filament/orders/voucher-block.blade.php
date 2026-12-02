@@ -62,7 +62,8 @@
         </dl>
         @if ($manage)
             <div class="vb-actions">
-                <x-filament::button size="sm" color="gray" wire:click="downloadVoucherLabel" wire:loading.attr="disabled" wire:target="downloadVoucherLabel" data-voucher-label>
+                {{-- COUR-3a.7: a real link, so the label opens in a new tab straight from the click (no popup blocker) and is printed from the browser's viewer --}}
+                <x-filament::button size="sm" color="gray" tag="a" :href="route('filament.admin.orders.voucher-label', ['order' => $page->record->getKey()])" target="_blank" rel="noopener noreferrer" data-voucher-label>
                     {{ __('shipments.block.label') }}
                 </x-filament::button>
                 {{ $page->cancelVoucherAction }}

@@ -16,7 +16,6 @@ use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 use Filament\Support\Facades\FilamentView;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Support\HtmlString;
@@ -155,34 +154,6 @@ class ViewOrder extends ViewRecord
         }
 
         $this->voucherNotify($result);
-    }
-
-    public function downloadVoucherLabel(): ?StreamedResponse
-    {
-        $this->authorizeVoucher();
-
-        $shipment = $this->liveVoucher();
-
-        if ($shipment === null || $shipment->state() !== ShipmentState::CREATED) {
-            $this->voucherNotify(ShipmentResult::refused(ShipmentResult::REFUSAL_NOT_CREATED));
-
-            return null;
-        }
-
-        $result = app(ShipmentService::class)->label((string) $shipment->id());
-
-        if ($result->kind !== ShipmentResult::LABEL || $result->label === null) {
-            $this->voucherNotify($result);
-
-            return null;
-        }
-
-        $bytes = $result->label->pdf;
-
-        // streamed from memory: nothing is written to disk, not even a temporary file
-        return response()->streamDownload(static function () use ($bytes): void {
-            echo $bytes;
-        }, 'voucher-'.preg_replace('/[^A-Za-z0-9_-]/', '', (string) $shipment->trackingNumber()).'.pdf', ['Content-Type' => 'application/pdf']);
     }
 
     /** «Провери при BOX NOW»: ONE lookup for an unknown (or a `requesting` that is old enough) voucher. */
