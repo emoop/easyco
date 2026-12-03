@@ -110,6 +110,7 @@ return [
         'generic' => 'Something went wrong and the voucher could not be processed. Try again; if it keeps happening, contact support.',
         'order_not_found' => 'The order was not found. Reload the page.',
         'order_not_confirmed' => 'A voucher is created only for a confirmed order. Confirm the order and try again.',
+        'order_changed' => 'The order was changed while the voucher was being prepared. Open the order again.',
         'bank_transfer_unpaid' => 'The order is paid by bank transfer and the payment is not settled yet. Wait for the payment and try again.',
         'courier_not_ready' => 'BOX NOW is not ready. Check in Couriers → BOX NOW that it is switched on and its connection details are filled in.',
         'not_configured' => 'The BOX NOW connection details are missing or cannot be read. Enter them again in Couriers → BOX NOW.',

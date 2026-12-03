@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Couriers\PickupPointChoice;
 use App\Enums\OrderEventType;
 use App\Services\Exceptions\PromotionNoLongerValidException;
 use App\Services\Exceptions\SaleLineOrderReconciliationException;
@@ -46,6 +47,7 @@ use InvalidArgumentException;
  *      resolve each resulting line's promotionDiscountShare
  *   6  OrderLineEditor::apply() — the ledger, stock (or nothing, for a delivery-only edit)
  *   7  totals recomputed FROM the resulting lines -> Order::reviseTotals()/reviseDelivery()/bumpEditRevision()
+ *      (and the order_pickup_points row goes when the delivery type, courier or point reference changed)
  *   8  redemption release / new redemption
  *   9  the payment: void-and-reissue a pending one for the new total
  *   10 one order_events(EDITED) row
@@ -261,6 +263,10 @@ final class OrderEditor
         $order->reviseTotals($subtotal, $discount, $plan['appliedCode']);
         $total = $order->total();
 
+        // Where the parcel goes, as far as the point snapshot is concerned (a recipient or phone change does not move it).
+        $destination = static fn (Order $o): array => [$o->deliveryType(), $o->carrierCode(), $o->pickupPointReference()];
+        $before = $destination($order);
+
         if ($delivery !== null) {
             $order->reviseDelivery(
                 deliveryType: $delivery->deliveryType,
@@ -285,6 +291,11 @@ final class OrderEditor
         $order->bumpEditRevision();
 
         $this->orders->save($order);
+
+        // A moved order must not keep its old point: the voucher and the «office closed» flag read that row.
+        if ($destination($order) !== $before) {
+            PickupPointChoice::forget($orderId);
+        }
 
         // 8. Promotion redemption bookkeeping.
         if ($plan['releaseRedemption']) {

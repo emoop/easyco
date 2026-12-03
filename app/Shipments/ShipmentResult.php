@@ -46,6 +46,9 @@ final class ShipmentResult
 
     public const REFUSAL_ORDER_NOT_CONFIRMED = 'order_not_confirmed';
 
+    /** The order was edited between the moment it was read for the voucher and the moment the attempt would be written. Nothing was called. */
+    public const REFUSAL_ORDER_CHANGED = 'order_changed';
+
     public const REFUSAL_BANK_TRANSFER_UNPAID = 'bank_transfer_unpaid';
 
     public const REFUSAL_COURIER_NOT_READY = 'courier_not_ready';

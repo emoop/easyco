@@ -34,6 +34,7 @@ use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Tests\Concerns\BuildsRefundableOrders;
 use Tests\Concerns\EnablesBoxNow;
+use Tests\Concerns\MakesPickupPointOrders;
 use Tests\Feature\Mail\ActsAsMailStaff;
 use Tests\TestCase;
 
@@ -46,6 +47,7 @@ class OrderVoucherBlockTest extends TestCase
     use ActsAsMailStaff;
     use BuildsRefundableOrders;
     use EnablesBoxNow;
+    use MakesPickupPointOrders;
     use RefreshDatabase;
 
     private FakeVoucherGateway $gateway;
@@ -79,6 +81,7 @@ class OrderVoucherBlockTest extends TestCase
     {
         $orderId = $this->refundableOrder([['quantity' => 1, 'unit' => 2550]], status: $o['status'] ?? OrderStatus::CONFIRMED, settle: false)['orderId'];
 
+        $this->deliverToPickupPoint($orderId);
         DB::table('order_pickup_points')->insert([
             'order_id' => $orderId, 'point_id' => null, 'carrier_code' => 'boxnow', 'external_ref' => '5365', 'kind' => 'locker',
             'name' => 'Test Locker 1', 'address_line' => 'Test street 1', 'settlement_name' => 'Sofia', 'postcode' => '1000', 'created_at' => now(),

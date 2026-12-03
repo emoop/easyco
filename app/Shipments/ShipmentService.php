@@ -40,7 +40,8 @@ use Throwable;
  * (the state machine and the store) and a courier's voucher gateway. It lives in app/ because the packages never import each other (rule 9).
  *
  * WHAT IT DOES, always in this order:
- *   create():  local checks (no row) -> ONE short transaction writes the attempt `requesting` with its request snapshot BEFORE the call -> the gateway is
+ *   create():  local checks (no row) -> ONE short transaction locks the order, refuses `order_changed` if it was edited since it was read, and writes the
+ *              attempt `requesting` with its request snapshot BEFORE the call -> the gateway is
  *              called ONCE, OUTSIDE any transaction, never retried here -> ONE transaction records the outcome through the aggregate's moves
  *              (created / failed / unknown) -> the order's tracking number -> hooks (after commit, ids and closed codes only).
  *   resolveUnknown():  ONE read lookup by our reference with the prefix stored with the shipment; found -> `created`; nothing found or a failed lookup -> the
@@ -145,12 +146,21 @@ final class ShipmentService
         for ($try = 0; $try < self::LIVE_GUARD_TRIES; $try++) {
             try {
                 return DB::transaction(function () use ($draft, $staffId): Shipment {
+                    // The order's row lock FIRST, the one an edit takes: either the edit sees this live attempt, or this sees the edit's new revision.
+                    $revision = DB::table('orders')->where('id', $draft->orderId)->lockForUpdate()->value('edit_revision');
+
+                    if ($revision === null || (int) $revision !== $draft->orderRevision) {
+                        throw new ShipmentRefusedException(ShipmentResult::REFUSAL_ORDER_CHANGED);
+                    }
+
                     $attempt = $this->shipments->nextAttemptFor($draft->orderId);
                     $shipment = Shipment::request($draft->orderId, $attempt, $draft->carrierCode, $draft->toSpec($attempt), $staffId, $this->now());
                     $this->shipments->save($shipment);
 
                     return $shipment;
                 });
+            } catch (ShipmentRefusedException $e) {
+                return ShipmentResult::refused($e->reason);
             } catch (ShipmentConflictException $e) {
                 if ($e->reason === ShipmentConflictException::LIVE_EXISTS) {
                     return ShipmentResult::refused(ShipmentResult::REFUSAL_ALREADY_LIVE, $this->shipments->findLiveByOrderId($draft->orderId));

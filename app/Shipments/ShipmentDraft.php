@@ -20,6 +20,8 @@ final class ShipmentDraft
 
     public function __construct(
         public readonly string $orderId,
+        /** The order's edit_revision when it was read for this draft: the attempt is opened only while it is still the order's (`order_changed`). */
+        public readonly int $orderRevision,
         public readonly string $carrierCode,
         public readonly string $currency,
         public readonly string $recipientName,

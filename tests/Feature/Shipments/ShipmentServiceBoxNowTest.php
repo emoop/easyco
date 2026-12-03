@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Tests\Concerns\BuildsRefundableOrders;
 use Tests\Concerns\EnablesBoxNow;
+use Tests\Concerns\MakesPickupPointOrders;
 use Tests\TestCase;
 
 /**
@@ -31,6 +32,7 @@ class ShipmentServiceBoxNowTest extends TestCase
 {
     use BuildsRefundableOrders;
     use EnablesBoxNow;
+    use MakesPickupPointOrders;
     use RefreshDatabase;
 
     private const SENDER = ['sender_name' => 'Shop Test Ltd', 'sender_phone' => '+359 2 123 4567', 'sender_email' => 'shop@example.test'];
@@ -46,6 +48,7 @@ class ShipmentServiceBoxNowTest extends TestCase
     private function order(): string
     {
         $orderId = $this->refundableOrder([['quantity' => 1, 'unit' => 2550]], status: OrderStatus::CONFIRMED, settle: false)['orderId'];
+        $this->deliverToPickupPoint($orderId);
         DB::table('order_pickup_points')->insert([
             'order_id' => $orderId, 'point_id' => null, 'carrier_code' => 'boxnow', 'external_ref' => '5365', 'kind' => 'locker',
             'name' => 'Test Locker 1', 'address_line' => 'Test street 1', 'settlement_name' => 'Sofia', 'postcode' => '1000', 'created_at' => now(),
