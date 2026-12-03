@@ -8,6 +8,7 @@ use EasyCo\Address\Address;
 use EasyCo\Address\Contracts\AddressRepository;
 use EasyCo\Address\Enums\AddressDeliveryType;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Resolves the Address for a checkout, per checkout-domain-design.md §8.4.
@@ -24,8 +25,9 @@ use Illuminate\Support\Facades\Log;
  *   fresh address. A guest's is saved as a row of its own.
  *   CHK-PP-2: an account's book holds STREET addresses only, so a
  *   signed-in customer's office / locker destination is NOT saved (the
- *   order carries its own snapshot, address_id stays null), and a street
- *   address saved here never becomes the default by itself.
+ *   order carries its own snapshot, address_id stays null). A street
+ *   address saved here becomes the default only when the account has no
+ *   default street address (CHK-PP-3; the repository decides).
  *
  * Same shape/staging as App\Services\ClientResolver: a small, standalone
  * app-layer service, not yet wired into any Checkout orchestration
@@ -46,13 +48,19 @@ class AddressResolver
      *   this id exists, or it belongs to a different account than
      *   $accountId — both cases throw the exact same exception with the
      *   exact same message, never revealing which one happened.
+     * @throws ValidationException when $refusePickupPoint and the row is a
+     *   stored office or locker (CHK-PP-3: checkout; the quote does not ask).
      */
-    public function resolveExisting(string $addressId, string $accountId): Address
+    public function resolveExisting(string $addressId, string $accountId, bool $refusePickupPoint = false): Address
     {
         $address = $this->addresses->findById($addressId);
 
         if ($address === null || $address->accountId() !== $accountId) {
             throw new AddressNotFoundForCheckoutException($addressId);
+        }
+
+        if ($refusePickupPoint && $address->deliveryType() === AddressDeliveryType::PICKUP_POINT) {
+            throw ValidationException::withMessages(['address_id' => [__('checkout.address_is_pickup_point')]]);
         }
 
         // A historical pickup-point address saved before D1 has no country; an
@@ -133,7 +141,7 @@ class AddressResolver
             }
         }
 
-        $this->addresses->save($address, mayBecomeDefault: $accountId === null);
+        $this->addresses->save($address);
 
         return $address;
     }

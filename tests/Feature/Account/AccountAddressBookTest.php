@@ -324,7 +324,7 @@ class AccountAddressBookTest extends TestCase
 
         $this->placeOrder();
         $id = (int) DB::table('addresses')->where('account_id', $me->getKey())->value('id');
-        $this->assertNull($this->defaultIdOf($me), 'CHK-PP-2: not even the first address saved by checkout becomes the default by itself');
+        $this->assertSame($id, $this->defaultIdOf($me), 'CHK-PP-3: the first address saved by checkout becomes the default');
         DB::table('addresses')->where('id', $id)->update(['updated_at' => '2026-01-01 00:00:00']);
 
         $orderId = $this->placeOrder(typed: ['city' => '  SOFIA ', 'postal_code' => '1000', 'address_line_1' => 'vitosha   blvd 1']);
@@ -335,7 +335,39 @@ class AccountAddressBookTest extends TestCase
 
         $this->placeOrder(typed: ['address_line_1' => 'Another street 5']);
         $this->assertSame(2, DB::table('addresses')->where('account_id', $me->getKey())->count(), 'a different address is a new row');
-        $this->assertNull($this->defaultIdOf($me), 'the default is only what the customer sets');
+        $this->assertSame($id, $this->defaultIdOf($me), 'the second one does not take the default');
+    }
+
+    /** CHK-PP-3: another request sets a default between our look and our write: one default stays, nothing throws */
+    public function test_two_concurrent_first_saves_leave_exactly_one_default(): void
+    {
+        $me = $this->me();
+        $other = null;
+        DB::listen(function ($query) use ($me, &$other): void {
+            if ($other === null && str_starts_with($query->sql, 'select') && str_contains($query->sql, 'default_marker') && str_contains($query->sql, 'delivery_type') && str_ends_with($query->sql, 'limit 1')) {
+                $other = 0;
+                $other = $this->rawAddress($me, line: 'Other request 1', marker: 1);
+            }
+        });
+
+        $this->placeOrder();
+
+        $this->assertNotNull($other, 'the competing save ran');
+        $this->assertSame(2, DB::table('addresses')->where('account_id', $me->getKey())->count());
+        $this->assertSame($other, $this->defaultIdOf($me));
+    }
+
+    /** CHK-PP-3: a marker left on an old pick-up row is not a default of the book */
+    public function test_a_default_left_on_a_stored_pick_up_row_passes_to_the_first_street_address(): void
+    {
+        $me = $this->me();
+        $point = $this->rawAddress($me, marker: 1);
+        DB::table('addresses')->where('id', $point)->update(['delivery_type' => 'pickup_point', 'city' => null, 'postal_code' => null, 'address_line_1' => null, 'carrier_code' => 'speedy', 'settlement' => 'Sofia', 'pickup_point_address' => 'Old office']);
+
+        $this->placeOrder(typed: ['address_line_1' => 'First street 1']);
+
+        $this->assertSame((int) DB::table('addresses')->where('address_line_1', 'First street 1')->value('id'), $this->defaultIdOf($me));
+        $this->assertSame(1, DB::table('addresses')->where('account_id', $me->getKey())->whereNotNull('default_marker')->count());
     }
 
     public function test_a_new_street_address_from_checkout_does_not_move_the_default_the_customer_set(): void
@@ -463,7 +495,7 @@ class AccountAddressBookTest extends TestCase
     // ---- the query-count pins of a LOGGED-IN checkout with a typed address (the guest pin, 63, is CheckoutHardeningTest's) -------
 
     /**
-     * Pins (measured, ACC-2b follow-up). Address-table queries: NEW = select + insert (2; CHK-PP-2: no default statement), REUSED = select + touch (2),
+     * Pins (measured, ACC-2b follow-up). Address-table queries: NEW with no default yet = select + insert + default look-up + default write (4, CHK-PP-3), REUSED = select + touch (2),
      * AT THE CAP = the select only (1). EXPLAIN of the dedupe select (`where account_id = ? order by default_marker is null, id`): type=ref,
      * key=addr_account_default_unique (the account_id prefix of the unique index; addr_account_id_index is the other candidate), rows=1 here,
      * Using filesort over the account's handful of rows (the cap is 20): an index range, never a table scan.
@@ -472,7 +504,7 @@ class AccountAddressBookTest extends TestCase
     {
         $me = $this->me();
 
-        // NEW: the account has no address yet, so the checkout inserts one (never as the default)
+        // NEW: the account has no address yet, so the checkout inserts one and makes it the default
         $new = $this->measuredCheckout();
         $this->assertSame(1, DB::table('addresses')->where('account_id', $me->getKey())->count());
 
@@ -488,8 +520,8 @@ class AccountAddressBookTest extends TestCase
         $cap = $this->measuredCheckout(['address_line_1' => 'The 21st street 21']);
         $this->assertSame(20, DB::table('addresses')->where('account_id', $me->getKey())->count());
 
-        $this->assertSame([2, 2, 1], [count($new['address']), count($reused['address']), count($cap['address'])], 'queries on `addresses`: new, reused, at the cap');
-        $this->assertSame(59, $new['total'], 'logged-in typed checkout, NEW address: 59 total (measured; the guest pin, 63, is a different scenario and stays in CheckoutHardeningTest)');
+        $this->assertSame([4, 2, 1], [count($new['address']), count($reused['address']), count($cap['address'])], 'queries on `addresses`: new, reused, at the cap');
+        $this->assertSame(61, $new['total'], 'logged-in typed checkout, NEW first address: 61 total (measured; the guest pin, 63, is a different scenario and stays in CheckoutHardeningTest)');
         $this->assertSame(57, $reused['total'], 'REUSED address: 57 total (select + touch)');
         $this->assertSame(56, $cap['total'], 'AT THE CAP: 56 total (the select only, no write)');
     }

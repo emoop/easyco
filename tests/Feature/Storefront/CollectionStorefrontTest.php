@@ -223,7 +223,9 @@ class CollectionStorefrontTest extends TestCase
         foreach (CatalogSubjectKind::cases() as $kind) {
             $old = DB::pretend(fn () => $facetLegacy[$kind->value](DB::table('catalog_products')));
             $new = DB::pretend(fn () => $kind->facetIds(DB::table('catalog_products')));
-            $this->assertSame($old, $new, $kind->value.': facet');
+            // query and bindings only: the log's `time` differs from run to run
+            $statements = static fn (array $log): array => array_map(static fn (array $entry): array => [$entry['query'], $entry['bindings']], $log);
+            $this->assertSame($statements($old), $statements($new), $kind->value.': facet');
 
             $table = ['brand' => 'catalog_brands', 'season' => 'catalog_seasons', 'tag' => 'catalog_tags', 'collection' => 'catalog_collections'][$kind->value];
             $this->assertSame($table, $kind->table());

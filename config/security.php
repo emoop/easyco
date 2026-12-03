@@ -37,6 +37,9 @@ return [
 
     'livewire_per_minute' => 300,
 
+    // courier label views per member of staff per minute (the `voucher-label` limiter)
+    'voucher_label_per_minute' => 20,
+
     'csp_report' => [
         'max_bytes' => 8192,
         'per_minute' => 30,

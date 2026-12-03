@@ -113,22 +113,12 @@ class AddressControllerTest extends TestCase
         $response->assertJsonValidationErrors(['carrier_code']);
     }
 
-    public function test_pickup_point_payload_missing_settlement_returns_422(): void
-    {
-        $payload = $this->pickupPointPayload();
-        unset($payload['settlement']);
-
-        $response = $this->postJson('/api/addresses', $payload);
-
-        $response->assertStatus(422);
-        $response->assertJsonValidationErrors(['settlement']);
-    }
 
     // --- the delivery country, owner decision D1 (stage 3.0b) -----------------------------------
 
-    public function test_a_pickup_point_payload_without_a_country_returns_422(): void
+    public function test_a_payload_without_a_country_returns_422(): void
     {
-        $payload = $this->pickupPointPayload();
+        $payload = $this->streetAddressPayload();
         unset($payload['country']);
 
         $this->postJson('/api/addresses', $payload)
@@ -136,31 +126,27 @@ class AddressControllerTest extends TestCase
             ->assertJsonValidationErrors(['country']);
     }
 
-    public function test_the_http_layer_accepts_a_lowercase_country_and_stores_it_uppercase_for_both_delivery_types(): void
+    public function test_the_http_layer_accepts_a_lowercase_country_and_stores_it_uppercase(): void
     {
-        foreach ([$this->streetAddressPayload(['country' => 'bg']), $this->pickupPointPayload(['country' => 'bg'])] as $payload) {
-            $response = $this->postJson('/api/addresses', $payload)->assertStatus(201);
+        $response = $this->postJson('/api/addresses', $this->streetAddressPayload(['country' => 'bg']))->assertStatus(201);
 
-            $response->assertJsonPath('country', 'BG');
-            $this->assertSame('BG', AddressModel::findOrFail($response->json('id'))->country);
-        }
+        $response->assertJsonPath('country', 'BG');
+        $this->assertSame('BG', AddressModel::findOrFail($response->json('id'))->country);
     }
 
     public function test_a_padded_country_is_trimmed_before_it_is_validated(): void
     {
-        $response = $this->postJson('/api/addresses', $this->pickupPointPayload(['country' => '  gr ']))->assertStatus(201);
+        $response = $this->postJson('/api/addresses', $this->streetAddressPayload(['country' => '  gr ']))->assertStatus(201);
 
         $this->assertSame('GR', $response->json('country'));
     }
 
-    public function test_an_unknown_country_code_is_refused_at_http_for_both_delivery_types(): void
+    public function test_an_unknown_country_code_is_refused_at_http(): void
     {
         foreach (['ZZ', 'EU', 'UN', 'XYZ', 'B1', 'ß'] as $bad) {
-            foreach ([$this->streetAddressPayload(['country' => $bad]), $this->pickupPointPayload(['country' => $bad])] as $payload) {
-                $this->postJson('/api/addresses', $payload)
-                    ->assertStatus(422)
-                    ->assertJsonValidationErrors(['country']);
-            }
+            $this->postJson('/api/addresses', $this->streetAddressPayload(['country' => $bad]))
+                ->assertStatus(422)
+                ->assertJsonValidationErrors(['country']);
         }
 
         $this->assertSame(0, AddressModel::count());
@@ -168,7 +154,7 @@ class AddressControllerTest extends TestCase
 
     public function test_xk_is_accepted_as_a_delivery_country(): void
     {
-        $this->postJson('/api/addresses', $this->pickupPointPayload(['country' => 'xk']))
+        $this->postJson('/api/addresses', $this->streetAddressPayload(['country' => 'xk']))
             ->assertStatus(201)
             ->assertJsonPath('country', 'XK');
     }
@@ -176,16 +162,16 @@ class AddressControllerTest extends TestCase
     public function test_the_country_error_message_is_translated_in_english_and_bulgarian(): void
     {
         app()->setLocale('en');
-        $this->postJson('/api/addresses', $this->pickupPointPayload(['country' => 'ZZ']))
+        $this->postJson('/api/addresses', $this->streetAddressPayload(['country' => 'ZZ']))
             ->assertJsonPath('errors.country.0', __('delivery.country.invalid', [], 'en'));
         $this->assertStringContainsString('two-letter code', __('delivery.country.invalid', [], 'en'));
 
         app()->setLocale('bg');
-        $this->postJson('/api/addresses', $this->pickupPointPayload(['country' => 'ZZ']))
+        $this->postJson('/api/addresses', $this->streetAddressPayload(['country' => 'ZZ']))
             ->assertJsonPath('errors.country.0', __('delivery.country.invalid', [], 'bg'));
         $this->assertStringContainsString('двубуквения', __('delivery.country.invalid', [], 'bg'));
 
-        $payload = $this->pickupPointPayload();
+        $payload = $this->streetAddressPayload();
         unset($payload['country']);
         $this->postJson('/api/addresses', $payload)->assertJsonPath('errors.country.0', __('delivery.country.required', [], 'bg'));
     }
@@ -193,13 +179,13 @@ class AddressControllerTest extends TestCase
     public function test_update_normalizes_the_country_too(): void
     {
         $this->loggedInAccount();
-        $created = $this->postJson('/api/addresses', $this->pickupPointPayload())->assertStatus(201)->json();
+        $created = $this->postJson('/api/addresses', $this->streetAddressPayload())->assertStatus(201)->json();
 
-        $this->putJson("/api/addresses/{$created['id']}", $this->pickupPointPayload(['country' => 'ro']))
+        $this->putJson("/api/addresses/{$created['id']}", $this->streetAddressPayload(['country' => 'ro']))
             ->assertStatus(200)
             ->assertJsonPath('country', 'RO');
 
-        $this->putJson("/api/addresses/{$created['id']}", $this->pickupPointPayload(['country' => 'ZZ']))
+        $this->putJson("/api/addresses/{$created['id']}", $this->streetAddressPayload(['country' => 'ZZ']))
             ->assertStatus(422);
         $this->assertSame('RO', AddressModel::findOrFail($created['id'])->country);
     }
@@ -217,7 +203,7 @@ class AddressControllerTest extends TestCase
     {
         $account = $this->loggedInAccount('mine@example.com');
         $this->postJson('/api/addresses', $this->streetAddressPayload())->assertStatus(201);
-        $this->postJson('/api/addresses', $this->pickupPointPayload())->assertStatus(201);
+        $this->postJson('/api/addresses', $this->streetAddressPayload(['address_line_1' => 'Vitosha Blvd 2']))->assertStatus(201);
 
         // Another account's address must not leak into this listing.
         $otherAccount = Account::register('other@example.com', 'hashed-password');
@@ -480,104 +466,35 @@ class AddressControllerTest extends TestCase
         $this->assertSame('Ivan Ivanov', $reloaded->recipientFullName());
     }
 
-    // --- Input hardening pass 2: the three pickup-point fields --------------------------
+    // --- CHK-PP-3: the address book holds street addresses only -----------------------------------
 
-    /**
-     * The three fields only a PICKUP_POINT delivery carries, all three stored in
-     * varchar(255) columns. Their required_if/prohibited_if shape is untouched —
-     * what these tests pin is the width and the character set.
-     *
-     * @return array<string, array{string, int}>
-     */
-    public static function hardenedPickupPointFields(): array
+    public function test_a_pickup_point_is_refused_on_create_with_a_translated_message_and_writes_nothing(): void
     {
-        return [
-            'carrier_code' => ['carrier_code', 255],
-            'pickup_point_reference' => ['pickup_point_reference', 255],
-            'settlement' => ['settlement', 255],
-        ];
-    }
+        foreach (['en', 'bg'] as $locale) {
+            app(\App\Settings\Contracts\SiteSettingsRepository::class)->set(\App\Settings\StoreLocale::KEY, $locale);
+            app()->forgetScopedInstances();
 
-    #[DataProvider('hardenedPickupPointFields')]
-    public function test_a_pickup_point_value_at_the_limit_is_accepted_and_stored_unchanged(string $field, int $limit): void
-    {
-        $value = str_repeat('я', $limit);
-
-        $response = $this->postJson('/api/addresses', $this->pickupPointPayload([$field => $value]));
-
-        $response->assertStatus(201);
-        $response->assertJsonPath($field, $value);
-
-        $model = AddressModel::findOrFail($response->json('id'));
-
-        $this->assertSame($value, $model->{$field});
-        $this->assertSame($limit, mb_strlen($model->{$field}), 'The bound is in characters, not bytes.');
-    }
-
-    #[DataProvider('hardenedPickupPointFields')]
-    public function test_a_pickup_point_value_one_character_too_many_is_a_422_field_error_and_writes_nothing(string $field, int $limit): void
-    {
-        $response = $this->postJson('/api/addresses', $this->pickupPointPayload([
-            $field => str_repeat('я', $limit + 1),
-        ]));
-
-        $response->assertStatus(422);
-        $response->assertJsonValidationErrors([$field]);
-        $this->assertSame(0, AddressModel::count());
-    }
-
-    /**
-     * Every pickup-point field crossed with every refused character, built here
-     * rather than with two attributes: PHPUnit runs one data provider at a time,
-     * it does not take their product.
-     *
-     * @return array<string, array{string, string}>
-     */
-    public static function refusedPickupPointCharacters(): array
-    {
-        $characters = [
-            'a newline' => "office\n1234",
-            'a NUL byte' => 'office'."\0".'1234',
-            'a tab' => "office\t1234",
-            'a right-to-left override' => 'office'."\u{202E}".'1234',
-        ];
-
-        $cases = [];
-
-        foreach (array_keys(self::hardenedPickupPointFields()) as $field) {
-            foreach ($characters as $description => $value) {
-                $cases["{$field} carrying {$description}"] = [$field, $value];
-            }
+            $this->postJson('/api/addresses', $this->pickupPointPayload())
+                ->assertStatus(422)
+                ->assertJsonPath('errors.delivery_type.0', __('account.addresses.street_only', [], $locale));
         }
 
-        return $cases;
-    }
+        $this->loggedInAccount();
+        $this->postJson('/api/addresses', $this->pickupPointPayload())->assertStatus(422)->assertJsonValidationErrors(['delivery_type']);
 
-    #[DataProvider('refusedPickupPointCharacters')]
-    public function test_a_control_or_bidirectional_character_in_a_pickup_point_field_is_a_422_and_writes_nothing(string $field, string $value): void
-    {
-        $response = $this->postJson('/api/addresses', $this->pickupPointPayload([$field => $value]));
-
-        $response->assertStatus(422);
-        $response->assertJsonValidationErrors([$field]);
+        $this->assertNotSame(__('account.addresses.street_only', [], 'en'), __('account.addresses.street_only', [], 'bg'));
         $this->assertSame(0, AddressModel::count());
     }
 
-    /** store() and update() share one rule set — this proves update() carries these too. */
-    public function test_update_refuses_an_overlong_pickup_point_value_and_leaves_the_stored_address_unchanged(): void
+    public function test_an_update_into_a_pickup_point_is_refused_and_leaves_the_address_unchanged(): void
     {
         $this->loggedInAccount();
-        $created = $this->postJson('/api/addresses', $this->pickupPointPayload())->json();
+        $id = $this->postJson('/api/addresses', $this->streetAddressPayload())->assertStatus(201)->json('id');
 
-        $response = $this->putJson("/api/addresses/{$created['id']}", $this->pickupPointPayload([
-            'settlement' => str_repeat('я', 256),
-        ]));
+        $this->putJson("/api/addresses/{$id}", $this->pickupPointPayload())->assertStatus(422)->assertJsonValidationErrors(['delivery_type']);
 
-        $response->assertStatus(422);
-        $response->assertJsonValidationErrors(['settlement']);
-
-        $reloaded = app(AddressRepository::class)->findById((string) $created['id']);
-
-        $this->assertSame('Sofia', $reloaded->settlement());
+        $reloaded = app(AddressRepository::class)->findById((string) $id);
+        $this->assertSame(AddressDeliveryType::STREET_ADDRESS, $reloaded->deliveryType());
+        $this->assertSame('Sofia', $reloaded->city());
     }
 }

@@ -592,7 +592,8 @@ function initCheckout(root) {
 
         var price = formatMoney({ minor: selection.priceMinor, currency: selection.currency });
 
-        row(delivery, selection.priceMinor === 0 ? t('ck_free_amount', { price: price }) : price);
+        // CHK-PP-3: only the amount (a free delivery reads as zero), kept on one line at the right; the caption may wrap
+        row(delivery, price, 'sf-cart-total-delivery');
         row(t('total'), grand, 'sf-cart-total-grand');
         // The collapsed bar on a narrow screen carries the same total and follows the delivery choice.
         summaryToggleTotal.textContent = grand;

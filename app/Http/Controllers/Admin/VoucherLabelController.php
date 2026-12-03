@@ -41,7 +41,10 @@ final class VoucherLabelController
     {
         try {
             return $this->label($order);
-        } catch (Throwable) {
+        } catch (Throwable $e) {
+            // the class only, never report($e): a courier or database exception can carry the recipient's name or phone in its message
+            Log::error('Voucher label failed.', ['exception' => $e::class]);
+
             return $this->refuse(ShipmentResult::labelUnavailable(ShipmentError::LABEL_UNAVAILABLE), 502);
         }
     }

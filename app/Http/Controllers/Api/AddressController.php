@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Services\AddressResolver;
-use App\Services\PickupKindSource;
 use App\Settings\CheckoutFormSettings;
 use App\Settings\CheckoutRegionPolicy;
 use App\Settings\RegionMode;
@@ -24,6 +23,8 @@ use Illuminate\Support\Facades\Auth;
 
 /**
  * The Address HTTP surface — see address-domain-design.md §1/§2.
+ *
+ * CHK-PP-3: it writes STREET addresses only; an office or a locker is a 422 on `delivery_type`. Stored pick-up rows are still read.
  *
  * store() works for a guest or a logged-in customer, auto-associating
  * to the account when logged in — exactly the same
@@ -46,7 +47,6 @@ class AddressController extends Controller
 {
     public function __construct(
         private readonly AddressRepository $addresses,
-        private readonly PickupKindSource $pickupKinds,
         private readonly CheckoutRegionPolicy $regionPolicy,
         private readonly CheckoutFormSettings $formSettings,
     ) {
@@ -74,12 +74,6 @@ class AddressController extends Controller
             postalCode: $validated['postal_code'] ?? null,
             addressLine1: $validated['address_line_1'] ?? null,
             addressLine2: $validated['address_line_2'] ?? null,
-            carrierCode: app(\App\Couriers\CourierDirectory::class)->canonicalCode($validated['carrier_code'] ?? null),
-            pickupPointReference: $validated['pickup_point_reference'] ?? null,
-            settlement: $validated['settlement'] ?? null,
-            pickupPointName: $validated['pickup_point_name'] ?? null,
-            pickupPointAddress: $validated['pickup_point_address'] ?? null,
-            pickupPointKind: $this->kindOf($validated),
             region: $this->regionOf($validated),
         );
 
@@ -124,12 +118,6 @@ class AddressController extends Controller
             postalCode: $validated['postal_code'] ?? null,
             addressLine1: $validated['address_line_1'] ?? null,
             addressLine2: $validated['address_line_2'] ?? null,
-            carrierCode: app(\App\Couriers\CourierDirectory::class)->canonicalCode($validated['carrier_code'] ?? null),
-            pickupPointReference: $validated['pickup_point_reference'] ?? null,
-            settlement: $validated['settlement'] ?? null,
-            pickupPointName: $validated['pickup_point_name'] ?? null,
-            pickupPointAddress: $validated['pickup_point_address'] ?? null,
-            pickupPointKind: $this->kindOf($validated),
             region: $this->regionOf($validated),
         );
 
@@ -174,6 +162,11 @@ class AddressController extends Controller
      */
     private function validatedInput(Request $request): array
     {
+        // CHK-PP-3: the address book holds street addresses only. Said first and alone, before any field is judged.
+        if ($request->input('delivery_type') === AddressDeliveryType::PICKUP_POINT->value) {
+            throw ValidationException::withMessages(['delivery_type' => __('account.addresses.street_only', [], app(StoreLocale::class)->current())]);
+        }
+
         if ($request->has('country')) {
             $request->merge(['country' => KnownCountryCode::normalize($request->input('country'))]);
         }
@@ -202,54 +195,30 @@ class AddressController extends Controller
     private function validationRules(): array
     {
         return [
-            'delivery_type' => 'required|in:street_address,pickup_point',
+            'delivery_type' => 'required|in:street_address',
             'recipient_first_name' => ['required', 'string', 'max:100', new PlainText()],
             'recipient_last_name' => ['required', 'string', 'max:100', new PlainText()],
             'phone' => ['required', 'string', 'max:32', new PlainText(), new ValidPhone('country', mobileOnly: $this->formSettings->phoneMobileOnly())],
-            // Required for BOTH delivery types (owner decision D1): a pickup point is in a country too.
             'country' => ['required', 'string', new KnownCountryCode('delivery.country.invalid')],
-            'city' => ['required_if:delivery_type,street_address', 'prohibited_if:delivery_type,pickup_point', 'string', 'max:255', new PlainText()],
-            'address_line_1' => ['required_if:delivery_type,street_address', 'prohibited_if:delivery_type,pickup_point', 'string', 'max:255', new PlainText()],
-            'postal_code' => ['nullable', 'prohibited_if:delivery_type,pickup_point', 'string', 'max:255', new PlainText()],
-            'address_line_2' => ['nullable', 'prohibited_if:delivery_type,pickup_point', 'string', 'max:255', new PlainText()],
-            // Delivery type is the only thing that may vary these three: they
-            // keep their required_if/prohibited_if shape exactly. What is added
-            // is a WIDTH and CONTENT guard — each is stored in a varchar(255)
-            // column, so max:255 makes an overlong value a 422 field error
-            // rather than a 500 from MySQL, and PlainText refuses a control
-            // character or a bidirectional override.
-            'carrier_code' => ['required_if:delivery_type,pickup_point', 'prohibited_if:delivery_type,street_address', 'string', 'max:255', new PlainText()],
-            // IDENTIFIED (reference) or DESCRIBED (pickup_point_address): the reference and the name are optional (checkout form v2, section 3).
-            'pickup_point_reference' => ['nullable', 'prohibited_if:delivery_type,street_address', 'string', 'max:255', new PlainText()],
-            // The display snapshot of the chosen office (stage 4f): what the customer saw, required for a NEW pickup address and
-            // refused for a street address. Text for people; the reference above is the identifier, and nothing verifies these.
-            'pickup_point_name' => ['nullable', 'prohibited_if:delivery_type,street_address', 'string', 'max:255', new PlainText()],
-            'pickup_point_address' => ['required_if:delivery_type,pickup_point', 'prohibited_if:delivery_type,street_address', 'string', 'max:255', new PlainText()],
-            'settlement' => ['required_if:delivery_type,pickup_point', 'prohibited_if:delivery_type,street_address', 'string', 'max:255', new PlainText()],
-            // The KIND of the pickup point (stage 5g-2a): office | locker, optional; a street address has none.
-            'pickup_point_kind' => ['nullable', 'prohibited_if:delivery_type,street_address', 'string', 'in:office,locker'],
+            'city' => ['required', 'string', 'max:255', new PlainText()],
+            'address_line_1' => ['required', 'string', 'max:255', new PlainText()],
+            'postal_code' => ['nullable', 'string', 'max:255', new PlainText()],
+            'address_line_2' => ['nullable', 'string', 'max:255', new PlainText()],
+            // The fields of an office or a locker have no place on a street address.
+            'carrier_code' => 'prohibited',
+            'pickup_point_reference' => 'prohibited',
+            'pickup_point_name' => 'prohibited',
+            'pickup_point_address' => 'prohibited',
+            'settlement' => 'prohibited',
+            'pickup_point_kind' => 'prohibited',
             // The REGION of a street address (checkout RN-1); the merchant's per-country rule is applied by regionOf().
-            'region' => ['nullable', 'prohibited_if:delivery_type,pickup_point', 'string', 'max:100', new PlainText()],
+            'region' => ['nullable', 'string', 'max:100', new PlainText()],
         ];
     }
 
     /**
-     * The pickup kind to store, read through the ONE seam (stage 5g-2a): a claim today. Null for a street address or when none is stated.
-     *
-     * @param  array<string, mixed>  $validated
-     */
-    private function kindOf(array $validated): ?string
-    {
-        if (($validated['delivery_type'] ?? null) !== AddressDeliveryType::PICKUP_POINT->value) {
-            return null;
-        }
-
-        return $this->pickupKinds->kindFor((string) $validated['carrier_code'], $validated['pickup_point_reference'] ?? null, $validated['pickup_point_kind'] ?? null)?->value;
-    }
-
-    /**
      * The region to store, by the merchant's rule for the address's country (RN-1, design 2.4): optional: trimmed or NULL; required: a blank
-     * one is a 422 on `region`; hidden: ignored (NULL). A pickup point has none.
+     * one is a 422 on `region`; hidden: ignored (NULL).
      *
      * @param  array<string, mixed>  $validated
      *
@@ -257,10 +226,6 @@ class AddressController extends Controller
      */
     private function regionOf(array $validated): ?string
     {
-        if (($validated['delivery_type'] ?? null) !== AddressDeliveryType::STREET_ADDRESS->value) {
-            return null;
-        }
-
         $value = isset($validated['region']) ? trim((string) $validated['region']) : '';
 
         return match ($this->regionPolicy->modeFor((string) $validated['country'])) {

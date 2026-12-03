@@ -240,20 +240,6 @@ class CheckoutFormV2Test extends TestCase
         $this->assertSame('Speedy, ул. Витоша 100', DB::table('order_placement_snapshots')->value('pickup_point_address'));
     }
 
-    public function test_a_described_point_saves_as_an_address_and_a_saved_one_checks_out(): void
-    {
-        $account = $this->loggedInAccount();
-        $id = $this->postJson('/api/addresses', [
-            'delivery_type' => 'pickup_point', 'recipient_first_name' => 'Ivan', 'recipient_last_name' => 'Ivanov', 'phone' => '+359888123456', 'country' => 'BG',
-            'carrier_code' => 'econt', 'settlement' => 'Sofia', 'pickup_point_address' => 'Econt office, Vitosha 5',
-        ])->assertStatus(201)->json('id');
-        $this->assertNull(DB::table('addresses')->where('id', $id)->value('pickup_point_reference'));
-
-        $payload = array_merge($this->regionPayload($this->regionCart(), ['address_id' => (string) $id]), $this->shippingPayload(true));
-        $this->postJson('/api/checkout', $payload)->assertStatus(201);
-        $this->assertSame([$account->id, 'Econt office, Vitosha 5'], [DB::table('orders')->value('account_id'), DB::table('orders')->value('pickup_point_address')]);
-    }
-
     public function test_a_pickup_order_with_none_of_the_three_is_refused_on_the_description(): void
     {
         $this->checkout($this->pickupFields(['pickup_point_reference' => null, 'pickup_point_name' => null, 'pickup_point_address' => null]))

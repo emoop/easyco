@@ -204,20 +204,6 @@ class PickupPointContractTest extends TestCase
         $response->assertJsonPath('order.pickup_point_name', null)->assertJsonPath('order.pickup_point_address', null);
     }
 
-    public function test_a_saved_pickup_address_created_through_the_api_checks_out_with_its_display_text(): void
-    {
-        $this->lockerMethod();
-        $this->customer();
-        $addressId = $this->postJson('/api/addresses', array_merge($this->pickupFields(), ['recipient_first_name' => 'Ivan', 'recipient_last_name' => 'Ivanov', 'phone' => '+359888111222']))
-            ->assertStatus(201)->assertJsonPath('pickup_point_name', self::NAME)->assertJsonPath('pickup_point_address', self::ADDRESS)->json('id');
-        $cartId = $this->fillCart();
-
-        $this->postJson('/api/checkout', $this->checkoutPayload($cartId, ['address_id' => $addressId], ['email' => 'buyer@example.com']))->assertStatus(201)
-            ->assertJsonPath('order.pickup_point_name', self::NAME)
-            ->assertJsonPath('order.pickup_point_address', self::ADDRESS);
-        $this->assertSame(self::NAME, DB::table('orders')->sole()->pickup_point_name);
-    }
-
     public function test_renaming_or_deleting_anything_about_the_courier_cannot_change_a_stored_order(): void
     {
         $this->lockerMethod();
@@ -314,49 +300,16 @@ class PickupPointContractTest extends TestCase
         $this->assertSame(0, DB::table('addresses')->count());
     }
 
-    public function test_the_address_api_needs_the_description_for_a_pickup_point_on_create_and_on_update_and_the_name_is_optional(): void
-    {
-        $this->customer();
-        $base = array_merge($this->pickupFields(), ['recipient_first_name' => 'Ivan', 'recipient_last_name' => 'Ivanov', 'phone' => '+359888111222']);
-
-        foreach (['pickup_point_address'] as $field) {
-            $without = $base;
-            unset($without[$field]);
-            $this->postJson('/api/addresses', $without)->assertStatus(422)->assertJsonValidationErrors([$field]);
-        }
-        $this->assertSame(0, DB::table('addresses')->count());
-
-        $id = $this->postJson('/api/addresses', $base)->assertStatus(201)->json('id');
-        $without = $base;
-        unset($without['pickup_point_address']);
-        $this->putJson("/api/addresses/{$id}", $without)->assertStatus(422)->assertJsonValidationErrors(['pickup_point_address']);
-        $this->assertSame(self::ADDRESS, DB::table('addresses')->where('id', $id)->value('pickup_point_address'), 'the stored address is untouched');
-
-        // The name is optional: an update without it clears it.
-        $noName = $base;
-        unset($noName['pickup_point_name']);
-        $this->putJson("/api/addresses/{$id}", $noName)->assertOk()->assertJsonPath('pickup_point_name', null);
-
-        $this->putJson("/api/addresses/{$id}", array_merge($base, ['pickup_point_name' => 'New name']))->assertOk()->assertJsonPath('pickup_point_name', 'New name');
-    }
-
     // --- historical addresses and orders ----------------------------------------------------------------------------------------
 
-    public function test_a_historical_pickup_address_without_the_two_fields_still_checks_out_and_the_admin_view_renders(): void
+    public function test_a_historical_order_without_the_two_fields_renders_in_the_admin_view(): void
     {
         $this->lockerMethod();
-        $account = $this->customer();
-        $historical = Address::create(AddressDeliveryType::PICKUP_POINT, 'Ivan', 'Ivanov', '+359888111222', (string) $account->id, 'BG', carrierCode: 'econt', pickupPointReference: 'office-77', settlement: 'Sofia');
-        app(AddressRepository::class)->save($historical);
-        $this->assertNull(app(AddressRepository::class)->findById($historical->id())->pickupPointName());
         $cartId = $this->fillCart();
-
-        $response = $this->postJson('/api/checkout', $this->checkoutPayload($cartId, ['address_id' => $historical->id()], ['email' => 'buyer@example.com']))->assertStatus(201);
-
-        $response->assertJsonPath('order.pickup_point_name', null)->assertJsonPath('order.pickup_point_address', null)->assertJsonPath('order.pickup_point_reference', 'office-77');
+        $this->postJson('/api/checkout', $this->checkoutPayload($cartId, $this->pickupFields(['pickup_point_reference' => 'office-77'])))->assertStatus(201);
+        // an order placed before the display snapshot existed
+        DB::table('orders')->update(['pickup_point_name' => null, 'pickup_point_address' => null]);
         $order = DB::table('orders')->sole();
-        $this->assertNull($order->pickup_point_name);
-        $this->assertNull(DB::table('order_placement_snapshots')->sole()->pickup_point_name);
 
         $this->staff();
         $html = Livewire::test(ViewOrder::class, ['record' => $order->id])->html();

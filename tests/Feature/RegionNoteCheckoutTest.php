@@ -214,14 +214,6 @@ class RegionNoteCheckoutTest extends TestCase
         $this->postJson('/api/addresses', $this->addressBody('DE', ['region' => 'Bayern']))->assertStatus(201)->assertJsonPath('region', null);
     }
 
-    public function test_the_address_api_refuses_a_region_on_a_pickup_point_and_a_note_does_not_exist_there(): void
-    {
-        $pickup = ['delivery_type' => 'pickup_point', 'recipient_first_name' => 'Ivan', 'recipient_last_name' => 'Testov', 'phone' => '+359888123456', 'country' => 'BG', 'carrier_code' => 'econt', 'pickup_point_reference' => 'o-1', 'pickup_point_name' => 'N', 'pickup_point_address' => 'A', 'settlement' => 'Sofia'];
-
-        $this->postJson('/api/addresses', $pickup + ['region' => 'Sofia-city'])->assertStatus(422)->assertJsonValidationErrors('region');
-        $this->postJson('/api/addresses', $pickup + ['customer_note' => 'x'])->assertStatus(201)->assertJsonMissingPath('customer_note');
-    }
-
     public function test_the_address_api_update_changes_and_clears_the_region(): void
     {
         $account = Account::register('region3@example.com', 'hashed-password');

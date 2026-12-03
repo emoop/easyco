@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class EloquentAddressRepository implements AddressRepository
 {
-    public function save(Address $address, bool $mayBecomeDefault = true): void
+    public function save(Address $address): void
     {
         $model = $address->id() !== null
             ? AddressModel::findOrFail($address->id())
@@ -46,20 +46,31 @@ final class EloquentAddressRepository implements AddressRepository
         if ($address->id() === null) {
             $address->assignId((string) $model->id);
 
-            // ACC-2b: the FIRST address of an account becomes its default; CHK-PP-2: never one that checkout saves by itself
-            if ($mayBecomeDefault && $model->account_id !== null) {
+            // CHK-PP-3: a street address of an account that has no default street address becomes the default
+            if ($model->account_id !== null && $address->deliveryType() === AddressDeliveryType::STREET_ADDRESS) {
                 $this->makeDefaultIfNone((int) $model->id, (int) $model->account_id);
             }
         }
     }
 
     /**
-     * ONE statement: set the marker only while the account has no default. A concurrent insert that wins the race trips
+     * A default STREET address stays. A default left on a stored pick-up row (not part of the book) is cleared first.
+     * The marker is then set by ONE statement, only while the account has no default. A concurrent insert that wins the race trips
      * UNIQUE(account_id, default_marker); that collision (SQLSTATE 23000 + driver code, CLAUDE.md rule 3) means "someone else
      * is the default now" and is swallowed. query builder, not Eloquent: updated_at must not move.
      */
     private function makeDefaultIfNone(int $id, int $accountId): void
     {
+        $holds = DB::table('addresses')->where('account_id', $accountId)->where('default_marker', 1)->value('delivery_type');
+
+        if ($holds === AddressDeliveryType::STREET_ADDRESS->value) {
+            return;
+        }
+
+        if ($holds !== null) {
+            DB::table('addresses')->where('account_id', $accountId)->where('default_marker', 1)->where('delivery_type', '!=', AddressDeliveryType::STREET_ADDRESS->value)->update(['default_marker' => null]);
+        }
+
         try {
             DB::update(
                 'UPDATE addresses SET default_marker = 1 WHERE id = ? AND NOT EXISTS (SELECT 1 FROM (SELECT id FROM addresses WHERE account_id = ? AND default_marker = 1) AS d)',

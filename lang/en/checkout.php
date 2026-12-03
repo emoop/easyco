@@ -17,6 +17,7 @@ return [
     'empty_cart' => 'Your cart is empty.',
     'cart_not_found' => 'We could not find that cart.',
     'address_not_found' => 'We could not find that address.',
+    'address_is_pickup_point' => 'A saved office or locker can no longer be used. Choose the office or locker from the list.',
     'unknown_payment_method' => 'This payment method is not available.',
     'promotion_no_longer_valid' => 'The promotion code is no longer valid. Review your cart and try again.',
     'insufficient_stock' => 'Some items are no longer available in the quantity you chose. Review your cart and try again.',

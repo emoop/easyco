@@ -155,7 +155,8 @@ final class CheckoutOrchestrator
         $savedAddress = null;
 
         if ($input->addressId !== null && $input->accountId !== null) {
-            $savedAddress = $this->addressResolver->resolveExisting($input->addressId, $input->accountId);
+            // CHK-PP-3: a stored office or locker is not part of the book any more: the customer chooses one from the list.
+            $savedAddress = $this->addressResolver->resolveExisting($input->addressId, $input->accountId, refusePickupPoint: true);
         }
 
         // STEP 0 (shipping stage 4e) — BEFORE the transaction, so no lock is held while the quote pipeline runs
@@ -208,16 +209,6 @@ final class CheckoutOrchestrator
             // The quote pipeline prices the cart too, so a price held only in another currency surfaces here before
             // the transaction does: the same controlled refusal (see the pricing call in placeWithinTransaction()).
             throw $this->asCurrencyMismatch($e);
-        }
-
-        // ACC-3c: a SAVED pick-up point belongs to ONE courier. The method chosen for it must be that courier's (the checkout script offers a saved point only
-        // for the courier and kind it was chosen with; this is the same rule on the server, where the page is never trusted). The kind needs no line of its own:
-        // the destination built from the saved address carries its stored kind, which the pricing hash and the method's scope already hold (shipping_pickup_mismatch
-        // for an office-only method and a locker, shipping_price_changed / shipping_quote_expired for a handle quoted for another kind).
-        // A method that names no courier (a local pick-up method) serves any saved point; a typed point is not judged here: it carries no stored courier to disagree with.
-        if ($savedAddress !== null && $selection->courier !== null && $savedAddress->deliveryType() === \EasyCo\Address\Enums\AddressDeliveryType::PICKUP_POINT && $savedAddress->carrierCode() !== null
-            && ! $this->sameCourier($savedAddress->carrierCode(), $selection->courier)) {
-            throw ShippingRefusal::because(ShippingRefusalReason::PICKUP_MISMATCH, 'The saved pick-up point belongs to another courier than the chosen shipping method.');
         }
 
         try {
@@ -367,14 +358,6 @@ final class CheckoutOrchestrator
         $kind = $pickup ? $this->pickupKinds->kindFor((string) $input->carrierCode, $input->pickupPointReference, $input->pickupPointKind) : null;
 
         return QuoteDestination::forAddress($input->deliveryType, (string) $input->country, $pickup ? $input->settlement : $input->city, $input->postalCode, $kind);
-    }
-
-    /** COUR-2a.6: one courier by the ONE mapping (an integrated courier's code and its display name are the same courier); any other text by case and spacing. */
-    private function sameCourier(string $stored, string $chosen): bool
-    {
-        $directory = app(\App\Couriers\CourierDirectory::class);
-
-        return \App\Couriers\CourierDirectory::nameKey((string) $directory->canonicalCode($stored)) === \App\Couriers\CourierDirectory::nameKey((string) $directory->canonicalCode($chosen));
     }
 
     /** The claim on this request's cart, iff the requester is the identity it was claimed by. */

@@ -2881,7 +2881,9 @@ const scenarios = {
         choose(courierRows()[0].radio);
         chooseKind('5:locker');
         await flush();
-        assert.ok(totals().includes(`${T('ck_delivery')} · Еконт, ${T('ck_kind_locker').toLowerCase()}${T('ck_free_amount').replace(':price', fmt(0))}`), totals());
+        assert.ok(totals().includes(`${T('ck_delivery')} · Еконт, ${T('ck_kind_locker').toLowerCase()}${fmt(0)}`), totals());
+        // CHK-PP-3: a free delivery is the amount alone
+        assert.equal(totals().includes('(безплатна)') || totals().includes('(free)'), false, totals());
         assert.ok(omni);
     },
 
