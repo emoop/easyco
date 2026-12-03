@@ -131,7 +131,7 @@ final class AccountAreaController extends Controller
         $accountId = (string) $account->getKey();
         $defaultId = $this->addresses->defaultAddressId($accountId);
         $countries = CountryNames::forLocale($this->locale->current());
-        $saved = $this->addresses->findByAccountId($accountId);
+        $saved = AddressResolver::streetOnly($this->addresses->findByAccountId($accountId));
 
         return $this->page('addresses', 'addresses_title', $reader, [
             'cards' => array_map(fn (Address $address): array => $this->card($address, $defaultId, $countries), $saved),
@@ -151,7 +151,7 @@ final class AccountAreaController extends Controller
         }
 
         // a full book has no «new» page (the API refuses the 21st anyway)
-        if (count($this->addresses->findByAccountId((string) $account->getKey())) >= AddressResolver::SAVED_LIMIT) {
+        if (count(AddressResolver::streetOnly($this->addresses->findByAccountId((string) $account->getKey()))) >= AddressResolver::SAVED_LIMIT) {
             return redirect(route('storefront.account.addresses', [], false));
         }
 

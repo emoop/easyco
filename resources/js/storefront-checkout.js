@@ -562,6 +562,16 @@ function initCheckout(root) {
 
         row(t('subtotal'), formatMoney(cart.subtotal));
 
+        // CHK-PP-2: «Доставка · Еконт, до офис» once a courier is chosen; nothing more before that
+        var courier = chosenCourier === null ? null : findCourier(chosenCourier);
+        var delivery = t('ck_delivery');
+
+        if (courier !== null) {
+            var name = courier.name === null ? (selection === null ? t('ck_courier_other') : selection.carrier) : courier.name;
+
+            delivery += ' · ' + name + (selection === null ? '' : ', ' + kindLabel(selection.kind).toLowerCase());
+        }
+
         if (cart.promotion && cart.promotion.valid && cart.promotion.discount_amount) {
             var discount = cart.promotion.discount_amount;
             row(t('discount', { code: cart.promotion.code }), formatMoney({ minor: -Math.abs(discount.minor), currency: discount.currency }), 'sf-cart-total-discount');
@@ -571,7 +581,7 @@ function initCheckout(root) {
 
         // A PREVIEW price is indicative: it is never summed into a total the customer could take for the final one.
         if (selection === null || ! selection.final) {
-            row(t('ck_delivery'), t('ck_to_be_chosen'));
+            row(delivery, t('ck_to_be_chosen'));
             row(t('total'), formatMoney(goods) + ' + ' + t('ck_delivery').toLowerCase(), 'sf-cart-total-grand');
             summaryToggleTotal.textContent = formatMoney(goods);
 
@@ -580,7 +590,9 @@ function initCheckout(root) {
 
         var grand = formatMoney({ minor: goods.minor + selection.priceMinor, currency: goods.currency });
 
-        row(t('ck_delivery'), selection.priceMinor === 0 ? t('ck_free') : formatMoney({ minor: selection.priceMinor, currency: selection.currency }));
+        var price = formatMoney({ minor: selection.priceMinor, currency: selection.currency });
+
+        row(delivery, selection.priceMinor === 0 ? t('ck_free_amount', { price: price }) : price);
         row(t('total'), grand, 'sf-cart-total-grand');
         // The collapsed bar on a narrow screen carries the same total and follows the delivery choice.
         summaryToggleTotal.textContent = grand;
@@ -626,9 +638,6 @@ function initCheckout(root) {
     var savedMode = 'new';     // 'saved' = a saved row is chosen and shown without its fields | 'edit' = «Промени» (fields shown) | 'new' = typed
     var savedId = null;
     var savedAuto = false;     // «new» only because nothing saved fit the courier and kind for a moment (not the customer's choice): a saved row is taken again when one fits
-    var lastStreetRow = null;  // COUR-2a.7: the saved STREET address chosen last: the place a pick-up method may be seeded from
-    var seeded = null;         // COUR-2a.7: {text, region, rowId}: a place the PAGE put in the empty field itself, until it is resolved or taken back
-    var seedBlocked = {};      // COUR-2a.7: the (row, method) pairs the seed was already tried for without a confident match: not tried again until the customer chooses another saved row
     var savedPending = false;  // the first choice (the default address) has not been made yet
     var savedExpanded = false; // «Още адреси (N)» was pressed
     var savedSignature = '';
@@ -660,7 +669,8 @@ function initCheckout(root) {
             return null;
         }
 
-        if (raw.delivery_type !== 'street_address' && raw.delivery_type !== 'pickup_point') {
+        // CHK-PP-2: the address book is STREET addresses only: a stored office or locker is never offered, and no point is remembered
+        if (raw.delivery_type !== 'street_address') {
             return null;
         }
 
@@ -669,22 +679,15 @@ function initCheckout(root) {
         SAVED_TEXT_FIELDS.forEach(function (name) {
             row[name] = typeof raw[name] === 'string' ? raw[name].slice(0, 255) : null;
         });
-        row.pickup_point_kind = raw.pickup_point_kind === 'office' || raw.pickup_point_kind === 'locker' ? raw.pickup_point_kind : null;
-
         return row;
     }
 
-    function isPickupRow(row) {
-        return row.delivery_type === 'pickup_point';
-    }
-
-    /** One line: name · street (or the office) · city postcode. */
+    /** One line: name · street · city postcode. */
     function rowText(row) {
         var name = [row.recipient_first_name, row.recipient_last_name].filter(Boolean).join(' ');
-        var where = isPickupRow(row) ? row.pickup_point_address : row.address_line_1;
-        var place = [isPickupRow(row) ? row.settlement : row.city, row.postal_code].filter(Boolean).join(' ');
+        var place = [row.city, row.postal_code].filter(Boolean).join(' ');
 
-        return [name, where, place].filter(Boolean).join(' · ');
+        return [name, row.address_line_1, place].filter(Boolean).join(' · ');
     }
 
     function defaultRow() {
@@ -697,24 +700,9 @@ function initCheckout(root) {
         return saved.length > 0 ? saved[0] : null;
     }
 
-    /**
-     * COUR-2a.6: does the saved point belong to the courier of the chosen method? An integrated courier is its CODE (the API answers a saved point with the code
-     * even when it was stored under the display name: the one mapping is the server's); any other courier is its name, as before.
-     */
-    function sameCourier(row) {
-        return selection.integration !== null ? sameText(row.carrier_code, selection.integration) : sameText(row.carrier_code, selection.carrier);
-    }
-
-    /** The saved addresses the chosen delivery can use: street addresses before (or without) an office or locker; for one, only the points of the SAME courier and kind. */
+    /** The saved addresses the chosen delivery can use: all of them for an address (or before a choice), none for an office or a locker. */
     function eligibleSaved() {
-        var kind = deliveryKind();
-        var rows = saved.filter(function (row) {
-            if (kind === null || kind === 'address') {
-                return ! isPickupRow(row);
-            }
-
-            return isPickupRow(row) && sameCourier(row) && row.pickup_point_kind === kind;
-        });
+        var rows = isPickupKind(deliveryKind()) ? [] : saved;
 
         // the default first, the others in the order the API gave them
         return rows.filter(function (row) { return row.is_default; }).concat(rows.filter(function (row) { return ! row.is_default; }));
@@ -746,21 +734,12 @@ function initCheckout(root) {
         setValue('phone', row.phone);
         setValue('country', row.country);
 
-        if (isPickupRow(row)) {
-            setValue('city', row.settlement);
-            setValue('postal_code', '');
-            setValue('address_line_1', '');
-            setValue('address_line_2', '');
-            setValue('region', '');
-            setValue('pickup_point_address', row.pickup_point_address);
-        } else {
-            setValue('city', row.city);
-            setValue('postal_code', row.postal_code);
-            setValue('address_line_1', row.address_line_1);
-            setValue('address_line_2', row.address_line_2);
-            setValue('region', row.region);
-            setValue('pickup_point_address', '');
-        }
+        setValue('city', row.city);
+        setValue('postal_code', row.postal_code);
+        setValue('address_line_1', row.address_line_1);
+        setValue('address_line_2', row.address_line_2);
+        setValue('region', row.region);
+        setValue('pickup_point_address', '');
 
         applyRegionMode();
         followDeliveryCountry();
@@ -789,33 +768,18 @@ function initCheckout(root) {
     function applySavedMode() {
         if (savedMode === 'saved') {
             form.setAttribute('data-sf-saved-mode', 'saved');
-
-            var row = saved.filter(function (candidate) { return candidate.id === savedId; })[0];
-
-            // a saved OFFICE or LOCKER keeps the place field on the page (the stylesheet hides the place only for a saved street address)
-            if (row !== undefined && isPickupRow(row)) {
-                form.setAttribute('data-sf-saved-kind', 'pickup');
-            } else {
-                form.removeAttribute('data-sf-saved-kind');
-            }
         } else {
             form.removeAttribute('data-sf-saved-mode');
-            form.removeAttribute('data-sf-saved-kind');
         }
     }
 
     function chooseSaved(row, mode, quoteAgain) {
-        if (! isPickupRow(row)) {
-            lastStreetRow = row;
-        }
-
-        seedBlocked = {};
-
-        // a saved street address without a postcode (saved before it was required) is opened for editing: the empty required field must be seen
-        if (mode === 'saved' && ! isPickupRow(row) && String(row.postal_code || '').trim() === '') {
+        // a saved address without a postcode (saved before it was required) is opened for editing: the empty required field must be seen
+        if (mode === 'saved' && String(row.postal_code || '').trim() === '') {
             mode = 'edit';
         }
 
+        savedAuto = false;
         savedId = row.id;
         savedMode = mode;
         fillFromRow(row);
@@ -828,6 +792,20 @@ function initCheckout(root) {
         }
 
         ensurePlaceResolved();
+    }
+
+    /** The delivery is to an address again: the address fields come back; who receives it stays as the customer has it now. */
+    function returnToSaved(rows) {
+        var person = ['recipient_first_name', 'recipient_last_name', 'phone'].map(function (name) {
+            return [name, form.elements[name].value];
+        });
+
+        chooseSaved(rows[0], 'saved', true);
+        person.forEach(function (pair) {
+            if (pair[1] !== '') {
+                form.elements[pair[0]].value = pair[1];
+            }
+        });
     }
 
     function chooseNew(quoteAgain) {
@@ -864,9 +842,6 @@ function initCheckout(root) {
             }
 
             prefillPerson();
-            // COUR-2a.7: the first choice was made with a pick-up kind and nothing saved fits it: «Нов адрес» only because of that (not the customer's choice), so a saved
-            // street address is taken again when the kind comes back to an address, and the place may be seeded from it (ensurePlaceResolved)
-            savedAuto = true;
         } else if (savedMode === 'saved' && current === undefined) {
             if (rows.length > 0) {
                 chooseSaved(rows[0], 'saved', true);
@@ -874,19 +849,20 @@ function initCheckout(root) {
                 return;
             }
 
-            // nothing saved fits this courier and kind: the usual field, with what was typed or filled kept; a later choice that fits brings the saved rows back
+            // an office or a locker: the usual place field, with what was filled kept; a delivery to an address brings the saved row back
             savedId = null;
             savedMode = 'new';
             savedAuto = true;
             applySavedMode();
         } else if (savedMode === 'new' && savedAuto && rows.length > 0) {
             savedAuto = false;
-            chooseSaved(rows[0], 'saved', true);
+            returnToSaved(rows);
 
             return;
         } else if (savedMode === 'edit' && current === undefined) {
             savedId = null;
             savedMode = 'new';
+            savedAuto = rows.length === 0;
             applySavedMode();
         }
 
@@ -946,9 +922,6 @@ function initCheckout(root) {
                     applySavedMode();
                     savedSignature = '';
                     renderSaved(eligibleSaved());
-                    // the saved office no longer stands: the list picker takes over, for the place the row filled in
-                    syncPicker();
-                    ensurePlaceResolved();
                 });
                 label.appendChild(edit);
             }
@@ -991,21 +964,16 @@ function initCheckout(root) {
             return null;
         }
 
-        // a street address without a postcode never goes out as its id: the full fields go, and the server asks for the postcode
-        if (! isPickupRow(row) && String(row.postal_code || '').trim() === '') {
+        // an address without a postcode never goes out as its id: the full fields go, and the server asks for the postcode
+        if (String(row.postal_code || '').trim() === '') {
             return null;
         }
 
         var same = fieldValue('recipient_first_name') === (row.recipient_first_name || '')
             && fieldValue('recipient_last_name') === (row.recipient_last_name || '')
             && fieldValue('phone') === (row.phone || '')
-            && fieldValue('country') === (row.country || '');
-
-        if (isPickupRow(row)) {
-            return same && fieldValue('city') === (row.settlement || '') && fieldValue('pickup_point_address') === (row.pickup_point_address || '') ? row : null;
-        }
-
-        same = same && fieldValue('city') === (row.city || '') && fieldValue('postal_code') === (row.postal_code || '')
+            && fieldValue('country') === (row.country || '')
+            && fieldValue('city') === (row.city || '') && fieldValue('postal_code') === (row.postal_code || '')
             && fieldValue('address_line_1') === (row.address_line_1 || '') && fieldValue('address_line_2') === (row.address_line_2 || '');
 
         if (regionMode() !== 'hidden') {
@@ -1109,12 +1077,6 @@ function initCheckout(root) {
         }
     }
 
-    // what the customer types themselves is theirs: the saved choice is no longer taken again behind their back
-    ['recipient_first_name', 'recipient_last_name', 'phone'].concat(HIDDEN_BY_SAVED).forEach(function (name) {
-        form.elements[name].addEventListener('input', function () {
-            savedAuto = false;
-        });
-    });
     recipientToggle.addEventListener('click', toggleRecipient);
     savedMore.addEventListener('click', function () {
         savedExpanded = true;
@@ -1366,6 +1328,18 @@ function initCheckout(root) {
                 clearFieldError('pickup_point_id');
                 refreshPlaceOrder();
             },
+            // the place was found without this courier's filter (a prefilled city, another courier's choice) and it has nothing there: say what is missing
+            onEmpty: function (show) {
+                if (placeSearch) {
+                    placeSearch.explain().then(show);
+                }
+            },
+            // the office area went back to its list: the place field must be a search again, or no place could be chosen
+            onBack: function () {
+                if (placeSearch) {
+                    placeSearch.useList();
+                }
+            },
             onManual: function (on, note) {
                 pickupManual.hidden = ! on;
                 setRequired('pickup_point_address', on && isPickupKind(deliveryKind()));
@@ -1400,6 +1374,10 @@ function initCheckout(root) {
         picker.configure(integration, pickup ? deliveryKind() : null, selection === null ? '' : selection.id + ':' + selection.kind);
         // the place is chosen ONCE, in the page's place field: the list only receives it (the same place changes nothing)
         picker.setSettlement(! placeSearch ? null : placeSearch.chosen());
+
+        if (placeSearch && placeSearch.isManual()) {
+            picker.useFreeText();
+        }
         pickupManual.hidden = picker.available() && picker.active();
         setRequired('pickup_point_address', pickup && ! pickerOn());
     }
@@ -1410,8 +1388,10 @@ function initCheckout(root) {
     var placeSearch = createPlaceSearch(form.elements.city, {
         // a suggestion was chosen: city, region and postcode are filled ONCE, then the real quote runs for that place
         onChoose: function (item, kept) {
-            if (kept) {
-                // COUR-2a.5: resolved from the place the form already held (a saved address): what it holds stays, only an empty postcode / region is filled
+            if (kept && savedMode === 'saved') {
+                // a saved address that is shown unchanged stays exactly as stored (it goes out as its id): only the place is known now
+            } else if (kept) {
+                // COUR-2a.5: resolved from the place the form already held: what it holds stays, only an empty postcode / region is filled
                 if (fieldValue('postal_code') === '') {
                     form.elements.postal_code.value = item.postcode || '';
                 }
@@ -1423,7 +1403,6 @@ function initCheckout(root) {
                 form.elements.city.value = item.name;
                 form.elements.postal_code.value = item.postcode || '';
                 form.elements.region.value = item.region || '';
-                savedAuto = false;
             }
 
             clearFieldError('city');
@@ -1445,8 +1424,17 @@ function initCheckout(root) {
         },
         // «Не намирам населеното си място»: today's text field; the office list cannot know the place either, so the free-text office field is used
         onManual: function (on) {
-            if (on && picker !== null) {
-                picker.useFreeText();
+            if (picker !== null) {
+                if (on) {
+                    picker.useFreeText();
+                } else {
+                    picker.useList();
+                }
+            }
+
+            // back to the search: the customer asked for the LIST, so the same text is not resolved behind their back
+            if (! on) {
+                resolveTried = resolveKey();
             }
 
             scheduleQuote(true);
@@ -1464,30 +1452,32 @@ function initCheckout(root) {
         }
     }
 
+    function resolveKey() {
+        return [fieldValue('city'), fieldValue('postal_code'), selection === null ? '' : selection.id + ':' + selection.kind].join('|');
+    }
+
     /**
-     * COUR-2a.5, THE ONE RULE: whenever the list picker is needed (an integrated courier's office or locker is chosen) and the place field holds text but
-     * no resolved settlement, resolve it ONCE through the same settlements endpoint the field uses. Called by every trigger (the destination changing,
-     * the address book, a change / autofill of the field, a restored page) and by nothing else, so they cannot drift apart. A saved OFFICE that is
-     * chosen is the customer's choice already: its place is not resolved until «Промени».
+     * COUR-2a.5 / CHK-PP-2, THE ONE RULE: when the place field holds text but no resolved settlement and the place is needed (an integrated courier's office or
+     * locker is chosen) or was just prefilled (a saved address shown as it is), resolve it ONCE through the settlements endpoint the field uses. One confident
+     * match is chosen; otherwise the field's suggestions open, without focus. Called by every trigger (the destination changing, the address book, a change /
+     * autofill of the field, a restored page) and by nothing else, so they cannot drift apart. No courier, kind or point is ever chosen here.
      */
     function ensurePlaceResolved() {
-        if (! placeSearch || picker === null || ! placeSearch.engaged() || savedMode === 'saved') {
+        if (! placeSearch || picker === null || ! placeSearch.engaged()) {
             return;
         }
 
-        if (! isPickupKind(deliveryKind()) || selection === null || selection.integration === null) {
+        var forCourier = isPickupKind(deliveryKind()) && selection !== null && selection.integration !== null;
+
+        if (! forCourier && ! (account !== null && savedMode === 'saved')) {
             return;
         }
 
-        seedPlaceFromSaved();
-
-        var text = fieldValue('city');
-
-        if (text === '' || placeSearch.chosen() !== null) {
+        if (fieldValue('city') === '' || placeSearch.chosen() !== null) {
             return;
         }
 
-        var attempt = [text, fieldValue('postal_code'), selection.id + ':' + selection.kind].join('|');
+        var attempt = resolveKey();
 
         if (attempt === resolveTried) {
             return;
@@ -1495,65 +1485,11 @@ function initCheckout(root) {
 
         resolveTried = attempt;
 
-        // a SEEDED place is resolved by its city and region only: the saved street address's postcode is never part of it
-        var wanted = seeded !== null && seeded.text === text ? { postcode: '', region: seeded.region } : { postcode: fieldValue('postal_code'), region: fieldValue('region') };
-
-        placeSearch.resolve(wanted).then(function (outcome) {
-            if (seeded !== null && seeded.text === fieldValue('city') && outcome !== 'resolved' && outcome !== 'stale' && outcome !== 'skipped') {
-                // no confident match for the saved city: nothing is guessed, the field is empty again and says what it always said
-                takeBackSeed();
-
-                return;
-            }
-
-            if (outcome === 'resolved') {
-                seeded = null;
-            }
-
+        placeSearch.resolve({ postcode: fieldValue('postal_code'), region: fieldValue('region') }).then(function (outcome) {
             if (picker !== null && outcome !== 'stale' && outcome !== 'skipped') {
                 picker.setPlaceHint(outcome === 'empty' ? placeSearch.message() : outcome === 'hint');
             }
         });
-    }
-
-    /**
-     * COUR-2a.7: the form is in «Нов адрес» ONLY because the saved street address does not fit the chosen pick-up method (savedAuto: the customer did not choose it, did
-     * not type, did not clear anything: any input of theirs makes savedAuto false) and the place is empty: the place of the saved address that was chosen just before (else
-     * the default one) is put there, to be resolved by the rule above like any place that is already in the field. Its city and region only: never the street, never the
-     * postcode, never the recipient (those carry over by themselves). A saved PICK-UP address, and a city the customer typed, are not touched.
-     */
-    function seedPlaceFromSaved() {
-        if (account === null || savedMode !== 'new' || ! savedAuto || fieldValue('city') !== '') {
-            return;
-        }
-
-        var row = lastStreetRow !== null ? lastStreetRow : defaultRow();
-
-        if (row === null || isPickupRow(row) || String(row.city || '').trim() === '') {
-            return;
-        }
-
-        var blocked = row.id + '|' + selection.id + ':' + selection.kind;
-
-        if (seedBlocked[blocked] === true) {
-            return;
-        }
-
-        seedBlocked[blocked] = true;
-        seeded = { text: String(row.city).trim(), region: String(row.region || '').trim(), rowId: row.id };
-        setValue('city', seeded.text);
-        placeTextSet();
-    }
-
-    /** The seeded place found no confident match: it is taken back (the field is empty again, the list closed), the office area keeps its usual line. */
-    function takeBackSeed() {
-        seeded = null;
-        setValue('city', '');
-        placeTextSet();
-
-        if (picker !== null) {
-            picker.setPlaceHint(false);
-        }
     }
 
     /** Is the city a search (BG, and the shop has courier lists)? Called whenever the destination or the quote changes. */
@@ -2355,8 +2291,6 @@ function initCheckout(root) {
     // COUR-2a.5: a place that is typed over while a saved office stands is the customer leaving that office: the same step as «Промени». A change event
     // (the browser's autofill, a text left behind) and a page shown again from the history run the SAME resolve rule as everything else.
     form.elements.city.addEventListener('input', function () {
-        seeded = null;   // what the customer types is theirs: never taken back
-
         if (savedMode === 'saved' && account !== null) {
             savedMode = 'edit';
             applySavedMode();
@@ -2368,7 +2302,12 @@ function initCheckout(root) {
     form.elements.city.addEventListener('change', ensurePlaceResolved);
 
     if (typeof window.addEventListener === 'function') {
-        window.addEventListener('pageshow', function () {
+        window.addEventListener('pageshow', function (event) {
+            // CHK-PP-2: no point is remembered: a page restored from the back / forward history asks for it again
+            if (event && event.persisted && picker !== null) {
+                picker.forgetPoint();
+            }
+
             placeTextSet();
             ensurePlaceResolved();
         });

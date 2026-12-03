@@ -21,11 +21,11 @@ use Illuminate\Support\Facades\Log;
  *   AddressController's own docblock already states for index()/
  *   update().
  * - resolveNew(): a guest (always) or a logged-in customer typing a
- *   fresh address. Always constructs and saves a REAL Address row —
- *   one consistent path for both cases, mirroring address-domain-
- *   design.md §1's own "simplest structure that satisfies both cases"
- *   reasoning for the domain itself; no special-cased "guest addresses
- *   aren't really persisted" branch.
+ *   fresh address. A guest's is saved as a row of its own.
+ *   CHK-PP-2: an account's book holds STREET addresses only, so a
+ *   signed-in customer's office / locker destination is NOT saved (the
+ *   order carries its own snapshot, address_id stays null), and a street
+ *   address saved here never becomes the default by itself.
  *
  * Same shape/staging as App\Services\ClientResolver: a small, standalone
  * app-layer service, not yet wired into any Checkout orchestration
@@ -114,7 +114,11 @@ class AddressResolver
         // has the same one (bumping its updated_at), and is NOT saved at all once she holds SAVED_LIMIT of them: checkout never fails
         // on the book, the order carries its own snapshot and address_id stays null. ONE select serves both questions.
         if ($accountId !== null) {
-            $saved = $this->addresses->findByAccountId($accountId);
+            if ($deliveryType === AddressDeliveryType::PICKUP_POINT) {
+                return $address;
+            }
+
+            $saved = self::streetOnly($this->addresses->findByAccountId($accountId));
 
             foreach ($saved as $existing) {
                 if ($this->sameAddress($existing, $address)) {
@@ -129,9 +133,20 @@ class AddressResolver
             }
         }
 
-        $this->addresses->save($address);
+        $this->addresses->save($address, mayBecomeDefault: $accountId === null);
 
         return $address;
+    }
+
+    /**
+     * The addresses that ARE the customer's book (CHK-PP-2): street addresses. Old pick-up rows stay stored and are not offered, listed or counted.
+     *
+     * @param  Address[]  $addresses
+     * @return list<Address>
+     */
+    public static function streetOnly(array $addresses): array
+    {
+        return array_values(array_filter($addresses, static fn (Address $address): bool => $address->deliveryType() === AddressDeliveryType::STREET_ADDRESS));
     }
 
     /** Equal after trim, case and collapsed spaces on every field a customer types, the recipient and the phone included. */

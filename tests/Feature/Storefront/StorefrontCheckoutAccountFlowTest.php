@@ -38,7 +38,7 @@ class StorefrontCheckoutAccountFlowTest extends TestCase
             'acct_change_sends_the_full_fields_and_never_the_id',
             'acct_editing_the_name_or_phone_of_a_chosen_address_sends_the_full_fields',
             'acct_new_address_for_another_person_with_a_recipient_email',
-            'acct_office_offers_only_saved_points_of_the_same_courier_and_kind',
+            'acct_a_stored_office_or_locker_is_never_offered',
             'acct_office_without_a_saved_point_is_the_usual_single_field',
             'acct_an_ended_session_keeps_the_form_and_asks_for_the_email',
             'acct_a_401_or_419_is_the_same_expired_session',

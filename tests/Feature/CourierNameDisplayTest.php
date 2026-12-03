@@ -91,7 +91,7 @@ class CourierNameDisplayTest extends TestCase
     }
 
     #[DataProvider('stored')]
-    public function test_the_account_address_book_shows_the_name(string $stored, string $bg, string $en): void
+    public function test_a_stored_pick_up_row_is_not_listed_in_the_account_address_book(string $stored, string $bg, string $en): void
     {
         $account = Account::register('courier-name@example.com', 'hashed-password');
         app(AccountRepository::class)->save($account);
@@ -105,7 +105,9 @@ class CourierNameDisplayTest extends TestCase
 
         $html = (string) $this->get('/account/addresses')->assertOk()->getContent();
 
-        // a pick-up address with a kind reads «courier / kind»
-        $this->assertStringContainsString($bg.' / '.__('account_pages.address_kind_office'), html_entity_decode($html));
+        // CHK-PP-2: the book is street addresses only; the stored row stays in the table
+        $this->assertStringNotContainsString('Vasil Levski 52', $html);
+        $this->assertStringNotContainsString('data-sf-address-delete', $html);
+        $this->assertSame(1, DB::table('addresses')->count());
     }
 }

@@ -55,7 +55,28 @@ final class PickupPointLists
             ->when($digits, static fn ($query) => $query->where('s.postcodes', 'like', '%"'.$q.'%'), static fn ($query) => $query->where('s.name_key', 'like', $key.'%'))
             ->groupBy('s.id', 's.name', 's.name_key', 's.region_code', 's.postcodes', 's.is_split')
             ->select('s.id', 's.name', 's.name_key', 's.region_code', 's.postcodes', 's.is_split', DB::raw('COUNT(p.id) as points'))
-            ->get();
+            ->get()->keyBy('id');
+
+        // CHK-PP-2: one place is one result: the unlinked points that belong to a settlement (unlinkedAssignment()) count in it, whether or not it has linked ones
+        $assignment = $this->unlinkedAssignment($carrier);
+        $merged = [];
+
+        foreach ($assignment === [] ? [] : (clone $base)->whereIn('p.id', array_keys($assignment))->pluck('p.id') as $id) {
+            $merged[$assignment[$id]] = ($merged[$assignment[$id]] ?? 0) + 1;
+        }
+
+        $missing = array_diff(array_keys($merged), $mapped->keys()->all());
+
+        if ($missing !== []) {
+            $extra = DB::table('shipping_settlements as s')->whereIn('s.id', $missing)
+                ->when($digits, static fn ($query) => $query->where('s.postcodes', 'like', '%"'.$q.'%'), static fn ($query) => $query->where('s.name_key', 'like', $key.'%'))
+                ->select('s.id', 's.name', 's.name_key', 's.region_code', 's.postcodes', 's.is_split', DB::raw('0 as points'))
+                ->get();
+
+            foreach ($extra as $row) {
+                $mapped->put($row->id, $row);
+            }
+        }
 
         foreach ($mapped as $row) {
             $postcodes = json_decode((string) $row->postcodes, true);
@@ -68,14 +89,14 @@ final class PickupPointLists
                 'postcode' => is_array($postcodes) && $postcodes !== [] ? (string) reset($postcodes) : null,
                 'is_split' => (bool) $row->is_split,
                 'type' => null,
-                'points' => (int) $row->points,
+                'points' => (int) $row->points + ($merged[(int) $row->id] ?? 0),
                 '_key' => (string) $row->name_key,
             ];
         }
 
         // Points with no settlement row are grouped by the name the courier wrote; the names are few, so the prefix test is done here
         // on the normalised form (the table holds no normalised copy). A postcode search never reaches them (they have none).
-        $names = $digits ? [] : (clone $base)->whereNull('p.settlement_id')->groupBy('p.settlement_name')->select('p.settlement_name', DB::raw('COUNT(p.id) as points'))->get();
+        $names = $digits ? [] : (clone $base)->whereNull('p.settlement_id')->whereNotIn('p.id', array_keys($assignment))->groupBy('p.settlement_name')->select('p.settlement_name', DB::raw('COUNT(p.id) as points'))->get();
         $byKey = [];
 
         foreach ($names as $row) {
@@ -101,6 +122,91 @@ final class PickupPointLists
 
             return $item;
         }, array_slice($items, 0, self::MAX_SETTLEMENTS));
+    }
+
+    /**
+     * CHK-PP-2: which settlement each UNLINKED point (no `settlement_id`) of a courier belongs to, for reading only: nothing stored changes. Never a guess:
+     *   - the candidates are the settlements of the SAME name key in which this courier has linked points; one candidate = that one;
+     *   - several: the point's postcode (exactly, else its first three digits), then the region of that postcode, must leave exactly one;
+     *   - none linked by this courier: the settlements of that name, and the postcode must single one out (the name alone is not enough);
+     *   - otherwise the point stays in its own `n:` group.
+     * The kind asked does not change the answer.
+     *
+     * @return array<int, int> point id => settlement id
+     */
+    private function unlinkedAssignment(string $carrier): array
+    {
+        $base = $this->offerable->query($carrier, 'pickup');
+        $unlinked = $base === null ? [] : (clone $base)->whereNull('p.settlement_id')->get(['p.id', 'p.settlement_name', 'p.postcode'])->all();
+
+        if ($unlinked === []) {
+            return [];
+        }
+
+        $keys = array_values(array_unique(array_filter(array_map(static fn (object $point): string => BgPostcodes::normalise((string) $point->settlement_name), $unlinked))));
+        $rows = DB::table('shipping_settlements')->whereIn('name_key', $keys)->get(['id', 'name_key', 'region_code', 'postcodes']);
+        $linked = $rows->isEmpty() ? [] : (clone $base)->whereIn('p.settlement_id', $rows->pluck('id')->all())->distinct()->pluck('p.settlement_id')->map(static fn ($id): int => (int) $id)->flip()->all();
+        $byName = $rows->groupBy('name_key');
+        $assignment = [];
+
+        foreach ($unlinked as $point) {
+            $named = $byName->get(BgPostcodes::normalise((string) $point->settlement_name));
+
+            if ($named === null) {
+                continue;
+            }
+
+            $withPoints = $named->filter(static fn (object $row): bool => isset($linked[(int) $row->id]))->values()->all();
+            $postcode = trim((string) $point->postcode);
+
+            $found = match (true) {
+                count($withPoints) === 1 => $withPoints[0],
+                $withPoints !== [] => $this->singledOut($withPoints, $postcode, (string) $point->settlement_name, true),
+                default => $this->singledOut($named->values()->all(), $postcode, (string) $point->settlement_name, false),
+            };
+
+            if ($found !== null) {
+                $assignment[(int) $point->id] = (int) $found->id;
+            }
+        }
+
+        return $assignment;
+    }
+
+    /**
+     * The ONE candidate the postcode (exact, then its first three digits), then optionally the region, points at; null when none or several.
+     *
+     * @param  list<object>  $candidates
+     */
+    private function singledOut(array $candidates, string $postcode, string $name, bool $byRegion): ?object
+    {
+        if (! BgPostcodes::isPostcode($postcode)) {
+            return null;
+        }
+
+        $codes = static fn (object $row): array => array_map('strval', (array) json_decode((string) $row->postcodes, true));
+
+        foreach ([
+            static fn (object $row): bool => in_array($postcode, $codes($row), true),
+            static fn (object $row): bool => array_filter($codes($row), static fn (string $code): bool => substr($code, 0, 3) === substr($postcode, 0, 3)) !== [],
+        ] as $test) {
+            $match = array_values(array_filter($candidates, $test));
+
+            if (count($match) === 1) {
+                return $match[0];
+            }
+        }
+
+        if ($byRegion) {
+            $regions = BgPostcodes::regionCodesOfPostcodeAndName($postcode, $name);
+            $match = array_values(array_filter($candidates, static fn (object $row): bool => in_array((string) $row->region_code, $regions, true)));
+
+            if (count($match) === 1) {
+                return $match[0];
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -136,7 +242,9 @@ final class PickupPointLists
             foreach (['office', 'locker'] as $other) {
                 $query = $other === $kind || $kind === 'pickup' ? null : $this->offerable->query($carrier, $other);
 
-                if ($query !== null && (clone $query)->whereIn('p.settlement_id', $ids)->exists()) {
+                $unlinked = $query === null ? [] : array_keys(array_intersect($this->unlinkedAssignment($carrier), array_map('intval', $ids)));
+
+                if ($query !== null && (clone $query)->where(static fn ($where) => $where->whereIn('p.settlement_id', $ids)->orWhereIn('p.id', $unlinked))->exists()) {
                     $others[] = $other;
                 }
             }
@@ -197,9 +305,11 @@ final class PickupPointLists
         }
 
         if (preg_match('/^\d{1,18}$/D', $settlement) === 1) {
-            $query->where('p.settlement_id', (int) $settlement);
+            $unlinked = array_keys($this->unlinkedAssignment($carrier), (int) $settlement, true);
+            $query->where(static fn ($where) => $where->where('p.settlement_id', (int) $settlement)->orWhereIn('p.id', $unlinked));
         } elseif (preg_match('/^n:[a-z0-9]{1,120}$/D', $settlement) === 1) {
             $key = substr($settlement, 2);
+            $query->whereNotIn('p.id', array_keys($this->unlinkedAssignment($carrier)));
             $names = (clone $query)->whereNull('p.settlement_id')->distinct()->pluck('p.settlement_name')
                 ->filter(static fn ($name): bool => BgPostcodes::normalise((string) $name) === $key)->values()->all();
 
