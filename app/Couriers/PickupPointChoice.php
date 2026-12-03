@@ -92,6 +92,12 @@ final class PickupPointChoice
         return DB::table('shipping_methods')->where('id', (int) $methodId)->where('is_active', 1)->first(['carrier_code', 'delivery_type', 'destination_scope']);
     }
 
+    /** Removes an order's point snapshot, when an edit moved the order away from it (called INSIDE the edit transaction). */
+    public static function forget(int|string $orderId): void
+    {
+        DB::table('order_pickup_points')->where('order_id', $orderId)->delete();
+    }
+
     /** Writes the snapshot of an order's point (called INSIDE the placement transaction). */
     public static function store(int|string $orderId, array $snapshot): void
     {

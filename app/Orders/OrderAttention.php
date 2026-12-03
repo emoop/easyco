@@ -2,6 +2,7 @@
 
 namespace App\Orders;
 
+use App\Couriers\PickupPointMatch;
 use App\Shipments\ShipmentService;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
@@ -22,7 +23,7 @@ use Illuminate\Support\Facades\DB;
  *   voucher_cancel_unconfirmed the latest voucher is `cancel_requested` (the courier's answer to a cancel never came); `confirmed` or `shipped`;
  *   office_closed             the pickup point the customer chose is now inactive in the point data the office sync keeps
  *                             (`shipping_pickup_points.is_active`, matched by courier + the courier's own reference); only for an order not yet shipped
- *                             (`placed` or `confirmed`).
+ *                             (`placed` or `confirmed`) and only while the order's point row still matches its delivery (App\Couriers\PickupPointMatch).
  * An order that is delivered, cancelled or refunded never carries a reason (its voucher stays `created` until webhooks exist, and that is expected).
  */
 final class OrderAttention
@@ -75,7 +76,8 @@ final class OrderAttention
             self::VOUCHER_REQUESTING_STALE => "({$sent} AND ".$latest("'requesting'")." AND COALESCE(att_s.updated_at, att_s.created_at) < '{$stale}'))",
             self::VOUCHER_CANCEL_UNCONFIRMED => "({$sent} AND ".$latest("'cancel_requested'").'))',
             self::OFFICE_CLOSED => "(orders.status IN ('placed', 'confirmed') AND EXISTS (SELECT 1 FROM order_pickup_points att_o JOIN shipping_pickup_points att_p "
-                .'ON att_p.carrier_code = att_o.carrier_code AND att_p.external_ref = att_o.external_ref WHERE att_o.order_id = orders.id AND att_p.is_active = 0))',
+                .'ON att_p.carrier_code = att_o.carrier_code AND att_p.external_ref = att_o.external_ref WHERE att_o.order_id = orders.id AND att_p.is_active = 0 '
+                .'AND '.PickupPointMatch::sql('orders', 'att_o').'))',
         ];
     }
 

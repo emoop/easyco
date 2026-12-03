@@ -2,6 +2,7 @@
 
 namespace App\Shipments;
 
+use App\Couriers\PickupPointMatch;
 use App\Services\PhoneNumbers;
 use EasyCo\Order\Order;
 use EasyCo\Payment\Contracts\PaymentRepository;
@@ -14,7 +15,8 @@ use Illuminate\Support\Facades\DB;
  *
  *  - recipient: Order::recipientFullName(), the e-mail the order keeps for the recipient, the phone through PhoneNumbers (the same normalisation as the
  *    checkout): a number that is not valid, or is a fixed line, is refused (`phone_invalid`) before anything is attempted;
- *  - locker: the courier's own reference from the order's `order_pickup_points` snapshot row, which must be of THIS courier (a typed, described point has no row);
+ *  - locker: the courier's own reference from the order's `order_pickup_points` snapshot row, which must be of THIS courier (a typed, described point has no row)
+ *    AND still match the order's own delivery (PickupPointMatch): a leftover row of an order that was moved elsewhere is never trusted;
  *  - COD: the amount of the order's only PENDING, NON-VOIDED `cash_on_delivery` payment (not `total_minor`: order editing voids that payment and issues a new one);
  *    no COD payment at all = prepaid; only voided ones, several live ones, or a settled one = `cod_state_unclear`;
  *  - goods value (COUR-3a.6): the order's SUBTOTAL (Order::subtotal(), the «Items subtotal» row: price x quantity per line with the line's own discount,
@@ -41,7 +43,8 @@ final class ShipmentRequestAssembler
 
         $point = DB::table('order_pickup_points')->where('order_id', $order->id())->first(['carrier_code', 'external_ref', 'kind', 'settlement_name']);
 
-        if ($point === null || (string) $point->carrier_code !== $carrierCode || $point->external_ref === null || trim((string) $point->external_ref) === '' || (string) $point->kind !== 'locker') {
+        if ($point === null || (string) $point->carrier_code !== $carrierCode || $point->external_ref === null || trim((string) $point->external_ref) === '' || (string) $point->kind !== 'locker'
+            || ! PickupPointMatch::matches($order->deliveryType()->value, $order->carrierCode(), $order->pickupPointReference(), (string) $point->carrier_code, (string) $point->external_ref)) {
             throw new ShipmentRefusedException(ShipmentResult::REFUSAL_NOT_A_LOCKER_ORDER);
         }
 
@@ -60,6 +63,7 @@ final class ShipmentRequestAssembler
 
         return new ShipmentDraft(
             orderId: (string) $order->id(),
+            orderRevision: $order->editRevision(),
             carrierCode: $carrierCode,
             currency: $order->currency()->code(),
             recipientName: $order->recipientFullName(),

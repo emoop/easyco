@@ -27,6 +27,7 @@ use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Concerns\BuildsRefundableOrders;
 use Tests\Concerns\EnablesBoxNow;
+use Tests\Concerns\MakesPickupPointOrders;
 use Tests\TestCase;
 
 /**
@@ -37,6 +38,7 @@ class ShipmentServiceTest extends TestCase
 {
     use BuildsRefundableOrders;
     use EnablesBoxNow;
+    use MakesPickupPointOrders;
     use RefreshDatabase;
 
     private FakeVoucherGateway $gateway;
@@ -64,6 +66,7 @@ class ShipmentServiceTest extends TestCase
         $orderId = $built['orderId'];
 
         if ($o['locker'] ?? true) {
+            $this->deliverToPickupPoint($orderId);
             DB::table('order_pickup_points')->insert([
                 'order_id' => $orderId, 'point_id' => null, 'carrier_code' => 'boxnow', 'external_ref' => '5365', 'kind' => 'locker',
                 'name' => 'Test Locker 1', 'address_line' => 'Test street 1', 'settlement_name' => 'Sofia', 'postcode' => '1000', 'created_at' => now(),

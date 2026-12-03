@@ -279,16 +279,18 @@ Each ships alone, with the Bulgarian and English lang keys and the full suite gr
 
 ## H. Open questions for the owner
 
-1. **Paid orders.** The editor refuses any order with a received payment. Decision 5 needs the delivery change to be allowed there. Recommend: allow it for delivery only; lines stay refused.
-2. **Money owed on a paid order** cannot be recorded as received. Recommend for v1: show it, staff collect it outside and add a note; a top-up payment is a separate design.
-3. **Accepted bank mismatch** (a short or over transfer accepted as final): is `P` the money received or the amount then expected? Recommend: the amount expected, so a forgiven shortfall is not asked for again.
-4. **Recipient and phone** move to this dialog, and so are locked by a live voucher. Recommend: yes, they are on the voucher too.
-5. **Same method, new office or street** keeps the price; method or kind change recalculates. Recommend: yes. The alternative (always recalculate) picks up price-list changes made after the order.
-6. **Who may override the price?** Recommend: `ORDER_DISCOUNT` on top of `ORDER_MANAGE`.
-7. **Described office** («Не намирам офиса») in the admin, as checkout allows? Recommend: yes, with the note that no one-click voucher is possible.
-8. **A tracking number typed by hand** (manual couriers) is a voucher the system cannot see as live. Recommend: do not lock; warn «Анулирайте товарителницата при куриера» and offer to clear the number when the courier changes.
-9. **Telling the customer.** No mail is sent. Recommend: none in v1; a later listener on `order.delivery_changed`.
-10. **Invoices.** None can be issued today, so nothing is locked by one. Recommend: only the single method in §B step 3; the invoicing module fills it. A customer's invoice *request* does not lock.
-11. **Line edits do not re-price delivery**, even when they cross the free-shipping threshold. Recommend: leave it; staff can open this dialog, but with the same method nothing is recalculated — so decide whether the dialog needs «Преизчисли цената». Recommend: yes, a button, in stage 4.
-12. **No method offered** for the destination (no zone, method switched off, courier price unavailable): may staff save with only a typed price? Recommend: no; fix the shipping setup instead.
-13. **Street orders and `carrier_code`.** Today staff can type a courier on a street order, which drives the tracking link. Checkout leaves it empty. Recommend: store the integration code when the method's courier name maps to an installed courier, else leave it empty; check in stage 3 that no voucher block appears for a street order.
+The owner accepted all 13 recommendations (2026-12-03).
+
+1. **Paid orders.** The editor refuses any order with a received payment. Decision 5 needs the delivery change to be allowed there. Recommend: allow it for delivery only; lines stay refused. **Decided: as recommended.**
+2. **Money owed on a paid order** cannot be recorded as received. Recommend for v1: show it, staff collect it outside and add a note; a top-up payment is a separate design. **Decided: as recommended.**
+3. **Accepted bank mismatch** (a short or over transfer accepted as final): is `P` the money received or the amount then expected? Recommend: the amount expected, so a forgiven shortfall is not asked for again. **Decided: as recommended.**
+4. **Recipient and phone** move to this dialog, and so are locked by a live voucher. Recommend: yes, they are on the voucher too. **Decided: as recommended.**
+5. **Same method, new office or street** keeps the price; method or kind change recalculates. Recommend: yes. The alternative (always recalculate) picks up price-list changes made after the order. **Decided: as recommended.**
+6. **Who may override the price?** Recommend: `ORDER_DISCOUNT` on top of `ORDER_MANAGE`. **Decided: as recommended.**
+7. **Described office** («Не намирам офиса») in the admin, as checkout allows? Recommend: yes, with the note that no one-click voucher is possible. **Decided: as recommended.**
+8. **A tracking number typed by hand** (manual couriers) is a voucher the system cannot see as live. Recommend: do not lock; warn «Анулирайте товарителницата при куриера» and offer to clear the number when the courier changes. **Decided: as recommended.**
+9. **Telling the customer.** No mail is sent. Recommend: none in v1; a later listener on `order.delivery_changed`. **Decided: as recommended.**
+10. **Invoices.** None can be issued today, so nothing is locked by one. Recommend: only the single method in §B step 3; the invoicing module fills it. A customer's invoice *request* does not lock. **Decided: as recommended.**
+11. **Line edits do not re-price delivery**, even when they cross the free-shipping threshold. Recommend: leave it; staff can open this dialog, but with the same method nothing is recalculated — so decide whether the dialog needs «Преизчисли цената». Recommend: yes, a button, in stage 4. **Decided: as recommended.**
+12. **No method offered** for the destination (no zone, method switched off, courier price unavailable): may staff save with only a typed price? Recommend: no; fix the shipping setup instead. **Decided: as recommended.**
+13. **Street orders and `carrier_code`.** Today staff can type a courier on a street order, which drives the tracking link. Checkout leaves it empty. Recommend: store the integration code when the method's courier name maps to an installed courier, else leave it empty; check in stage 3 that no voucher block appears for a street order. **Decided: as recommended.**

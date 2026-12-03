@@ -22,6 +22,7 @@ use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Concerns\BuildsRefundableOrders;
 use Tests\Concerns\EnablesBoxNow;
+use Tests\Concerns\MakesPickupPointOrders;
 use Tests\Feature\Mail\ActsAsMailStaff;
 use Tests\TestCase;
 
@@ -34,6 +35,7 @@ class OrderListCourierAndAttentionTest extends TestCase
     use ActsAsMailStaff;
     use BuildsRefundableOrders;
     use EnablesBoxNow;
+    use MakesPickupPointOrders;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -227,6 +229,7 @@ class OrderListCourierAndAttentionTest extends TestCase
 
         foreach (['placed' => '5365', 'confirmed' => '5365', 'shipped' => '5365', 'delivered' => '5365', 'cancelled' => '5365', 'open' => '7777'] as $status => $ref) {
             $ids[$status] = $this->order('boxnow', OrderStatus::tryFrom($status) ?? OrderStatus::CONFIRMED);
+            $this->deliverToPickupPoint($ids[$status], reference: $ref);
             DB::table('order_pickup_points')->insert([
                 'order_id' => $ids[$status], 'point_id' => null, 'carrier_code' => 'boxnow', 'external_ref' => $ref, 'kind' => 'locker',
                 'name' => 'n', 'address_line' => 'a', 'settlement_name' => 'Sofia', 'postcode' => '1000', 'created_at' => now(),
