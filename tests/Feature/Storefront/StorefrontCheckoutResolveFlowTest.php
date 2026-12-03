@@ -43,20 +43,16 @@ class StorefrontCheckoutResolveFlowTest extends TestCase
             'postcode_is_required_for_an_address_only',
             'postcode_a_server_error_stands_under_the_field',
             'acct_resolve_the_address_book_without_a_saved_point_follows_the_chosen_address',
-            'acct_resolve_a_saved_office_keeps_the_place_on_the_page_until_it_is_changed',
-            'acct_resolve_typing_over_the_place_of_a_saved_office_leaves_it',
             'acct_resolve_a_saved_street_without_a_postcode_is_opened_and_asks_for_it_without_a_postcode',
             // COUR-2a.6
             'picker_resolve_nokind_says_which_kind_the_courier_has_there',
             'picker_resolve_nopoints_says_the_courier_has_nothing_in_the_place',
             'picker_resolve_a_typed_office_is_sent_under_the_courier_code',
             'place_key_and_confident_match',
-            // COUR-2a.7
-            'acct_resolve_one_match_without_a_saved_point_seeds_the_place_of_the_saved_street_address_for_an_office',
-            'acct_resolve_one_match_without_a_saved_point_seeds_the_place_for_a_locker',
-            'acct_resolve_one_match_without_a_saved_point_does_not_seed_over_the_customers_own_typing',
-            'acct_resolve_one_match_without_a_saved_point_does_not_seed_after_new_address_is_pressed',
-            'acct_resolve_without_a_saved_point_a_seed_without_a_confident_match_is_taken_back',
+            // CHK-PP-2
+            'acct_resolve_one_match_the_prefilled_place_is_resolved_on_load_and_nothing_is_preselected',
+            'acct_resolve_an_unresolved_prefilled_place_opens_its_suggestions_and_they_come_back',
+            'acct_resolve_the_summary_names_the_delivery',
         ];
 
         return array_combine($names, array_map(static fn (string $name): array => [$name], $names));

@@ -7,6 +7,11 @@
 // the choice (`onCleared`). NEVER A DEAD END: «Не намирам населеното си място» (or a failing endpoint) leaves the field a plain text field, exactly as
 // before, and the server accepts it as it always did.
 //
+// CHK-PP-2, the states of the field (while it is a search):
+//   unresolved  no place chosen; «Не намирам населеното си място» is offered; the list opens on typing, on focus / tap, from `resolve` and from the way back;
+//   resolved    a place is chosen; no link; typing another text returns to unresolved;
+//   free text   the customer's choice or a failing endpoint: a plain field, a sentence saying so, «Търси от списъка»; it returns to unresolved with the list open.
+//
 // COUR-2a.5: a place that is ALREADY in the field (a saved address, the browser's autofill, a restored page) has no resolved settlement either. `resolve`
 // runs the same search ONCE for that text and, when exactly one place is a confident match, chooses it as if the customer had; otherwise it guesses
 // nothing, opens the list for the typed text and says so. `sync` is the other half: a text changed by the PAGE (not typed) drops a choice that no longer fits.
@@ -87,6 +92,15 @@ export function confidentMatch(found, text, wanted) {
 
     var region = regionKey(wanted && wanted.region ? wanted.region : '');
 
+    // CHK-PP-2: a town's delivery sub-codes (7101, 9302) are not in the data, only its main code: the first three digits, when exactly ONE of these places has them
+    if (/^\d{4}$/.test(postcode) && ! pool.some(function (item) { return String(item.postcode || '') === postcode; })) {
+        var byDistrict = pool.filter(function (item) { return String(item.postcode || '').slice(0, 3) === postcode.slice(0, 3); });
+
+        if (byDistrict.length === 1) {
+            return byDistrict[0];
+        }
+    }
+
     if (region !== '') {
         var byRegion = pool.filter(function (item) { return item.region && regionKey(item.region) === region; });
 
@@ -113,7 +127,9 @@ export function createPlaceSearch(input, hooks) {
     var kind = 'address';
     var manual = false;       // «Не намирам населеното си място»: a plain text field again
     var chosen = null;
+    var chosenFrom = null;    // the courier whose search produced the choice
     var items = [];
+    var itemsUrl = '';        // the search the items are the answer of
     var activeIndex = -1;
     var seq = 0;
     var timer = null;
@@ -182,7 +198,12 @@ export function createPlaceSearch(input, hooks) {
             say('');
         }
 
-        manualButton.hidden = ! engaged();
+        syncLinks();
+    }
+
+    /** A link is shown only when pressing it does something. */
+    function syncLinks() {
+        manualButton.hidden = ! engaged() || chosen !== null;
         backButton.hidden = ! (enabled && manual);
     }
 
@@ -262,6 +283,8 @@ export function createPlaceSearch(input, hooks) {
     /** `keep`: the place was resolved from the text already in the field: the customer's own text stays, only the choice is made. */
     function choose(item, keep) {
         chosen = item;
+        chosenFrom = carrier;
+        syncLinks();
 
         if (! keep) {
             input.value = item.name;
@@ -277,6 +300,7 @@ export function createPlaceSearch(input, hooks) {
     function forget() {
         chosen = null;
         input.removeAttribute('data-settlement-id');
+        syncLinks();
     }
 
     /**
@@ -313,6 +337,7 @@ export function createPlaceSearch(input, hooks) {
     async function run() {
         var q = input.value.trim();
         var mine = ++seq;
+        var url = searchUrl(q);
 
         if (q.length < MIN_CHARS) {
             items = [];
@@ -327,7 +352,7 @@ export function createPlaceSearch(input, hooks) {
         var result;
 
         try {
-            result = await api('GET', searchUrl(q));
+            result = await api('GET', url);
         } catch (e) {
             result = null;
         }
@@ -343,9 +368,27 @@ export function createPlaceSearch(input, hooks) {
         }
 
         items = result.data.data;
+        itemsUrl = url;
         render();
         lastMessage = items.length === 0 ? emptyText(result.data.meta, q) : '';
-        say(lastMessage);
+        say(items.length === 0 ? lastMessage : t('ck_place_choose'));
+    }
+
+    /** The suggestions for the text already in the field, again, without moving focus (so a phone shows no keyboard). Nothing is chosen. */
+    function open() {
+        if (! engaged() || chosen !== null || input.value.trim().length < MIN_CHARS) {
+            return;
+        }
+
+        if (items.length > 0 && itemsUrl === searchUrl(input.value.trim())) {
+            render();
+            say(t('ck_place_choose'));
+
+            return;
+        }
+
+        window.clearTimeout(timer);
+        run();
     }
 
     input.addEventListener('input', function () {
@@ -394,17 +437,27 @@ export function createPlaceSearch(input, hooks) {
         }
     });
 
+    // a closed list comes back: on focus, and on a tap in a field that already has it
+    input.addEventListener('focus', open);
+    input.addEventListener('click', function () {
+        if (list.hidden) {
+            open();
+        }
+    });
+
     input.addEventListener('blur', function () {
         // after the mousedown of an option has been handled
         window.setTimeout(closeList, 150);
     });
 
     manualButton.addEventListener('click', function () {
-        setManual(true, '');
+        seq += 1;
+        setManual(true, t('ck_place_manual_hint'));
     });
     backButton.addEventListener('click', function () {
         setManual(false, '');
-        input.focus();
+        say(t('ck_place_choose'));
+        open();
     });
 
     return {
@@ -422,6 +475,14 @@ export function createPlaceSearch(input, hooks) {
             kind = wantedKind;
             carrierName = courierDisplayName || '';
 
+            // CHK-PP-2: an `n:` place is one courier's own group of points: another courier looks the text up for itself, never with that id
+            if (chosen !== null && String(chosen.id).indexOf('n:') === 0 && chosenFrom !== carrier) {
+                forget();
+                items = [];
+                say('');
+                hooks.onCleared();
+            }
+
             if (was !== on) {
                 if (! on) {
                     forget();
@@ -433,6 +494,37 @@ export function createPlaceSearch(input, hooks) {
 
         /** The field is a search (not the plain text field): typing must not quote on every keystroke. */
         engaged: engaged,
+
+        /** The customer (or a failure) made the field a plain text field. */
+        isManual: function () {
+            return enabled && manual;
+        },
+
+        /** Back to the search, with the suggestions of the current text (the office area's way back). */
+        useList: function () {
+            if (enabled && manual) {
+                setManual(false, '');
+                say(t('ck_place_choose'));
+                open();
+            }
+        },
+
+        /** Why the courier has nothing in the chosen place (it was found without this courier's filter): the sentence, or '' when it has no better one. */
+        explain: async function () {
+            if (chosen === null || carrier === null) {
+                return '';
+            }
+
+            var q = input.value.trim();
+
+            try {
+                var result = await api('GET', searchUrl(q));
+
+                return result.status === 200 && result.data && Array.isArray(result.data.data) && result.data.data.length === 0 ? emptyText(result.data.meta, q) : '';
+            } catch (e) {
+                return '';
+            }
+        },
 
         /** The last sentence an empty answer produced (the office area shows the same one). */
         message: function () {
@@ -481,6 +573,7 @@ export function createPlaceSearch(input, hooks) {
             }
 
             var mine = ++seq;
+            var url = searchUrl(q);
 
             window.clearTimeout(timer);
             say(t('ck_pick_loading'));
@@ -488,7 +581,7 @@ export function createPlaceSearch(input, hooks) {
             var result;
 
             try {
-                result = await api('GET', searchUrl(q));
+                result = await api('GET', url);
             } catch (e) {
                 result = null;
             }
@@ -512,6 +605,7 @@ export function createPlaceSearch(input, hooks) {
             }
 
             items = result.data.data;
+            itemsUrl = url;
             render();
 
             if (items.length === 0) {
@@ -523,7 +617,7 @@ export function createPlaceSearch(input, hooks) {
             }
 
             lastMessage = '';
-            say(t('ck_pick_choose_from_list'));
+            say(t('ck_place_choose'));
 
             return 'hint';
         },

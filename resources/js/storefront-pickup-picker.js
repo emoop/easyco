@@ -202,6 +202,14 @@ export function createPickupPicker(host, hooks) {
         points = result.data.data;
         say(points.length === 0 ? t('ck_pick_none') : '');
         renderPoints();
+
+        if (points.length === 0 && hooks.onEmpty) {
+            hooks.onEmpty(function (text) {
+                if (mine === pointsSeq && text !== '') {
+                    say(text);
+                }
+            });
+        }
     }
 
     function renderPoints() {
@@ -223,6 +231,7 @@ export function createPickupPicker(host, hooks) {
             var text = el('span', 'sf-pickup-point');
 
             radio.setAttribute('type', 'radio');
+            radio.setAttribute('autocomplete', 'off');
             radio.setAttribute('name', base + '-point');
             radio.setAttribute('value', String(point.id));
             radio.checked = chosen !== null && chosen.id === point.id;
@@ -280,11 +289,22 @@ export function createPickupPicker(host, hooks) {
         manualNote = '';
         setManual(true);
     });
-    backButton.addEventListener('click', function () {
+    /** From the free-text field back to the list: always something to see (the points, or what to do to get them). */
+    function backToList() {
         setManual(false);
 
-        if (settlement !== null && points.length === 0) {
+        if (settlement === null) {
+            askForPlace();
+        } else if (points.length === 0) {
             loadPoints();
+        }
+    }
+
+    backButton.addEventListener('click', function () {
+        backToList();
+
+        if (hooks.onBack) {
+            hooks.onBack();
         }
     });
 
@@ -381,6 +401,21 @@ export function createPickupPicker(host, hooks) {
             if (carrier !== null && ! manual) {
                 manualNote = '';
                 setManual(true);
+            }
+        },
+
+        /** The place field is a search again: so is this. */
+        useList: function () {
+            if (carrier !== null && manual) {
+                backToList();
+            }
+        },
+
+        /** CHK-PP-2: no point is remembered: a page brought back from the history starts without one. */
+        forgetPoint: function () {
+            if (chosen !== null) {
+                clearPoint(false);
+                renderPoints();
             }
         },
 

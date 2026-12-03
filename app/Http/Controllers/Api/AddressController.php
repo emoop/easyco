@@ -59,7 +59,7 @@ class AddressController extends Controller
         // ACC-2b: at most SAVED_LIMIT saved addresses per account. Only here: checkout never refuses, it just stops saving.
         $accountId = $this->currentAccountId();
 
-        if ($accountId !== null && count($this->addresses->findByAccountId($accountId)) >= AddressResolver::SAVED_LIMIT) {
+        if ($accountId !== null && count(AddressResolver::streetOnly($this->addresses->findByAccountId($accountId))) >= AddressResolver::SAVED_LIMIT) {
             throw ValidationException::withMessages(['address_limit' => __('account.addresses.limit', ['max' => AddressResolver::SAVED_LIMIT], app(StoreLocale::class)->current())]);
         }
 

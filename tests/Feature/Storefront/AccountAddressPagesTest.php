@@ -165,7 +165,7 @@ class AccountAddressPagesTest extends TestCase
         $html = (string) $this->get('/account/addresses')->assertOk()->getContent();
 
         preg_match_all('#<li class="sf-acc-address" data-sf-address data-address-id="(\d+)">#', $html, $ids);
-        $this->assertSame([$second, $first, $pickup], $ids[1], 'the default first, then the old order');
+        $this->assertSame([$second, $first], $ids[1], 'the default first, then the old order; a stored pick-up row is not listed');
         $this->assertStringNotContainsString('Secret Street 9', $html);
         $this->assertStringNotContainsString('Stranger', $html);
         $this->assertStringNotContainsString('+359877000000', $html);
@@ -187,14 +187,7 @@ class AccountAddressPagesTest extends TestCase
         $this->assertStringContainsString('data-sf-address-delete-yes', $card[0]);
         $this->assertStringContainsString('data-sf-address-delete-no', $card[0]);
 
-        preg_match('#<li class="sf-acc-address" data-sf-address data-address-id="'.$pickup.'">.*?</li>#s', $html, $card);
-        $this->assertStringNotContainsString('/edit', $card[0], 'a pick-up address has no edit');
-        $this->assertStringContainsString('Speedy office Center', $card[0]);
-        $this->assertStringContainsString('Vasil Levski 52', $card[0]);
-        $this->assertStringContainsString('Plovdiv', $card[0]);
-        $this->assertStringContainsString('Speedy / '.__('account_pages.address_kind_office'), $card[0]);
-        $this->assertStringContainsString('data-sf-address-default', $card[0]);
-        $this->assertStringContainsString('data-sf-address-delete', $card[0]);
+        $this->assertStringNotContainsString('Vasil Levski 52', $html, 'the stored office');
 
         $this->assertStringContainsString('href="/account/addresses/new"', $html);
         $this->assertStringContainsString(__('account_pages.address_add'), $html);

@@ -76,6 +76,55 @@ class PickupPointEndpointsTest extends TestCase
 
     // --- the settlement search ------------------------------------------------------------------------------------
 
+    // --- CHK-PP-2: one place, one result, all its points ------------------------------------------------------------
+
+    public function test_an_unlinked_group_merges_into_the_only_linked_settlement_of_that_name(): void
+    {
+        $linked = $this->settlement('Добрич', 'DOB', ['9300']);
+        $this->settlement('Добрич', 'HKV', ['6437']);
+        $this->settlement('Добрич', 'JAM', ['8724']);
+        $a = $this->point($linked, ['settlement_name' => 'Добрич', 'postcode' => '9300']);
+        $b = $this->point(null, ['settlement_name' => 'Добрич', 'postcode' => '9302']);
+        $c = $this->point(null, ['settlement_name' => 'гр. Добрич', 'postcode' => null]);
+
+        $found = $this->search('Добрич');
+
+        $this->assertSame([(string) $linked], array_column($found, 'id'), 'one result, with a saved city and no postcode too');
+        $this->assertSame(3, $found[0]['points']);
+        $ids = array_column($this->points((string) $linked), 'id');
+        sort($ids);
+        $this->assertSame([$a, $b, $c], $ids, 'the points call lists them all');
+        $this->assertSame([], $this->points('n:dobrich'), 'nothing is left in the group of its own');
+    }
+
+    public function test_with_several_linked_settlements_the_postcode_decides_and_what_nothing_decides_stays_separate(): void
+    {
+        $ruse = $this->settlement('Бяла', 'RSE', ['7100']);
+        $varna = $this->settlement('Бяла', 'VAR', ['9101']);
+        $this->point($ruse, ['settlement_name' => 'Бяла']);
+        $this->point($varna, ['settlement_name' => 'Бяла']);
+        $sub = $this->point(null, ['settlement_name' => 'Бяла', 'postcode' => '7101']);
+        $lost = $this->point(null, ['settlement_name' => 'Бяла', 'postcode' => '5000']);
+
+        $found = array_column($this->search('Бяла'), 'points', 'id');
+
+        $this->assertSame([(string) $ruse => 2, (string) $varna => 1, 'n:byala' => 1], [(string) $ruse => $found[$ruse], (string) $varna => $found[$varna], 'n:byala' => $found['n:byala']]);
+        $this->assertContains($sub, array_column($this->points((string) $ruse), 'id'));
+        $this->assertSame([$lost], array_column($this->points('n:byala'), 'id'), 'never guessed');
+        $this->assertNotContains($lost, array_column($this->points((string) $varna), 'id'));
+    }
+
+    public function test_a_name_no_settlement_has_linked_points_for_needs_the_postcode_to_merge(): void
+    {
+        $only = $this->settlement('Троян', 'LOV', ['5600']);
+        $near = $this->point(null, ['settlement_name' => 'Троян', 'postcode' => '5602']);
+        $far = $this->point(null, ['settlement_name' => 'Троян', 'postcode' => '1000']);
+
+        $this->assertSame([(string) $only, 'n:troyan'], array_column($this->search('Троян'), 'id'));
+        $this->assertSame([$near], array_column($this->points((string) $only), 'id'));
+        $this->assertSame([$far], array_column($this->points('n:troyan'), 'id'));
+    }
+
     public function test_a_cyrillic_and_a_latin_query_find_the_same_settlement(): void
     {
         $id = $this->settlement('Пловдив');

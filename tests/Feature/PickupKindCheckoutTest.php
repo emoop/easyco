@@ -210,7 +210,7 @@ class PickupKindCheckoutTest extends TestCase
         $this->postJson('/api/checkout', $body)->assertStatus(201)->assertJsonPath('already_placed', true)->assertJsonPath('order.pickup_point_kind', 'locker');
     }
 
-    public function test_an_account_checkout_records_the_kind_on_the_saved_address_too(): void
+    public function test_an_account_checkout_records_the_kind_on_the_order_and_saves_no_address(): void
     {
         $this->loggedInAccount();
         $id = $this->method('Speedy', Scope::ANY, [Type::LOCKER]);
@@ -219,8 +219,9 @@ class PickupKindCheckoutTest extends TestCase
 
         $this->postJson('/api/checkout', $this->payload($cartId, $this->pickup('locker'), $this->choose($quoted, $id)))->assertStatus(201);
 
-        $this->assertSame('locker', DB::table('addresses')->sole()->pickup_point_kind);
+        $this->assertSame(0, DB::table('addresses')->count(), 'CHK-PP-2: an office or a locker never goes into the address book');
         $this->assertSame('locker', DB::table('orders')->sole()->pickup_point_kind);
+        $this->assertNull(DB::table('orders')->sole()->address_id);
     }
 
     // ---- the hash binds the kind --------------------------------------------------------------------------------------

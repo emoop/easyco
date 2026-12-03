@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class EloquentAddressRepository implements AddressRepository
 {
-    public function save(Address $address): void
+    public function save(Address $address, bool $mayBecomeDefault = true): void
     {
         $model = $address->id() !== null
             ? AddressModel::findOrFail($address->id())
@@ -46,8 +46,8 @@ final class EloquentAddressRepository implements AddressRepository
         if ($address->id() === null) {
             $address->assignId((string) $model->id);
 
-            // ACC-2b: the FIRST address of an account becomes its default
-            if ($model->account_id !== null) {
+            // ACC-2b: the FIRST address of an account becomes its default; CHK-PP-2: never one that checkout saves by itself
+            if ($mayBecomeDefault && $model->account_id !== null) {
                 $this->makeDefaultIfNone((int) $model->id, (int) $model->account_id);
             }
         }
@@ -110,7 +110,8 @@ final class EloquentAddressRepository implements AddressRepository
             DB::table('addresses')->where('id', $row->id)->delete();
 
             if ($row->default_marker !== null) {
-                $next = DB::table('addresses')->where('account_id', $accountId)->orderByDesc('updated_at')->orderByDesc('id')->value('id');
+                // CHK-PP-2: the book is street addresses; a stored pick-up row is never shown, so it is never made the default
+                $next = DB::table('addresses')->where('account_id', $accountId)->where('delivery_type', AddressDeliveryType::STREET_ADDRESS->value)->orderByDesc('updated_at')->orderByDesc('id')->value('id');
 
                 if ($next !== null) {
                     DB::table('addresses')->where('id', $next)->update(['default_marker' => 1]);
