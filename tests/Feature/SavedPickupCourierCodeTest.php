@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
- * COUR-2a.6: a saved pick-up address of an INTEGRATED courier stores the courier's CODE (`speedy`), not its display name («Спиди»). One mapping
+ * COUR-2a.6: a pick-up destination of an INTEGRATED courier stores the courier's CODE (`speedy`), not its display name («Спиди»). One mapping
  * (CourierDirectory::canonicalCode): the code or the display name in either language, case and spacing ignored; any other text stays as it is.
  */
 class SavedPickupCourierCodeTest extends TestCase
@@ -26,13 +26,13 @@ class SavedPickupCourierCodeTest extends TestCase
         $this->withHeader('Referer', 'http://localhost/');
     }
 
-    /** @return array<string, mixed> */
-    private function pickup(string $carrier): array
+    /** an old saved office of the signed-in customer (CHK-PP-3: the API no longer writes one) */
+    private function stored(string $carrier): int
     {
-        return [
-            'delivery_type' => 'pickup_point', 'recipient_first_name' => 'Ana', 'recipient_last_name' => 'Testova', 'phone' => '+359888111222', 'country' => 'BG',
-            'carrier_code' => $carrier, 'settlement' => 'Харманли', 'pickup_point_address' => 'ул. Тестова 1', 'pickup_point_kind' => 'office',
-        ];
+        return (int) DB::table('addresses')->insertGetId([
+            'account_id' => DB::table('accounts')->value('id'), 'delivery_type' => 'pickup_point', 'recipient_first_name' => 'Ana', 'recipient_last_name' => 'Testova',
+            'phone' => '+359888111222', 'country' => 'BG', 'carrier_code' => $carrier, 'settlement' => 'Харманли', 'pickup_point_address' => 'ул. Тестова 1', 'pickup_point_kind' => 'office',
+        ]);
     }
 
     public static function names(): array
@@ -56,35 +56,12 @@ class SavedPickupCourierCodeTest extends TestCase
         $this->assertSame('', app(CourierDirectory::class)->canonicalCode(''));
     }
 
-    public function test_an_address_saved_under_a_display_name_is_stored_as_the_code_and_a_plain_courier_keeps_its_name(): void
+    public function test_a_stored_row_with_a_display_name_is_listed_under_the_code(): void
     {
         $this->signIn();
-
-        $this->postJson('/api/addresses', $this->pickup('Спиди'))->assertStatus(201)->assertJsonPath('carrier_code', 'speedy');
-        $this->postJson('/api/addresses', $this->pickup('Local Courier'))->assertStatus(201)->assertJsonPath('carrier_code', 'Local Courier');
-
-        $this->assertSame(['Local Courier', 'speedy'], DB::table('addresses')->orderBy('carrier_code')->pluck('carrier_code')->all());
-    }
-
-    public function test_a_row_stored_with_a_display_name_is_listed_under_the_code_so_the_page_offers_it_for_the_method(): void
-    {
-        $this->signIn();
-        $id = $this->postJson('/api/addresses', $this->pickup('speedy'))->assertStatus(201)->json('id');
-        DB::table('addresses')->where('id', $id)->update(['carrier_code' => 'Спиди']);
+        $this->stored('Спиди');
 
         $this->getJson('/api/addresses')->assertOk()->assertJsonPath('data.0.carrier_code', 'speedy');
-    }
-
-    public function test_the_same_point_typed_again_under_the_other_spelling_is_the_same_saved_address(): void
-    {
-        $this->signIn();
-        $this->postJson('/api/addresses', $this->pickup('speedy'))->assertStatus(201);
-
-        $resolver = app(\App\Services\AddressResolver::class);
-        $again = $resolver->resolveNew(\EasyCo\Address\Enums\AddressDeliveryType::PICKUP_POINT, 'Ana', 'Testova', '+359888111222', (string) DB::table('accounts')->value('id'), 'BG', null, null, null, null, 'Спиди', null, 'Харманли', null, 'ул. Тестова 1', 'office');
-
-        $this->assertSame(1, DB::table('addresses')->count(), 'reused, not saved twice');
-        $this->assertSame('speedy', $again->carrierCode());
     }
 
     public function test_the_migration_converts_the_display_names_of_integrated_couriers_and_leaves_the_rest(): void
@@ -94,7 +71,7 @@ class SavedPickupCourierCodeTest extends TestCase
         $names = ['Спиди' => 'speedy', 'Еконт' => 'econt', ' Econt ' => 'econt', 'BOX NOW' => 'boxnow', 'speedy' => 'speedy'];
 
         foreach ([...array_keys($names), ...$kept] as $value) {
-            $id = $this->postJson('/api/addresses', $this->pickup('speedy'))->assertStatus(201)->json('id');
+            $id = $this->stored('speedy');
             DB::table('addresses')->where('id', $id)->update(['carrier_code' => $value, 'pickup_point_address' => 'ул. '.md5($value)]);
         }
 

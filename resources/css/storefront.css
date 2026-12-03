@@ -7745,3 +7745,10 @@ html[data-theme='dark'] .sf-cc-bottom .sf-cc-dialog {
 html[data-theme='dark'] .sf-cc-switch[aria-checked='true']::after {
     background: var(--cc-btn-text);
 }
+
+/* CHK-PP-3: the delivery amount of the checkout summary stays on one line at the right; the caption («Доставка · Box Now, до автомат») may wrap. */
+.sf-cart-total-delivery > .sf-cart-total-amount {
+    flex: none;
+    white-space: nowrap;
+    text-align: right;
+}

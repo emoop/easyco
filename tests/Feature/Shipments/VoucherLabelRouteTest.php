@@ -248,6 +248,21 @@ class VoucherLabelRouteTest extends TestCase
         }
     }
 
+    /** CHK-PP-3: the friendly page stays, and the failure is logged by its class alone (a message may carry the recipient's data) */
+    public function test_a_thrown_exception_gives_the_friendly_page_and_is_logged_by_class_only(): void
+    {
+        $this->actAsPanelAdministrator();
+        $orderId = $this->order();
+        $this->mock(ShipmentRepository::class)->shouldReceive('findLiveByOrderId')->andThrow(new \RuntimeException('SECRET +359888111222'));
+        \Illuminate\Support\Facades\Log::spy();
+
+        $this->get($this->url($orderId))->assertStatus(502)->assertDontSee('SECRET');
+
+        \Illuminate\Support\Facades\Log::shouldHaveReceived('error')
+            ->withArgs(fn (string $message, array $context = []): bool => $message === 'Voucher label failed.' && $context === ['exception' => \RuntimeException::class])
+            ->once();
+    }
+
     public function test_it_is_throttled_per_member_of_staff(): void
     {
         $this->actAsPanelAdministrator();

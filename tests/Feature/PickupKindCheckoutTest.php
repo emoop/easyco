@@ -412,7 +412,7 @@ class PickupKindCheckoutTest extends TestCase
 
     // ---- a historical pickup address ------------------------------------------------------------------------------------------
 
-    public function test_a_historical_pickup_address_without_a_kind_still_checks_out_priced_as_unspecified(): void
+    public function test_a_historical_pickup_address_without_a_kind_is_quoted_as_unspecified_and_refused_at_checkout(): void
     {
         $account = $this->loggedInAccount();
         $address = Address::create(AddressDeliveryType::PICKUP_POINT, 'Ana', 'Historic', '+359888111222', (string) $account->id, 'BG', null, null, null, null, 'econt', 'office-1', 'Sofia');
@@ -426,10 +426,11 @@ class PickupKindCheckoutTest extends TestCase
         $this->assertSame(self::PRICE, $quoted[$id]['price']['minor'], 'a saved address with no kind is an unstated pickup: {locker} pays');
 
         $this->postJson('/api/checkout', ['cart_id' => $cartId, 'email' => 'kind@example.com', 'recipient_first_name' => 'Ana', 'recipient_last_name' => 'Testov', 'phone' => '+359888111222', 'payment_method' => 'cash_on_delivery', 'address_id' => (string) $address->id()] + $this->choose($quoted, $id))
-            ->assertStatus(201)->assertJsonPath('shipping.amount_minor', self::PRICE)->assertJsonPath('order.pickup_point_kind', null);
+            ->assertStatus(422)->assertJsonValidationErrors(['address_id']);
+        $this->assertSame(0, DB::table('orders')->count());
     }
 
-    public function test_a_saved_address_uses_its_own_stored_kind(): void
+    public function test_a_quote_for_a_saved_address_uses_its_stored_kind_and_checkout_refuses_it(): void
     {
         $account = $this->loggedInAccount();
         $address = Address::create(AddressDeliveryType::PICKUP_POINT, 'Ana', 'Locker', '+359888111222', (string) $account->id, 'BG', null, null, null, null, 'econt', 'locker-1', 'Sofia', 'Locker 1', 'Mall', 'locker');
@@ -442,7 +443,7 @@ class PickupKindCheckoutTest extends TestCase
         $this->assertSame(0, $quoted[$id]['price']['minor'], 'the saved address is a locker: free');
 
         $this->postJson('/api/checkout', ['cart_id' => $cartId, 'email' => 'kind@example.com', 'recipient_first_name' => 'Ana', 'recipient_last_name' => 'Testov', 'phone' => '+359888111222', 'payment_method' => 'cash_on_delivery', 'address_id' => (string) $address->id()] + $this->choose($quoted, $id))
-            ->assertStatus(201)->assertJsonPath('order.pickup_point_kind', 'locker');
-        $this->assertSame('locker', DB::table('order_placement_snapshots')->sole()->pickup_point_kind);
+            ->assertStatus(422)->assertJsonValidationErrors(['address_id']);
+        $this->assertSame(0, DB::table('orders')->count());
     }
 }

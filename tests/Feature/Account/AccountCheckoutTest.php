@@ -191,21 +191,6 @@ class AccountCheckoutTest extends TestCase
 
     // ---- a saved pick-up point and the shipping method chosen for it ----------------------------------------------------------
 
-    /** @return array{econt: string, speedy: string, econtLocker: string} method ids: free pick-up methods of two couriers, and an Econt LOCKER method */
-    private function courierPickupMethods(): array
-    {
-        $zone = \EasyCo\Shipping\ShippingZone::create('BG zone (test)', 0, ['BG']);
-        app(\EasyCo\Shipping\Contracts\ShippingZoneRepository::class)->save($zone);
-        $make = function (string $name, string $courier, ?\EasyCo\Shipping\Enums\ShippingDeliveryType $label) use ($zone): string {
-            $method = \EasyCo\Shipping\ShippingMethod::create((string) $zone->id(), $name, \EasyCo\Shipping\Enums\ShippingMethodKind::FREE, 0, true, null, [], null, null, true, \EasyCo\Shipping\Enums\ShippingClassMode::REPLACE, $courier, $label, \EasyCo\Shipping\Enums\ShippingDestinationScope::PICKUP);
-            app(\EasyCo\Shipping\Contracts\ShippingMethodRepository::class)->save($method);
-
-            return (string) $method->id();
-        };
-
-        return ['econt' => $make('Econt point', 'Econt', null), 'speedy' => $make('Speedy point', 'Speedy', null), 'econtLocker' => $make('Econt locker', 'Econt', \EasyCo\Shipping\Enums\ShippingDeliveryType::LOCKER)];
-    }
-
     private function savedOffice(AccountModel $account): int
     {
         return (int) DB::table('addresses')->insertGetId([
@@ -215,30 +200,13 @@ class AccountCheckoutTest extends TestCase
         ]);
     }
 
-    private function checkoutWithMethod(int $addressId, string $methodId): \Illuminate\Testing\TestResponse
+    public function test_a_saved_office_sent_by_id_is_refused_on_the_address_field_and_nothing_is_written(): void
     {
-        return $this->postJson('/api/checkout', $this->regionPayload($this->regionCart(), ['address_id' => (string) $addressId], ['shipping_method_id' => $methodId]));
-    }
-
-    public function test_a_saved_pickup_point_is_refused_with_a_method_of_another_courier_with_the_same_reason_as_a_mismatched_typed_point(): void
-    {
-        $methods = $this->courierPickupMethods();
         $id = $this->savedOffice($this->me());
 
-        $this->checkoutWithMethod($id, $methods['speedy'])->assertStatus(422)->assertJsonPath('reason', 'shipping_pickup_mismatch');
+        $this->postJson('/api/checkout', $this->regionPayload($this->regionCart(), ['address_id' => (string) $id], $this->shippingPayload(true)))
+            ->assertStatus(422)->assertJsonValidationErrors(['address_id']);
         $this->assertSame(0, DB::table('orders')->count(), 'nothing is written');
-
-        $this->checkoutWithMethod($id, $methods['econt'])->assertStatus(201);
-        $this->assertSame((string) $id, (string) $this->lastOrder()->address_id);
-    }
-
-    public function test_a_saved_office_is_refused_with_a_locker_method_of_the_same_courier(): void
-    {
-        $methods = $this->courierPickupMethods();
-        $id = $this->savedOffice($this->me());
-
-        $this->checkoutWithMethod($id, $methods['econtLocker'])->assertStatus(422)->assertJsonPath('reason', 'shipping_pickup_mismatch');
-        $this->assertSame(0, DB::table('orders')->count());
     }
 
     // ---- 7: the recipient email -------------------------------------------------------------------------------------------------

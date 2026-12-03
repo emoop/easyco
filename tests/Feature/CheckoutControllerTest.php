@@ -258,29 +258,25 @@ class CheckoutControllerTest extends TestCase
         $this->assertSame('BG', OrderModel::findOrFail($response->json('order.id'))->country);
     }
 
-    public function test_checkout_copies_the_country_of_a_saved_pickup_point_address_onto_the_order(): void
+    public function test_a_saved_pickup_point_address_id_is_refused_on_the_address_field_and_nothing_is_written(): void
     {
-        $this->loggedInAccount();
-        $addressId = $this->postJson('/api/addresses', [
-            'delivery_type' => 'pickup_point',
-            'recipient_first_name' => 'Ivan', 'recipient_last_name' => 'Ivanov',
-            'phone' => '+359888111222',
-            'country' => 'GR',
-            'carrier_code' => 'speedy',
-            'pickup_point_reference' => 'office-9',
-            'pickup_point_name' => 'Econt office Center', 'pickup_point_address' => 'Vitosha Blvd 100, Sofia',
-            'settlement' => 'Athens',
-        ])->assertStatus(201)->json('id');
+        $account = $this->loggedInAccount();
+        $addressId = \Illuminate\Support\Facades\DB::table('addresses')->insertGetId([
+            'account_id' => $account->getKey(), 'delivery_type' => 'pickup_point', 'recipient_first_name' => 'Ivan', 'recipient_last_name' => 'Ivanov', 'phone' => '+359888111222',
+            'country' => 'GR', 'carrier_code' => 'speedy', 'pickup_point_reference' => 'office-9', 'pickup_point_address' => 'Vitosha Blvd 100, Sofia', 'settlement' => 'Athens',
+        ]);
+        $this->addLineViaHttp($this->pricedPurchasableVariation('10.00', 10), 1);
 
-        $variationId = $this->pricedPurchasableVariation('10.00', 10);
-        $this->addLineViaHttp($variationId, 1);
-
-        $payload = $this->checkoutPayload(array_merge(['address_id' => $addressId], $this->shippingPayload(true)));
+        $payload = $this->checkoutPayload(array_merge(['address_id' => (string) $addressId], $this->shippingPayload(true)));
         unset($payload['delivery_type'], $payload['country'], $payload['city'], $payload['postal_code'], $payload['address_line_1']);
 
-        $response = $this->postJson('/api/checkout', $payload)->assertStatus(201);
+        $this->postJson('/api/checkout', $payload)->assertStatus(422)
+            ->assertJsonPath('errors.address_id.0', __('checkout.address_is_pickup_point'));
+        $this->assertSame(0, OrderModel::count());
 
-        $this->assertSame('GR', OrderModel::findOrFail($response->json('order.id'))->country);
+        foreach (['bg', 'en'] as $locale) {
+            $this->assertNotSame('checkout.address_is_pickup_point', __('checkout.address_is_pickup_point', [], $locale));
+        }
     }
 
     public function test_a_pickup_point_checkout_without_a_country_returns_422_and_places_nothing(): void
@@ -322,34 +318,23 @@ class CheckoutControllerTest extends TestCase
         $this->postJson('/api/checkout', $payload)->assertStatus(422)->assertJsonValidationErrors(['address_id']);
     }
 
-    public function test_a_saved_address_without_a_country_is_refused_422_before_anything_is_written_and_the_cart_stays_usable(): void
+    /** CHK-PP-3: only a pick-up row can lack a country, and checkout refuses a pick-up row first; nothing is written and the same cart still checks out */
+    public function test_a_historical_saved_point_without_a_country_is_refused_and_the_cart_stays_usable(): void
     {
         $account = $this->loggedInAccount();
-        $addressId = $this->postJson('/api/addresses', [
-            'delivery_type' => 'pickup_point', 'recipient_first_name' => 'Ivan', 'recipient_last_name' => 'Ivanov', 'phone' => '+359888111222',
-            'country' => 'BG', 'carrier_code' => 'econt', 'pickup_point_reference' => 'office-1', 'settlement' => 'Varna', 'pickup_point_name' => 'Econt office Center', 'pickup_point_address' => 'Vitosha Blvd 100, Sofia',
-        ])->assertStatus(201)->json('id');
-        // A historical pickup point, saved before the country became mandatory.
-        \Illuminate\Support\Facades\DB::table('addresses')->where('id', $addressId)->update(['country' => null]);
+        $addressId = \Illuminate\Support\Facades\DB::table('addresses')->insertGetId([
+            'account_id' => $account->getKey(), 'delivery_type' => 'pickup_point', 'recipient_first_name' => 'Ivan', 'recipient_last_name' => 'Ivanov', 'phone' => '+359888111222',
+            'country' => null, 'carrier_code' => 'econt', 'pickup_point_reference' => 'office-1', 'settlement' => 'Varna', 'pickup_point_address' => 'Vitosha Blvd 100, Sofia',
+        ]);
 
         $variationId = $this->pricedPurchasableVariation('10.00', 10);
         $this->addLineViaHttp($variationId, 1);
 
-        $payload = $this->checkoutPayload(array_merge(['address_id' => $addressId], $this->shippingPayload(true)));
+        $payload = $this->checkoutPayload(array_merge(['address_id' => (string) $addressId], $this->shippingPayload(true)));
         unset($payload['delivery_type'], $payload['country'], $payload['city'], $payload['postal_code'], $payload['address_line_1']);
 
-        \Illuminate\Support\Facades\Log::spy();
-        $this->postJson('/api/checkout', $payload)
-            ->assertStatus(422)
-            ->assertJsonPath('reason', 'address_incomplete')
-            ->assertJsonPath('message', __('delivery.address_incomplete'));
+        $this->postJson('/api/checkout', $payload)->assertStatus(422)->assertJsonValidationErrors(['address_id']);
 
-        // The warning names the address id and nothing personal.
-        \Illuminate\Support\Facades\Log::shouldHaveReceived('warning')
-            ->withArgs(fn (string $message, array $context): bool => $context === ['address_id' => (string) $addressId])
-            ->once();
-
-        // Nothing written; the cart is untouched.
         $db = fn (string $t) => \Illuminate\Support\Facades\DB::table($t)->count();
         $this->assertSame(0, $db('orders'));
         $this->assertSame(0, $db('payments'));
@@ -358,14 +343,7 @@ class CheckoutControllerTest extends TestCase
         $this->assertNull(\Illuminate\Support\Facades\DB::table('carts')->where('id', $this->cartId)->value('order_id'));
         $this->assertSame(10, app(StockLevelRepository::class)->findByVariationId($variationId)->quantity());
 
-        // The customer updates the address; the same cart now checks out.
-        $this->putJson("/api/addresses/{$addressId}", [
-            'delivery_type' => 'pickup_point', 'recipient_first_name' => 'Ivan', 'recipient_last_name' => 'Ivanov', 'phone' => '+359888111222',
-            'country' => 'bg', 'carrier_code' => 'econt', 'pickup_point_reference' => 'office-1', 'settlement' => 'Varna', 'pickup_point_name' => 'Econt office Center', 'pickup_point_address' => 'Vitosha Blvd 100, Sofia',
-        ])->assertStatus(200);
-
-        $response = $this->postJson('/api/checkout', $payload)->assertStatus(201);
-        $this->assertSame('BG', OrderModel::findOrFail($response->json('order.id'))->country);
+        $this->postJson('/api/checkout', $this->checkoutPayload())->assertStatus(201);
     }
 
     public function test_the_incomplete_address_message_exists_in_english_and_bulgarian(): void

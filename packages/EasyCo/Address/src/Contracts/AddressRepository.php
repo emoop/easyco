@@ -6,8 +6,11 @@ use EasyCo\Address\Address;
 
 interface AddressRepository
 {
-    /** $mayBecomeDefault: an account's FIRST address becomes its default; CHK-PP-2: checkout passes false (the default changes only when the customer sets it). */
-    public function save(Address $address, bool $mayBecomeDefault = true): void;
+    /**
+     * A NEW street address of an account becomes its default when the account has no default street address at that moment (CHK-PP-3),
+     * whoever saves it (checkout or «Моят профил»). It never replaces an existing default street address.
+     */
+    public function save(Address $address): void;
 
     public function findById(string $id): ?Address;
 

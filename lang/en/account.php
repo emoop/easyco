@@ -31,6 +31,7 @@ return [
     ],
 
     'addresses' => [
+        'street_only' => 'The address book holds delivery addresses only. An office or a locker is chosen at checkout.',
         'limit' => 'Your address book is full: at most :max saved addresses. Delete one first.',
     ],
 
