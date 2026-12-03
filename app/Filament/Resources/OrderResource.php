@@ -687,8 +687,9 @@ class OrderResource extends Resource
                                 ->label(__('orders.fields.payment_method'))
                                 ->inlineLabel()
                                 ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
-                                ->getStateUsing(fn (OrderModel $record): string => static::forOrder($record)->latestPayment !== null
-                                    ? static::optionLabel('payment_method', static::forOrder($record)->latestPayment->method())
+                                // ORD-UI-2c: the current attempt's method, or (all attempts voided) the newest attempt's; «no record» only with no payment rows
+                                ->getStateUsing(fn (OrderModel $record): string => ($payment = static::forOrder($record)->latestPayment ?? static::newestPayment(static::forOrder($record)->payments)) !== null
+                                    ? static::optionLabel('payment_method', $payment->method())
                                     : __('orders.no_payment')),
                             // ORD-UI-2: the old «Payment» card is merged here. ONE row says whether the money is in; for a bank transfer a partial, over or accepted
                             // mismatch keeps its own wording. The method's own status and attempt time are shown only for a method with a real gateway.
@@ -697,7 +698,7 @@ class OrderResource extends Resource
                                 ->inlineLabel()
                                 ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
                                 ->badge(fn (OrderModel $record): bool => static::forOrder($record)->latestPayment?->isSettled() === true)
-                                ->visible(fn (OrderModel $record): bool => static::forOrder($record)->latestPayment !== null)
+                                ->visible(fn (OrderModel $record): bool => static::forOrder($record)->latestPayment !== null || static::forOrder($record)->payments !== [])
                                 ->getStateUsing(fn (OrderModel $record): string => static::paymentReceivedText($record)),
                             TextEntry::make('payment_status')
                                 ->label(__('orders.fields.payment_method_status'))
@@ -1160,12 +1161,17 @@ class OrderResource extends Resource
         return is_array($children['default'] ?? null) ? $children['default'] : [];
     }
 
-    /** «Received» / «Not received»; a bank transfer's partial, over or accepted-mismatch wording is kept. A failed or voided payment is not received. */
+    /** «Received» / «Not received», or «no current payment attempt» when every attempt is voided; a bank transfer's partial, over or accepted-mismatch wording is kept. A failed or voided payment is not received. */
     private static function paymentReceivedText(OrderModel $record): string
     {
         $payment = static::forOrder($record)->latestPayment;
 
-        if ($payment === null || $payment->status() === PaymentStatus::FAILED || $payment->isVoided()) {
+        // ORD-UI-2c: attempts exist but every one is voided and nothing replaced them
+        if ($payment === null) {
+            return __('orders.no_current_payment');
+        }
+
+        if ($payment->status() === PaymentStatus::FAILED || $payment->isVoided()) {
             return __('orders.payment_settled_no');
         }
 
@@ -3761,10 +3767,11 @@ class OrderResource extends Resource
             static fn (Payment $payment): bool => $payment->id() !== $currentId,
         ));
 
-        usort($others, static fn (Payment $a, Payment $b): int => [$b->attemptedAt()?->getTimestamp() ?? 0, (int) $b->id()]
-            <=> [$a->attemptedAt()?->getTimestamp() ?? 0, (int) $a->id()]);
+        usort($others, static::newerFirst(...));
 
-        return array_map(static function (Payment $payment): array {
+        $newest = static::newestPayment($view->payments)?->id();
+
+        return array_map(static function (Payment $payment) use ($newest): array {
             $money = $payment->amount();
 
             return [
@@ -3774,7 +3781,8 @@ class OrderResource extends Resource
                 'attempted_at' => OrderPageDate::dateTime($payment->attemptedAt()) ?? __('orders.not_available'),
                 'why' => match (true) {
                     $payment->status() === PaymentStatus::FAILED => __('orders.payment_history.failed'),
-                    $payment->voidedAt() !== null => __('orders.payment_history.superseded'),
+                    // ORD-UI-2c: «replaced» only when a newer attempt exists after this voided one
+                    $payment->voidedAt() !== null => __($payment->id() === $newest ? 'orders.payment_history.voided_without_replacement' : 'orders.payment_history.superseded'),
                     default => __('orders.not_available'),
                 },
             ];
@@ -3807,6 +3815,20 @@ class OrderResource extends Resource
         }
 
         return '<div class="eo-ph"><div class="eo-ph-wide"><table><thead><tr>'.$head.'</tr></thead><tbody>'.$body.'</tbody></table></div><ul class="eo-ph-narrow">'.$entries.'</ul></div>';
+    }
+
+    /** Newest attempt first: by the time it was attempted, then by id (the order the page lists them in). */
+    private static function newerFirst(Payment $a, Payment $b): int
+    {
+        return [$b->attemptedAt()?->getTimestamp() ?? 0, (int) $b->id()] <=> [$a->attemptedAt()?->getTimestamp() ?? 0, (int) $a->id()];
+    }
+
+    /** @param  array<int, Payment>  $payments */
+    private static function newestPayment(array $payments): ?Payment
+    {
+        usort($payments, static::newerFirst(...));
+
+        return $payments[0] ?? null;
     }
 
     /** History's fixed column set, in order — see historyRows()'s own docblock for what each key is. @return array<int, array{key: string, label: string}> */

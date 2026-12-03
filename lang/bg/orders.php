@@ -719,6 +719,7 @@ return [
     'no' => 'Не',
     'no_promotion' => 'Няма приложена промоция.',
     'no_payment' => 'Няма запис за плащане.',
+    'no_current_payment' => 'Няма текущ опит за плащане',
     'parcel_weight_value' => ':value кг',
     // §8.4 stage 7c-1 — the two states of the Payment section's settled
     // badge (en/orders.php's own comment carries the full argument): the
@@ -732,6 +733,7 @@ return [
         'why' => 'Защо не е текущо',
         'failed' => 'Неуспешен опит',
         'superseded' => 'Заменено',
+        'voided_without_replacement' => 'Анулирано, без нов опит',
     ],
     'not_available' => '—',
 

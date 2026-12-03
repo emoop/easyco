@@ -731,6 +731,7 @@ return [
     'no' => 'No',
     'no_promotion' => 'No promotion applied.',
     'no_payment' => 'No payment record.',
+    'no_current_payment' => 'No current payment attempt',
     'parcel_weight_value' => ':value kg',
     // §8.4 stage 7c-1 — the two states of the Payment section's settled
     // badge. The positive one is §4.1's own "money is held"; the negative one
@@ -746,6 +747,7 @@ return [
         'why' => 'Why it is not current',
         'failed' => 'Failed attempt',
         'superseded' => 'Superseded',
+        'voided_without_replacement' => 'Voided, no new attempt',
     ],
     'not_available' => '—',
 
