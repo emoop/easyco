@@ -1,6 +1,6 @@
 # Order delivery edit — design (COUR-2c)
 
-Status: stages 1 (§0.1) and 2 (§F) are built; stage 3 (the dialog and computed price, pending payments only) is built; stage 4a (the manual price, pending payments only; marked in `orders.shipping_price_is_manual`; for the same method and kind the «computed» price is the stored one) is built; stage 4b (settled payments, the balance, «Преизчисли цената») is design only. Base of the design: `main` at `33ec5bb`. Line numbers are of that commit.
+Status: stages 1 (§0.1) and 2 (§F) are built; stage 3 (the dialog and computed price, pending payments only) is built; stage 4a (the manual price, pending payments only; marked in `orders.shipping_price_is_manual`; for the same method and kind the «computed» price is the stored one) is built; stage 4b (settled payments, the balance `App\Orders\OrderDeliveryBalance`, «Преизчисли цената») is built. All of COUR-2c is built. Base of the design: `main` at `33ec5bb`. Line numbers are of that commit.
 
 Changing an order's delivery in the admin: delivery kind (address / office / locker), method and courier, office or locker, street address, delivery price.
 
@@ -124,7 +124,7 @@ Before the transaction: price the destination (below), a carrier is never called
 4. `PaymentReceiptReader::assertReconciled()`.
 5. Re-check the point with `PickupPointChoice::resolve()` — only if method or point changed (an unchanged point that has since closed does not block a phone correction).
 6. Recompute the local price; compare with the previewed one.
-7. Check the payment method with `PaymentMethodDescriptor::isAvailable()` (new total, country, kind), as `CheckoutOrchestrator.php:743-759` does.
+7. Check the payment method with `PaymentMethodDescriptor::isAvailable()` (new total, country, kind), as `CheckoutOrchestrator.php:743-759` does — for a pending payment only (2026-12-04): with a settled payment the money is already in.
 8. `reviseDelivery()`, `reviseShipping()`, `bumpEditRevision()`, save.
 9. Replace the `order_pickup_points` row (delete, then `PickupPointChoice::store()`); delete only for an address or a described point.
 10. Void and reissue the pending payment if the total changed.
@@ -174,10 +174,10 @@ Products and their discounts never change. `total = subtotal − discount + ship
 | Settled | the payment is **not** touched; the page shows the difference |
 | New total 0 | `voidOnly()`; a later increase has no pending row, so refuse it. Practically only when goods are 0 |
 
-**Balance shown for a settled payment** (computed, never stored), with `P` = the amount the order was settled against (open question 3), `R` = refunds counting against that payment (owed ones included), `T` = new total:
+**Balance shown for a settled payment** (computed, never stored), with `P_owes` = max(expected amount, settled amount), `P_ret` = min(expected amount, settled amount) (open question 3; the two differ only after an accepted bank mismatch), `R` = refunds counting against that payment (owed ones included), `T` = new total:
 
-- `T > P` → «Клиентът дължи T − P»;
-- `P − R > T` → «Връщаме P − R − T»;
+- `T > P_owes` → «Клиентът дължи T − P_owes»;
+- `P_ret − R > T` → «Връщаме P_ret − R − T»;
 - otherwise nothing.
 
 Shown only for an order that has a delivery change, and not once it is `cancelled` or `refunded`.
@@ -285,7 +285,7 @@ The owner accepted all 13 recommendations (2026-12-03).
 
 1. **Paid orders.** The editor refuses any order with a received payment. Decision 5 needs the delivery change to be allowed there. Recommend: allow it for delivery only; lines stay refused. **Decided: as recommended.**
 2. **Money owed on a paid order** cannot be recorded as received. Recommend for v1: show it, staff collect it outside and add a note; a top-up payment is a separate design. **Decided: as recommended.**
-3. **Accepted bank mismatch** (a short or over transfer accepted as final): is `P` the money received or the amount then expected? Recommend: the amount expected, so a forgiven shortfall is not asked for again. **Decided: as recommended.**
+3. **Accepted bank mismatch** (a short or over transfer accepted as final): is `P` the money received or the amount then expected? Recommend: the amount expected, so a forgiven shortfall is not asked for again. **Decided: as recommended.** **Refined 2026-12-04** (the answer was incomplete): money owed is measured from the higher of the expected and the settled amount, money to return from the lower, so nothing forgiven or already paid is asked again and nothing not received or kept as accepted is returned (§C).
 4. **Recipient and phone** move to this dialog, and so are locked by a live voucher. Recommend: yes, they are on the voucher too. **Decided: as recommended.**
 5. **Same method, new office or street** keeps the price; method or kind change recalculates. Recommend: yes. The alternative (always recalculate) picks up price-list changes made after the order. **Decided: as recommended.**
 6. **Who may override the price?** Recommend: `ORDER_DISCOUNT` on top of `ORDER_MANAGE`. **Decided: as recommended.**

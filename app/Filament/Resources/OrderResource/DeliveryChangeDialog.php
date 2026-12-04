@@ -7,6 +7,7 @@ use App\Couriers\PickupPointChoice;
 use App\Couriers\PickupPointLists;
 use App\Filament\Resources\OrderResource;
 use App\Filament\Support\HelpLink;
+use App\Orders\OrderDeliveryBalance;
 use App\Rules\KnownCountryCode;
 use App\Rules\PlainText;
 use App\Rules\ValidPhone;
@@ -30,7 +31,9 @@ use EasyCo\Order\Exceptions\OrderNotEditableException;
 use EasyCo\Order\Order;
 use EasyCo\Order\Persistence\Eloquent\OrderModel;
 use EasyCo\Payment\Contracts\PaymentRepository;
+use EasyCo\Payment\Payment;
 use EasyCo\Pricing\Money;
+use EasyCo\Shipping\Carrier\CarrierRegistration;
 use EasyCo\Staff\Enums\Permission;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Hidden;
@@ -140,6 +143,7 @@ final class DeliveryChangeDialog
             'recipient_last_name' => $order->recipientLastName(),
             'phone' => PhoneNumbers::formatForDisplay($order->phone(), $order->country()),
             'clear_tracking' => false,
+            'recalculate' => false,
             'override' => false,
             'override_price' => null,
             'override_reason' => null,
@@ -257,6 +261,15 @@ final class DeliveryChangeDialog
     private static function mayOverridePrice(): bool
     {
         return OrderResource::staffHasPermission(Permission::ORDER_DISCOUNT);
+    }
+
+    /** «Преизчисли цената» prices the order's OWN method and kind, so it is offered only while those stand and no manual price is on. */
+    private static function mayRecalculate(Get $get, Order $order): bool
+    {
+        return $order->shippingMethodCode() !== null
+            && self::text($get('method_id')) === $order->shippingMethodCode()
+            && app(OrderDeliveryChanger::class)->isCurrentKind($order, (string) $get('kind'))
+            && ! (self::mayOverridePrice() && $get('override'));
     }
 
     // ---- the form ----------------------------------------------------------------------------------------------------------------------------
@@ -444,16 +457,25 @@ final class DeliveryChangeDialog
 
                         return false;
                     }),
+                Toggle::make('recalculate')
+                    ->label(__('orders.delivery_change.fields.recalculate'))
+                    ->columnSpanFull()
+                    ->live()
+                    ->visible(fn (Get $get): bool => self::mayRecalculate($get, $order))
+                    ->afterStateUpdated(fn (Set $set, Get $get) => self::refreshExpected($get, $set, $order)),
                 Toggle::make('override')
                     ->label(__('orders.delivery_change.fields.override'))
                     ->columnSpanFull()
                     ->live()
                     ->visible(fn (): bool => self::mayOverridePrice())
-                    ->afterStateUpdated(function (Set $set, mixed $state) use ($order): void {
-                        // Opens filled with the current price.
+                    ->afterStateUpdated(function (Set $set, Get $get, mixed $state) use ($order): void {
+                        // Opens filled with the current price. One or the other: a manual price turns the recalculation off.
                         if ($state) {
                             $set('override_price', $order->shipping()->decimalValue());
+                            $set('recalculate', false);
                         }
+
+                        self::refreshExpected($get, $set, $order);
                     }),
                 TextInput::make('override_price')
                     ->label(__('orders.delivery_change.fields.override_price'))
@@ -573,11 +595,12 @@ final class DeliveryChangeDialog
             // Hidden fields are not dehydrated: these are here only while the toggle is on and the staff may use it.
             overridePrice: ($data['override'] ?? false) ? (string) ($data['override_price'] ?? '') : null,
             overrideReason: self::text($data['override_reason'] ?? null),
+            recalculate: (bool) ($data['recalculate'] ?? false),
         );
     }
 
     /** The request as far as the price needs it (the preview and the previewed price). */
-    private static function priceRequest(Get $get, ?string $overridePrice = null): DeliveryChangeRequest
+    private static function priceRequest(Get $get, Order $order, ?string $overridePrice = null): DeliveryChangeRequest
     {
         return new DeliveryChangeRequest(
             kind: (string) $get('kind'),
@@ -589,6 +612,7 @@ final class DeliveryChangeDialog
             postalCode: self::isPickup($get) ? null : self::text($get('postal_code')),
             methodId: self::text($get('method_id')),
             overridePrice: $overridePrice,
+            recalculate: $overridePrice === null && $get('recalculate') && self::mayRecalculate($get, $order),
         );
     }
 
@@ -596,7 +620,7 @@ final class DeliveryChangeDialog
     private static function refreshExpected(Get $get, Set $set, Order $order): void
     {
         try {
-            $set('expected_minor', app(OrderDeliveryChanger::class)->plan($order, self::priceRequest($get))->shipping->minorValue());
+            $set('expected_minor', app(OrderDeliveryChanger::class)->plan($order, self::priceRequest($get, $order))->shipping->minorValue());
         } catch (DeliveryChangeRefusedException) {
             // Nothing to expect yet: the submit says what is missing.
         }
@@ -611,7 +635,7 @@ final class DeliveryChangeDialog
         $override = self::mayOverridePrice() && $get('override') ? (string) $get('override_price') : null;
 
         try {
-            $plan = app(OrderDeliveryChanger::class)->plan($order, self::priceRequest($get, $override));
+            $plan = app(OrderDeliveryChanger::class)->plan($order, self::priceRequest($get, $order, $override));
         } catch (DeliveryChangeRefusedException $e) {
             return new HtmlString('<span data-delivery-preview>'.e(__('orders.delivery_change.refused.'.$e->reason)).'</span>');
         }
@@ -643,18 +667,47 @@ final class DeliveryChangeDialog
 
         $lines[] = __('orders.delivery_change.preview.total', ['old' => self::money($order->total()), 'new' => self::money($plan->total)]);
 
-        $pending = array_values(array_filter(
-            app(PaymentRepository::class)->findByOrderId((string) $order->id()),
-            static fn ($payment): bool => ! $payment->isVoided() && ! $payment->isSettled(),
-        ));
+        $payments = app(PaymentRepository::class)->findByOrderId((string) $order->id());
+        $settled = OrderDeliveryBalance::settledPayment($payments);
 
-        if ($plan->total->equals($order->total())) {
-            $lines[] = __('orders.delivery_change.preview.unchanged');
-        } elseif ($pending !== []) {
-            $lines[] = __('orders.delivery_change.preview.'.($pending[0]->method() === 'bank_transfer' ? 'bank' : 'cod'), ['old' => self::money($order->total()), 'new' => self::money($plan->total)]);
+        if ($settled !== null) {
+            array_push($lines, ...self::settledPreview($get, $settled, $plan->total));
+        } else {
+            $pending = array_values(array_filter($payments, static fn ($payment): bool => ! $payment->isVoided()));
+
+            if ($plan->total->equals($order->total())) {
+                $lines[] = __('orders.delivery_change.preview.unchanged');
+            } elseif ($pending !== []) {
+                $lines[] = __('orders.delivery_change.preview.'.($pending[0]->method() === 'bank_transfer' ? 'bank' : 'cod'), ['old' => self::money($order->total()), 'new' => self::money($plan->total)]);
+            }
         }
 
         return new HtmlString('<span data-delivery-preview>'.implode('<br>', array_map('e', $lines)).'</span>');
+    }
+
+    /**
+     * A paid order: the payment stays; what is owed either way, and that a courier who makes our vouchers will not collect an extra amount.
+     *
+     * @return list<string>
+     */
+    private static function settledPreview(Get $get, Payment $settled, Money $total): array
+    {
+        $balances = app(OrderDeliveryBalance::class);
+        $balance = $balances->against($settled, $total);
+
+        if ($balance === null) {
+            return [__('orders.delivery_change.preview.unchanged')];
+        }
+
+        $lines = [$balances->sentence($balance)];
+        $carrier = self::picker($get);
+
+        if ($balance['kind'] === OrderDeliveryBalance::OWES && $settled->method() !== 'cash_on_delivery'
+            && $carrier !== null && app()->bound(CarrierRegistration::vouchersKey($carrier))) {
+            $lines[] = __('orders.delivery_change.preview.parcel_collects_nothing', ['courier' => app(CourierDirectory::class)->displayName($carrier) ?? $carrier]);
+        }
+
+        return $lines;
     }
 
     // ---- the submit --------------------------------------------------------------------------------------------------------------------------

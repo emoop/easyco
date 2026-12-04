@@ -643,6 +643,13 @@ class OrderResource extends Resource
                                 ->color('gray')
                                 ->visible(fn (OrderModel $record): bool => DeliveryChangeDialog::offered($record) && DeliveryChangeDialog::lockText($record) !== null)
                                 ->getStateUsing(fn (OrderModel $record): ?string => DeliveryChangeDialog::lockText($record)),
+                            // COUR-2c stage 4b: a paid order whose delivery change left money owed either way (computed, never stored).
+                            TextEntry::make('delivery_balance')
+                                ->hiddenLabel()
+                                ->columnSpanFull()
+                                ->color('gray')
+                                ->visible(fn (OrderModel $record): bool => static::deliveryBalance($record) !== null)
+                                ->getStateUsing(fn (OrderModel $record): ?string => static::deliveryBalance($record)),
                             TextEntry::make('delivery_type')
                                 ->columnSpan(fn (OrderModel $record): int|string => $record->delivery_type === OrderDeliveryType::STREET_ADDRESS->value ? 'full' : 1)
                                 ->label(__('orders.fields.delivery_type'))
@@ -710,6 +717,11 @@ class OrderResource extends Resource
                                 ->badge(fn (OrderModel $record): bool => static::forOrder($record)->latestPayment?->isSettled() === true)
                                 ->visible(fn (OrderModel $record): bool => static::forOrder($record)->latestPayment !== null || static::forOrder($record)->payments !== [])
                                 ->getStateUsing(fn (OrderModel $record): string => static::paymentReceivedText($record)),
+                            TextEntry::make('payment_delivery_balance')
+                                ->hiddenLabel()
+                                ->weight('bold')
+                                ->visible(fn (OrderModel $record): bool => static::deliveryBalance($record) !== null)
+                                ->getStateUsing(fn (OrderModel $record): ?string => static::deliveryBalance($record)),
                             TextEntry::make('payment_status')
                                 ->label(__('orders.fields.payment_method_status'))
                                 ->inlineLabel()
@@ -3140,6 +3152,26 @@ class OrderResource extends Resource
     private static function forOrder(OrderModel $record): OrderAdminOrderView
     {
         return app(OrderAdminReader::class)->forOrder((string) $record->id);
+    }
+
+    /** @var ?\WeakMap<OrderModel, array{0: ?string}> the delivery balance of a record, worked out once per page render */
+    private static ?\WeakMap $deliveryBalances = null;
+
+    /** «Клиентът дължи / Връщаме» (App\Orders\OrderDeliveryBalance), or null. An unpaid order costs no query here. */
+    private static function deliveryBalance(OrderModel $record): ?string
+    {
+        static::$deliveryBalances ??= new \WeakMap();
+
+        return (static::$deliveryBalances[$record] ??= [(static function () use ($record): ?string {
+            if (\App\Orders\OrderDeliveryBalance::settledPayment(static::forOrder($record)->payments) === null) {
+                return null;
+            }
+
+            $reader = app(\App\Orders\OrderDeliveryBalance::class);
+            $balance = $reader->forOrder((string) $record->id, OrderStatus::from((string) $record->status), Money::fromMinorUnits((int) $record->total_minor, (string) $record->currency));
+
+            return $balance === null ? null : $reader->sentence($balance);
+        })()])[0];
     }
 
     /** MEAS-1: "1,35 кг" from whole grams (decimal comma in bg, dot in en, trailing zeros trimmed); "—" when the weight is unknown. */

@@ -40,6 +40,8 @@ final readonly class DeliveryChangeRequest
         // «Задай друга цена»: the amount as typed, in the order's currency; null = no manual price. Read by OrderDeliveryChanger only.
         public ?string $overridePrice = null,
         public ?string $overrideReason = null,
+        // «Преизчисли цената»: price the order's own method and kind again by today's rules. Never together with overridePrice.
+        public bool $recalculate = false,
     ) {}
 
     public function isPickup(): bool

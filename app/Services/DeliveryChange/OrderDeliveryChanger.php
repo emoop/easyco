@@ -7,6 +7,7 @@ use App\Couriers\PickupPointChoice;
 use App\Enums\OrderEventType;
 use App\Hooks\AfterCommit;
 use App\Hooks\HookEventContext;
+use App\Orders\OrderDeliveryBalance;
 use App\Services\Exceptions\PaymentReceiptUnreconciledException;
 use App\Services\Exceptions\ShippingQuoteRefusedException;
 use App\Services\Exceptions\StaleOrderEditException;
@@ -30,6 +31,7 @@ use EasyCo\Order\Enums\OrderStatus;
 use EasyCo\Order\Exceptions\OrderNotEditableException;
 use EasyCo\Order\Order;
 use EasyCo\Payment\Contracts\PaymentRepository;
+use EasyCo\Payment\Payment;
 use EasyCo\Payment\Registry\PaymentAvailabilityContext;
 use EasyCo\Payment\Registry\PaymentMethodRegistry;
 use EasyCo\Pricing\Money;
@@ -41,7 +43,8 @@ use InvalidArgumentException;
 
 /**
  * THE ONE PLACE AN ORDER'S DELIVERY IS CHANGED (order-delivery-edit-design.md §B, COUR-2c stage 3). Separate from OrderEditor: no lines, no
- * stock, no Transaction. Orders whose payment is NOT settled only; the price is the computed one, or a manual one staff typed (stage 4a).
+ * stock, no Transaction. The price is the computed one, or a manual one staff typed (stage 4a). A SETTLED payment is never touched: the
+ * order's total moves and OrderDeliveryBalance says what is owed either way (stage 4b).
  *
  * plan() prices the destination BEFORE any lock (a carrier is never called under one). change() then runs one transaction: lock the order,
  * anonymised / revision / status gates, no live voucher, no issued invoice, reconciled receipts, the point, the previewed price, the payment
@@ -68,6 +71,7 @@ final class OrderDeliveryChanger
         private readonly OrderEventRecorder $events,
         private readonly OrderTrackingRecorder $tracking,
         private readonly PriceDisplayFormatter $formatter,
+        private readonly OrderDeliveryBalance $balance,
     ) {}
 
     // ---- what the page asks ------------------------------------------------------------------------------------------------------------------
@@ -92,12 +96,6 @@ final class OrderDeliveryChanger
         }
 
         $payments = $this->payments->findByOrderId($orderId);
-
-        foreach ($payments as $payment) {
-            if ($payment->isSettled()) {
-                return DeliveryChangeRefusedException::SETTLED;
-            }
-        }
 
         // The page already holds the receipts' sum and passes the answer; change() passes nothing and reads it here, under the lock.
         if ($unreconciled === null) {
@@ -202,7 +200,13 @@ final class OrderDeliveryChanger
         $sameService = $this->sameService($order, $request);
 
         if ($sameService && ! $this->placeChanged($order, $request)) {
-            return new DeliveryChangePlan($order->shipping(), $order->total(), null);
+            return $request->recalculate
+                ? $this->recalculatedPlan($order, $request)
+                : new DeliveryChangePlan($order->shipping(), $order->total(), null);
+        }
+
+        if ($sameService && $request->recalculate) {
+            return $this->recalculatedPlan($order, $request);
         }
 
         $offered = $this->offeredMethods($order, $request->kind, $request->country, $request->settlement, $request->isPickup() ? null : $request->postalCode);
@@ -226,6 +230,20 @@ final class OrderDeliveryChanger
         throw DeliveryChangeRefusedException::because(DeliveryChangeRefusedException::METHOD_REQUIRED);
     }
 
+    /** Today's price of the order's OWN method and kind; its stored name, courier and codes stay. */
+    private function recalculatedPlan(Order $order, DeliveryChangeRequest $request): DeliveryChangePlan
+    {
+        foreach ($this->offeredMethods($order, $request->kind, $request->country, $request->settlement, $request->isPickup() ? null : $request->postalCode) as $quote) {
+            if ($quote->methodId === $order->shippingMethodCode()) {
+                $shipping = Money::fromMinorUnits((int) $quote->amountMinor, $order->currency());
+
+                return new DeliveryChangePlan($shipping, $this->totalWith($order, $shipping), null, recalculated: true);
+            }
+        }
+
+        throw DeliveryChangeRefusedException::because(DeliveryChangeRefusedException::NO_METHOD);
+    }
+
     // ---- the change --------------------------------------------------------------------------------------------------------------------------
 
     /**
@@ -241,6 +259,10 @@ final class OrderDeliveryChanger
     {
         if (! in_array($request->kind, DeliveryChangeRequest::KINDS, true)) {
             throw new InvalidArgumentException('OrderDeliveryChanger: unknown delivery kind.');
+        }
+
+        if ($request->recalculate && $request->overridePrice !== null) {
+            throw new InvalidArgumentException('OrderDeliveryChanger: a manual price and a recalculation cannot both be asked for.');
         }
 
         if ($request->overridePrice !== null) {
@@ -347,24 +369,30 @@ final class OrderDeliveryChanger
 
         if ($plan->quote !== null) {
             $order->reviseShipping($plan->shipping, $plan->quote->name, $plan->quote->methodId, $plan->quote->courier, $plan->quote->deliveryType, $plan->quote->serviceCode);
-        } elseif ($plan->isOverride()) {
+        } elseif ($plan->isOverride() || $plan->recalculated) {
             // The same method and kind: only the price moves, the method facts stay.
             $order->reviseShipping($plan->shipping, $order->shippingMethodName(), $order->shippingMethodCode(), $order->shippingCourier(), $order->shippingDeliveryType(), $order->shippingServiceCode());
         }
 
+        // Recalculating a manual price that comes out the same still changes something: the mark goes.
+        $unmarked = $plan->recalculated && (bool) DB::table('orders')->where('id', $orderId)->value('shipping_price_is_manual');
+
         $clearTracking = $request->clearTrackingNumber && $before['courier'] !== $order->shippingCourier();
 
         if ($this->deliveryFacts($order) === $before['delivery'] && $order->shipping()->equals($before['shipping'])
-            && $order->shippingMethodCode() === $before['method'] && $newPoint === null && ! $clearTracking) {
+            && $order->shippingMethodCode() === $before['method'] && $newPoint === null && ! $clearTracking && ! $unmarked) {
             throw DeliveryChangeRefusedException::because(DeliveryChangeRefusedException::NOTHING_CHANGED);
         }
 
-        // 7. The payment method must still be offered for the new delivery.
-        $pending = $this->reissuer->currentPending($this->payments->findByOrderId($orderId), $orderId);
+        // 7. A pending payment's method must still be offered for the new delivery. With a SETTLED payment the money is already in, so that
+        // no longer matters; the payment is never voided or reissued.
+        $payments = $this->payments->findByOrderId($orderId);
+        $settled = OrderDeliveryBalance::settledPayment($payments);
+        $pending = $settled === null ? $this->reissuer->currentPending($payments, $orderId) : null;
         $this->assertPaymentMethodAllows($pending?->method(), $order, $request->kind);
 
         // Nothing safe to reissue (never answered, or voided at a total of 0): a change of the total is refused.
-        if ($pending === null && ! $order->total()->equals($before['total'])) {
+        if ($settled === null && $pending === null && ! $order->total()->equals($before['total'])) {
             throw DeliveryChangeRefusedException::because(DeliveryChangeRefusedException::PAYMENT_NOT_ANSWERED);
         }
 
@@ -372,8 +400,8 @@ final class OrderDeliveryChanger
         $order->bumpEditRevision();
         $this->orders->save($order);
 
-        // A manual price is marked; a recalculated one (method or kind changed) is not; otherwise the mark stays as it was.
-        if ($plan->isOverride() || ! $sameService) {
+        // A manual price is marked; a recalculated one (asked for, or the method or kind changed) is not; otherwise the mark stays as it was.
+        if ($plan->isOverride() || $plan->recalculated || ! $sameService) {
             DB::table('orders')->where('id', $orderId)->update(['shipping_price_is_manual' => $plan->isOverride()]);
         }
 
@@ -405,7 +433,7 @@ final class OrderDeliveryChanger
             type: OrderEventType::DELIVERY_CHANGED,
             fromStatus: null,
             toStatus: null,
-            reason: $this->historyLine($order, $before, $request, $plan),
+            reason: $this->historyLine($order, $before, $request, $plan, $settled),
             transactionId: null,
             occurredAt: $occurredAt,
         );
@@ -582,7 +610,7 @@ final class OrderDeliveryChanger
     }
 
     /** @param array<string, mixed> $before */
-    private function historyLine(Order $order, array $before, DeliveryChangeRequest $request, DeliveryChangePlan $plan): string
+    private function historyLine(Order $order, array $before, DeliveryChangeRequest $request, DeliveryChangePlan $plan, ?Payment $settled): string
     {
         $money = fn (Money $amount): string => $this->formatter->format($amount->decimalValue(), $amount->currency());
         $lines = ['Доставка: '.$before['line'].' → '.$this->describe($order).'.'];
@@ -597,6 +625,12 @@ final class OrderDeliveryChanger
 
         $manual = $plan->computed === null ? '' : ' (ръчно, изчислена '.$money($plan->computed).'; причина: '.$this->blank($request->overrideReason).')';
         $lines[] = 'Цена: '.$money($before['shipping']).' → '.$money($order->shipping()).$manual.'. Общо: '.$money($before['total']).' → '.$money($order->total()).'.';
+
+        $balance = $settled === null ? null : $this->balance->against($settled, $order->total());
+
+        if ($balance !== null) {
+            $lines[] = $this->balance->sentence($balance, 'bg');
+        }
 
         if ($this->blank($request->note) !== null) {
             $lines[] = 'Бележка: '.$this->blank($request->note);
