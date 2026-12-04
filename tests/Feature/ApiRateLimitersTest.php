@@ -197,7 +197,7 @@ class ApiRateLimitersTest extends TestCase
             'config' => 'ratelimits.'.ApiRateLimits::PICKUP_POINTS,
             'key' => self::KEYED_BY_IP_ALONE,
             'refusal' => 'rate_limit.too_many_requests',
-            'routes' => [['GET', 'api/shipping/settlements'], ['HEAD', 'api/shipping/settlements'], ['GET', 'api/shipping/pickup-points'], ['HEAD', 'api/shipping/pickup-points']],
+            'routes' => [['GET', 'api/shipping/settlements'], ['HEAD', 'api/shipping/settlements'], ['GET', 'api/shipping/pickup-points'], ['HEAD', 'api/shipping/pickup-points'], ['GET', 'api/shipping/pickup-points/{carrier}/{ref}'], ['HEAD', 'api/shipping/pickup-points/{carrier}/{ref}'], ['GET', 'api/shipping/map'], ['HEAD', 'api/shipping/map']],
             'inside' => ['GET', 'api/shipping/settlements', [], 422],
         ],
     ];

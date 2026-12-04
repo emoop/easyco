@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\Crypt;
  *   couriers.<code>.enabled            '1' or absent (default OFF)
  *   couriers.<code>.enabled_at         ISO instant the courier was last switched on (the stale-sync clock for a never-run courier)
  *   couriers.<code>.environment        test | production (absent = test)
- *   couriers.<code>.map_enabled        '1' or absent (the checkout map, used from COUR-2b)
+ *   couriers.<code>.map_enabled        '0' = no map in the checkout; '1' or absent = ON (COUR-2b; it matters only while the courier is on)
  *   couriers.<code>.<env>.<field>      a per-environment field; a SECRET is ENCRYPTED with Crypt (APP_KEY)
  *   couriers.<code>.<option>           a merchant choice that is NOT per environment (CourierOption: waybills, cod_accounting); plain text,
  *                                      absent or not in the option's list = the option's default (COUR-3a.1)
@@ -56,7 +56,7 @@ final class CourierSettings
 
     public function mapEnabled(string $code): bool
     {
-        return $this->settings->get($this->key($code, self::MAP_ENABLED)) === '1';
+        return $this->settings->get($this->key($code, self::MAP_ENABLED)) !== '0';
     }
 
     /** The value of a merchant choice: the stored one when the option's list allows it, else the option's default. Never a secret. */

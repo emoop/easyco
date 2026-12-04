@@ -162,6 +162,13 @@
                     <div data-sf-pickup-fields hidden>
                         {{-- COUR-2a: for a method whose courier has a list, the script builds the settlement search and the list of points here; it is hidden when the page has no list. --}}
                         <div data-sf-picker hidden></div>
+                        {{-- COUR-2b: the courier's own map, an extra way to make the same choice. Nothing of the courier is loaded until the button is pressed. --}}
+                        @if ($courierMaps)
+                            <div class="sf-map-entry" data-sf-map-entry hidden>
+                                <button type="button" class="sf-map-open" data-sf-map-open>{{ __('storefront.checkout_map.button') }}</button>
+                                <p class="sf-field-error" role="status" data-sf-map-status></p>
+                            </div>
+                        @endif
                         {{-- ONE field for the office or locker: the customer types the address, the name or the code, whatever they know (checkout form v2, D3, D14).
                              It stays exactly as it was for a method without a list, and is the fallback when a list is not available. --}}
                         <div data-sf-pickup-manual>
@@ -306,5 +313,18 @@
                 </div>
             </form>
         </div>
+        {{-- COUR-2b: the map's dialog, empty until the button is pressed: no iframe and no courier address is in the page. --}}
+        @if ($courierMaps)
+            <dialog class="sf-map-dialog" data-sf-map aria-labelledby="sf-map-title" data-title="{{ __('storefront.checkout_map.title') }}" data-unavailable="{{ __('storefront.checkout_map.unavailable') }}">
+                <div class="sf-map-head">
+                    <h2 class="sf-map-title" id="sf-map-title"></h2>
+                    <button type="button" class="sf-map-close" data-sf-map-close>{{ __('storefront.checkout_map.close') }}</button>
+                </div>
+                <div class="sf-map-body" data-sf-map-body>
+                    <p class="sf-map-note" role="status" data-sf-map-loading>{{ __('storefront.checkout_map.loading') }}</p>
+                    <p class="sf-map-note" role="alert" data-sf-map-failed hidden>{{ __('storefront.checkout_map.failed') }}</p>
+                </div>
+            </dialog>
+        @endif
     </section>
 @endsection

@@ -39,8 +39,22 @@ final class CspSources
         $this->extra[$directive][$origin] = true;
     }
 
-    public function policy(): string
+    /**
+     * @param  list<string>  $frameOrigins  `frame-src` sources of ONE page only (the checkout's courier maps, COUR-2b): in this answer, never
+     *                                      kept; refused like allow() when not an https origin
+     */
+    public function policy(array $frameOrigins = []): string
     {
+        if ($frameOrigins !== []) {
+            $page = clone $this;
+
+            foreach ($frameOrigins as $origin) {
+                $page->allow('frame-src', $origin);
+            }
+
+            return $page->policy();
+        }
+
         $img = ["'self'", 'data:'];
 
         if (($media = $this->mediaOrigin()) !== null) {

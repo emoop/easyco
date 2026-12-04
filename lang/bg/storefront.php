@@ -238,6 +238,16 @@ return [
     'received_email_sent' => 'Изпратихме потвърждение на :email.',
 
     // Текстове, които скриптът за поръчка показва (подават му се през data атрибути; вж. partials/messages.blade.php).
+    // COUR-2b: the courier's own map in the checkout
+    'checkout_map' => [
+        'button' => 'Избери от картата',
+        'title' => 'Изберете от картата — :courier',
+        'close' => 'Затвори',
+        'loading' => 'Картата се зарежда…',
+        'failed' => 'Картата не се зарежда. Изберете от списъка.',
+        'unavailable' => 'Тази точка не е налична. Изберете друга от списъка или от картата.',
+        'select' => 'Избери',
+    ],
     'js_checkout' => [
         'ck_placing' => 'Поръчката се изпраща…',
         'ck_loading_options' => 'Зареждане на начините за доставка…',

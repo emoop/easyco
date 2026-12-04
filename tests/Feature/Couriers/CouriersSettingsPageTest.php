@@ -192,6 +192,28 @@ class CouriersSettingsPageTest extends TestCase
         $this->assertSame('secret-test', $credentials->value('client_secret'));
     }
 
+    public function test_the_checkout_map_is_on_by_default_and_saves_per_courier(): void
+    {
+        $this->actAsPanelAdministrator();
+        $vault = app(CourierSettings::class);
+
+        $this->assertTrue($vault->mapEnabled('boxnow'));
+        $component = Livewire::test(CouriersSettings::class)->assertSet('data.boxnow.map_enabled', true);
+
+        // saved untouched: the default is written as ON
+        $this->fill($component, ['boxnow.enabled' => true], save: true);
+        $this->assertSame('1', $this->stored('couriers.boxnow.map_enabled'));
+
+        $this->fill($component, ['boxnow.map_enabled' => false], save: true);
+        $this->assertSame('0', $this->stored('couriers.boxnow.map_enabled'));
+        $this->app->forgetScopedInstances();
+        $this->assertFalse(app(CourierSettings::class)->mapEnabled('boxnow'));
+        $this->assertTrue(app(CourierSettings::class)->mapEnabled('econt'), 'per courier');
+
+        $this->fill($component, ['boxnow.map_enabled' => true], save: true);
+        $this->assertSame('1', $this->stored('couriers.boxnow.map_enabled'));
+    }
+
     public function test_an_api_host_outside_the_boxnow_domains_is_refused_and_nothing_is_stored(): void
     {
         $this->actAsPanelAdministrator();

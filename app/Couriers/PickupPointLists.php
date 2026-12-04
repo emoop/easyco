@@ -23,6 +23,8 @@ final class PickupPointLists
     /** A settlement with hundreds of points is still one list; the ceiling only stops a runaway table. */
     public const MAX_POINTS = 500;
 
+    private const POINT_COLUMNS = ['p.id', 'p.external_ref', 'p.kind', 'p.name', 'p.address_line', 'p.postcode', 'p.latitude', 'p.longitude'];
+
     public function __construct(private readonly OfferablePickupPoints $offerable) {}
 
     /**
@@ -323,17 +325,81 @@ final class PickupPointLists
         }
 
         return $query->orderBy('p.name')->orderBy('p.id')->limit(self::MAX_POINTS)
-            ->select('p.id', 'p.external_ref', 'p.kind', 'p.name', 'p.address_line', 'p.postcode', 'p.latitude', 'p.longitude')
+            ->select(self::POINT_COLUMNS)
             ->get()
-            ->map(static fn (object $row): array => [
-                'id' => (int) $row->id,
-                'ref' => (string) $row->external_ref,
-                'kind' => (string) $row->kind,
-                'name' => (string) $row->name,
-                'address' => (string) $row->address_line,
-                'postcode' => $row->postcode === null ? null : (string) $row->postcode,
-                'lat' => $row->latitude === null ? null : (float) $row->latitude,
-                'lng' => $row->longitude === null ? null : (float) $row->longitude,
-            ])->all();
+            ->map(self::item(...))->all();
+    }
+
+    /**
+     * COUR-2b: ONE offerable point by the COURIER's reference (what its map hands back), with the place it is listed under, in the shape of the
+     * settlement search. Null = unknown, not offerable (inactive, excluded type, courier off) or not of the asked kind: one answer for all.
+     *
+     * @return array{point: array<string, mixed>, settlement: array<string, mixed>}|null
+     */
+    public function one(string $carrier, string $kind, string $ref): ?array
+    {
+        $row = $this->offerable->query($carrier, $kind)?->where('p.external_ref', $ref)
+            ->select([...self::POINT_COLUMNS, 'p.settlement_id', 'p.settlement_name'])->first();
+
+        if ($row === null) {
+            return null;
+        }
+
+        $id = $row->settlement_id ?? ($this->unlinkedAssignment($carrier)[(int) $row->id] ?? null);
+        $place = $id === null ? null : DB::table('shipping_settlements')->where('id', $id)->first(['id', 'name', 'region_code', 'postcodes', 'is_split']);
+        $postcodes = $place === null ? [] : (array) json_decode((string) $place->postcodes, true);
+
+        return [
+            'point' => self::item($row),
+            'settlement' => [
+                'id' => $place === null ? 'n:'.BgPostcodes::normalise((string) $row->settlement_name) : (string) $place->id,
+                'name' => (string) ($place->name ?? $row->settlement_name),
+                'region' => $place === null || (string) $place->region_code === '' ? null : BgRegions::name((string) $place->region_code),
+                'postcode' => $postcodes === [] ? null : (string) reset($postcodes),
+                'is_split' => (bool) ($place->is_split ?? false),
+                'type' => null,
+                'points' => null,
+            ],
+        ];
+    }
+
+    /**
+     * COUR-2b: what a courier's map needs to open at a chosen place (a key of the settlement search): its name, a postcode and the courier's own
+     * id of it. All null for a key with no offerable point.
+     *
+     * @return array{settlement: ?string, postcode: ?string, settlementRef: ?string}
+     */
+    public function mapPlace(string $carrier, string $kind, string $settlement): array
+    {
+        $first = $this->points($carrier, $kind, $settlement)[0] ?? null;
+
+        if ($first === null) {
+            return ['settlement' => null, 'postcode' => null, 'settlementRef' => null];
+        }
+
+        $row = DB::table(OfferablePickupPoints::TABLE)->where('id', $first['id'])->first(['settlement_name', 'courier_settlement_ref']);
+        $place = ctype_digit($settlement) ? DB::table('shipping_settlements')->where('id', (int) $settlement)->first(['name', 'postcodes']) : null;
+        $postcodes = $place === null ? [] : (array) json_decode((string) $place->postcodes, true);
+
+        return [
+            'settlement' => (string) ($place->name ?? $row->settlement_name),
+            'postcode' => $postcodes !== [] ? (string) reset($postcodes) : $first['postcode'],
+            'settlementRef' => $row->courier_settlement_ref === null ? null : (string) $row->courier_settlement_ref,
+        ];
+    }
+
+    /** @return array{id: int, ref: string, kind: string, name: string, address: string, postcode: ?string, lat: ?float, lng: ?float} */
+    private static function item(object $row): array
+    {
+        return [
+            'id' => (int) $row->id,
+            'ref' => (string) $row->external_ref,
+            'kind' => (string) $row->kind,
+            'name' => (string) $row->name,
+            'address' => (string) $row->address_line,
+            'postcode' => $row->postcode === null ? null : (string) $row->postcode,
+            'lat' => $row->latitude === null ? null : (float) $row->latitude,
+            'lng' => $row->longitude === null ? null : (float) $row->longitude,
+        ];
     }
 }

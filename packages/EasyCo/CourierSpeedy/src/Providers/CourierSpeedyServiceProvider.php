@@ -3,6 +3,7 @@
 namespace EasyCo\CourierSpeedy\Providers;
 
 use EasyCo\CourierSpeedy\SpeedyCatalogue;
+use EasyCo\CourierSpeedy\SpeedyCheckoutMap;
 use EasyCo\CourierSpeedy\SpeedyDescriptor;
 use EasyCo\CourierSpeedy\SpeedyOptions;
 use EasyCo\CourierSpeedy\SpeedyTrackingLink;
@@ -20,6 +21,7 @@ class CourierSpeedyServiceProvider extends ServiceProvider
         $this->app->bind(CarrierRegistration::descriptorKey(SpeedyDescriptor::CODE), SpeedyDescriptor::class);
         $this->app->bind(CarrierRegistration::optionsKey(SpeedyDescriptor::CODE), SpeedyOptions::class);
         $this->app->bind(CarrierRegistration::trackingKey(SpeedyDescriptor::CODE), SpeedyTrackingLink::class);
+        $this->app->bind(CarrierRegistration::mapKey(SpeedyDescriptor::CODE), SpeedyCheckoutMap::class);
     }
 
     public function boot(): void

@@ -78,7 +78,7 @@ return [
         'env_test' => 'Test',
         'env_production' => 'Production',
         'map_enabled' => 'Map in the checkout',
-        'map_enabled_help' => 'Stored now, used when the checkout picker is built.',
+        'map_enabled_help' => 'Next to the office list the customer gets a button that opens the courier’s own map. The map is loaded only when it is pressed.',
         'section_test' => 'Test environment',
         'section_production' => 'Production environment',
     ],

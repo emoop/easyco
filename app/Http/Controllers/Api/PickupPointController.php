@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Couriers\CheckoutMaps;
+use App\Couriers\CourierDirectory;
+use App\Couriers\CourierSettings;
 use App\Couriers\OfferablePickupPoints;
 use App\Couriers\PickupPointLists;
 use App\Http\Controllers\Controller;
@@ -12,9 +15,11 @@ use Illuminate\Support\Facades\Validator;
 use Throwable;
 
 /**
- * The two public, sessionless, read-only endpoints of the checkout picker (COUR-2a, courier-integration-design.md §4.3):
+ * The public, sessionless, read-only endpoints of the checkout picker (COUR-2a, courier-integration-design.md §4.3; the last two COUR-2b, §4.4):
  *   GET /api/shipping/settlements?carrier=&kind=&q=              settlements where the courier has an offerable point
  *   GET /api/shipping/pickup-points?carrier=&kind=&settlement=   those points
+ *   GET /api/shipping/pickup-points/{carrier}/{ref}?kind=        ONE point by the courier's reference (what its map hands back), with its place
+ *   GET /api/shipping/map?carrier=&kind=&settlement=             the address and origin of the courier's own map, asked only on the button press
  * They read our own tables only (a courier is never called), carry no cart and no identity, and answer the same to every visitor, so
  * a good answer is `public, max-age=300` (the lists change at most nightly). A courier that is not installed and enabled answers 404.
  */
@@ -71,6 +76,67 @@ final class PickupPointController extends Controller
         }
 
         return $found === null ? $this->notFound() : $this->ok($found);
+    }
+
+    public function point(Request $request, string $carrier, string $ref): JsonResponse
+    {
+        $kind = $request->query('kind');
+
+        if (! is_string($kind) || ! in_array($kind, OfferablePickupPoints::KINDS, true) || preg_match('/^[a-z0-9_-]{1,32}$/D', $carrier) !== 1) {
+            return response()->json(['message' => __('checkout.pickup.bad_request')], 422);
+        }
+
+        // a reference is the courier's short code; anything else (an Econt mobile point's «@» code too) is a point we do not have
+        if (preg_match('/^[A-Za-z0-9_-]{1,64}$/D', $ref) !== 1) {
+            return $this->notFound();
+        }
+
+        try {
+            $found = $this->lists->one($carrier, $kind, $ref);
+        } catch (Throwable $e) {
+            return $this->failed($e);
+        }
+
+        return $found === null ? $this->notFound() : response()->json(['data' => $found])->header('Cache-Control', self::CACHE);
+    }
+
+    public function map(Request $request, CheckoutMaps $maps, CourierDirectory $couriers, CourierSettings $settings): JsonResponse
+    {
+        $validator = Validator::make($request->query(), [
+            'carrier' => ['required', 'string', 'max:32', 'regex:/^[a-z0-9_-]+$/D'],
+            'kind' => ['required', 'string', 'in:'.implode(',', OfferablePickupPoints::KINDS)],
+            'settlement' => ['nullable', 'string', 'max:130'],
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['message' => __('checkout.pickup.bad_request')], 422);
+        }
+
+        $carrier = (string) $request->query('carrier');
+        $kind = (string) $request->query('kind');
+
+        try {
+            $map = $maps->for($carrier);
+            $descriptor = $couriers->descriptor($carrier);
+
+            if ($map === null || $descriptor === null) {
+                return $this->notFound();
+            }
+
+            $settlement = (string) $request->query('settlement', '');
+            $place = $settlement === '' ? ['settlement' => null, 'postcode' => null, 'settlementRef' => null] : $this->lists->mapPlace($carrier, $kind, $settlement);
+
+            $url = $map->url($place + [
+                'kind' => $kind,
+                'shopUrl' => url('/'),
+                'selectCaption' => (string) __('storefront.checkout_map.select'),
+                'values' => $settings->plainValues($descriptor, $settings->environment($carrier)),
+            ]);
+        } catch (Throwable $e) {
+            return $this->failed($e);
+        }
+
+        return response()->json(['data' => ['url' => $url, 'origin' => $map->origin()]])->header('Cache-Control', self::CACHE);
     }
 
     /**

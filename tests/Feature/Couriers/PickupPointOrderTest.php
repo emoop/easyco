@@ -145,12 +145,12 @@ class PickupPointOrderTest extends TestCase
 
         $quoted = collect($this->postJson('/api/shipping/quote', ['delivery_type' => 'all', 'country' => 'BG', 'settlement' => 'Пловдив'])->assertOk()->json('methods'))->keyBy('id');
 
-        $this->assertSame(['carrier' => 'boxnow', 'map' => false], $quoted[$withList]['integration']);
+        $this->assertSame(['carrier' => 'boxnow', 'map' => true], $quoted[$withList]['integration']);
         $this->assertNull($quoted[$without]['integration']);
         $this->assertNull($quoted[$address]['integration']);
 
         $single = $this->quote();
-        $this->assertSame(['carrier' => 'boxnow', 'map' => false], $single[$withList]['integration']);
+        $this->assertSame(['carrier' => 'boxnow', 'map' => true], $single[$withList]['integration']);
     }
 
     public function test_a_disabled_courier_or_one_without_points_shows_no_list(): void
@@ -322,7 +322,7 @@ class PickupPointOrderTest extends TestCase
         $this->assertNull($integration());
 
         app(SiteSettingsRepository::class)->set('couriers.boxnow.enabled', '1');
-        $this->assertSame(['carrier' => 'boxnow', 'map' => false], $integration());
+        $this->assertSame(['carrier' => 'boxnow', 'map' => true], $integration());
     }
 
     public function test_one_method_that_serves_every_destination_places_an_office_and_a_locker_and_refuses_another_couriers_point(): void
@@ -342,7 +342,7 @@ class PickupPointOrderTest extends TestCase
         foreach (['office' => $office, 'locker' => $locker] as $kind => $pointId) {
             $cartId = $this->cart();
             $quoted = $this->quote($kind);
-            $this->assertSame(['carrier' => 'speedy', 'map' => false], $quoted[$id]['integration']);
+            $this->assertSame(['carrier' => 'speedy', 'map' => true], $quoted[$id]['integration']);
 
             $this->postJson('/api/checkout', $this->payload($cartId, $quoted, $id, ['pickup_point_id' => (string) $pointId], $kind))
                 ->assertStatus(201)->assertJsonPath('order.pickup_point_kind', $kind)->assertJsonPath('order.carrier_code', 'speedy');

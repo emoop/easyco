@@ -238,6 +238,16 @@ return [
     'received_email_sent' => 'We sent a confirmation to :email.',
 
     // Texts the checkout script prints (handed to it through data attributes; see partials/messages.blade.php).
+    // COUR-2b: the courier's own map in the checkout
+    'checkout_map' => [
+        'button' => 'Choose on the map',
+        'title' => 'Choose on the map: :courier',
+        'close' => 'Close',
+        'loading' => 'The map is loading…',
+        'failed' => 'The map does not load. Choose from the list.',
+        'unavailable' => 'This point is not available. Choose another one from the list or the map.',
+        'select' => 'Select',
+    ],
     'js_checkout' => [
         'ck_placing' => 'Placing your order…',
         'ck_loading_options' => 'Loading delivery options…',

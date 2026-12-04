@@ -526,6 +526,16 @@ export function createPlaceSearch(input, hooks) {
             }
         },
 
+        /** COUR-2b: the page chose a place itself (the point picked on a courier's map is elsewhere): as if the suggestion was chosen. */
+        select: function (item) {
+            if (engaged() && (chosen === null || String(chosen.id) !== String(item.id))) {
+                seq += 1;
+                window.clearTimeout(timer);
+                choose(item);
+                closeList();
+            }
+        },
+
         /** The last sentence an empty answer produced (the office area shows the same one). */
         message: function () {
             return lastMessage;

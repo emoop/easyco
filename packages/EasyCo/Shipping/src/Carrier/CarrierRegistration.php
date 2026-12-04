@@ -68,6 +68,12 @@ final class CarrierRegistration
         return 'shipping.carrier.'.$code.'.sizes';
     }
 
+    /** The named container key of the courier's CheckoutMap (optional: its own office / locker map in the checkout, COUR-2b). */
+    public static function mapKey(string $code): string
+    {
+        return 'shipping.carrier.'.$code.'.map';
+    }
+
     /** The named container key of the courier's TrackingLink (optional: the public tracking page, §15.7). */
     public static function trackingKey(string $code): string
     {
