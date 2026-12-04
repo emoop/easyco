@@ -161,11 +161,13 @@ Details: the "How to cancel an order" section. **Cancel** is not the same as the
 
 ### Change delivery {#action-change-delivery}
 
-**Where:** the "Change delivery" button in the order's "Delivery" section. **When:** only while the order is Placed or Confirmed **and the payment is not paid**.
+**Where:** the "Change delivery" button in the order's "Delivery" section. **When:** only while the order is Placed or Confirmed, paid or not.
 
-**What you can do:** change the kind (address, office, locker), the courier and method, the address or office, the recipient and the phone. The delivery price is recalculated only when you change the method or the kind; another office or a corrected address keeps it. If you agreed another price with the customer, turn on «Set a different price», enter the amount (0 or more) and the reason; you can also change the price alone. The manual price stays until the method or the kind changes — then the price is calculated again. This needs the order discount permission on top of order management. The pending payment is issued again with the new total. If the office is not in the list you can describe it, but then no one-click voucher can be made.
+**What you can do:** change the kind (address, office, locker), the courier and method, the address or office, the recipient and the phone. The delivery price is recalculated only when you change the method or the kind; another office or a corrected address keeps it. If you agreed another price with the customer, turn on «Set a different price», enter the amount (0 or more) and the reason; you can also change the price alone. The manual price stays until the method or the kind changes — then the price is calculated again. This needs the order discount permission on top of order management. To price the same method and kind again by today's rules (after editing the items crossed the free-delivery threshold, or to drop a manual price), turn on «Recalculate the price». The pending payment is issued again with the new total.
 
-**When it is locked:** while there is a live voucher (cancel it first), while a voucher's status is unclear, while a bank transfer is unreconciled, and for a paid order. A tracking number typed by hand does not lock it: cancel that waybill with the courier and, if the courier changes, you can remove the number. The system does not e-mail the customer.
+**A paid order:** only the delivery can be changed; the items still cannot. The received payment is not touched. The page shows «The customer owes …» (collect it outside the system; a parcel will not collect it) or «We return …» — return it yourself with «Refund money only», as an **Adjustment**, not as Delivery: a delivery refund cannot exceed the order's current delivery price, which the change has lowered. If the office is not in the list you can describe it, but then no one-click voucher can be made.
+
+**When it is locked:** while there is a live voucher (cancel it first), while a voucher's status is unclear, and while a bank transfer is unreconciled. A tracking number typed by hand does not lock it: cancel that waybill with the courier and, if the courier changes, you can remove the number. The system does not e-mail the customer.
 
 ### Remove {#action-remove-line}
 

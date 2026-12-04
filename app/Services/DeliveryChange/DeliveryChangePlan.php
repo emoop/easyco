@@ -15,6 +15,8 @@ final readonly class DeliveryChangePlan
         public ?MethodQuote $quote,
         // What would be charged without a manual price; null = no manual price, `shipping` is it.
         public ?Money $computed = null,
+        // «Преизчисли цената»: `shipping` is today's price of the order's own method.
+        public bool $recalculated = false,
     ) {}
 
     public function isOverride(): bool

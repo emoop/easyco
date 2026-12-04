@@ -12,8 +12,6 @@ final class DeliveryChangeRefusedException extends RuntimeException
 
     public const NOT_EDITABLE = 'not_editable';
 
-    public const SETTLED = 'settled';
-
     public const VOUCHER_LIVE = 'voucher_live';
 
     public const VOUCHER_UNCLEAR = 'voucher_unclear';

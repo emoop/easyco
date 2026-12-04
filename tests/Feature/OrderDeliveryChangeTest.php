@@ -3,6 +3,18 @@
 namespace Tests\Feature;
 
 use App\Filament\Resources\OrderResource\Pages\ViewOrder;
+use App\Orders\OrderDeliveryBalance;
+use App\Services\MoneyOnlyRefunder;
+use App\Services\MoneyOnlyRefundRequest;
+use App\Services\OrderAddLinePricer;
+use App\Services\OrderEditor;
+use App\Services\OrderPromotionCodeChange;
+use App\Services\PaymentReceiptRecorder;
+use App\Services\RefundStatusChanger;
+use EasyCo\Payment\Enums\RefundChannel;
+use EasyCo\Payment\Registry\PaymentAvailabilityContext;
+use EasyCo\Payment\Registry\PaymentMethodDescriptor;
+use EasyCo\Payment\Registry\PaymentMethodRegistry;
 use App\Services\CheckoutInput;
 use App\Services\CheckoutOrchestrator;
 use App\Services\DeliveryChange\DeliveryChangeRefusedException;
@@ -66,7 +78,7 @@ use Tests\Concerns\EnablesBoxNow;
 use Tests\TestCase;
 
 /**
- * COUR-2c stage 3 (order-delivery-edit-design.md §A-§E): «Change delivery» with the computed price, for orders whose payment is not settled.
+ * COUR-2c stage 3 (order-delivery-edit-design.md §A-§E): «Change delivery» with the computed price, for unpaid and (stage 4b) paid orders.
  *
  * Fixture: one product 10.00 x2 (goods 20.00), cash on delivery, a Bulgarian zone with two address methods (A 5.00, B 8.00) and a BOX NOW
  * locker method (3.00) with two lockers in Sofia.
@@ -382,12 +394,8 @@ class OrderDeliveryChangeTest extends TestCase
         $this->assertRefused($code, $orderId, $this->street(['recipientFirstName' => 'Maria']), 500);
     }
 
-    public function test_a_settled_payment_and_a_shipped_order_refuse(): void
+    public function test_a_shipped_order_refuses(): void
     {
-        $settled = $this->place()->id();
-        DB::table('payments')->where('order_id', $settled)->update(['status' => PaymentStatus::CAPTURED->value, 'confirmed_at' => now()]);
-        $this->assertRefused('settled', $settled, $this->street(['recipientFirstName' => 'Maria']), 500);
-
         $shipped = $this->place()->id();
         DB::table('orders')->where('id', $shipped)->update(['status' => 'shipped']);
         $this->assertRefused('shipped', $shipped, $this->street(['recipientFirstName' => 'Maria']), 500);
@@ -683,12 +691,12 @@ class OrderDeliveryChangeTest extends TestCase
     {
         $this->actingAsStaff('Administrator');
         $orderId = $this->place()->id();
-        DB::table('payments')->where('order_id', $orderId)->update(['status' => PaymentStatus::CAPTURED->value, 'confirmed_at' => now()]);
+        $this->shipment($orderId, 'created');
 
         $this->page($orderId)
             ->assertActionVisible($this->target())
             ->assertActionDisabled($this->target())
-            ->assertSee(__('orders.delivery_change.locked.settled'));
+            ->assertSee(__('orders.delivery_change.locked.voucher_live'));
     }
 
     public function test_the_action_is_hidden_without_order_manage_and_for_a_cancelled_order(): void
@@ -929,6 +937,262 @@ class OrderDeliveryChangeTest extends TestCase
 
         $this->assertSame(__('orders.delivery_change.refused.price_not_allowed'), $this->lastNotificationBody());
         $this->assertSame([0, 500], [$this->fresh($orderId)->editRevision(), $this->fresh($orderId)->shipping()->minorValue()]);
+    }
+
+    // ---- paid orders (stage 4b) ----------------------------------------------------------------------------------------------------------------
+
+    private function receipt(Order $order, int $minor): string
+    {
+        $this->actingAsStaff('Administrator');
+        $paymentId = (string) DB::table('payments')->where('order_id', $order->id())->whereNull('voided_at')->value('id');
+        app(PaymentReceiptRecorder::class)->record($paymentId, Money::fromMinorUnits($minor, 'EUR'), '2026-09-30', 'REF-'.$minor, new DateTimeImmutable);
+
+        return $paymentId;
+    }
+
+    /** A bank-transfer order whose payment is settled by a receipt of the full amount, after an optional first delivery change. */
+    private function paid(?DeliveryChangeRequest $first = null, int $firstShipping = 0): string
+    {
+        $orderId = $this->place('bank_transfer')->id();
+
+        if ($first !== null) {
+            $this->override($orderId, $first, $firstShipping);
+        }
+
+        $this->receipt($this->fresh($orderId), $this->fresh($orderId)->total()->minorValue());
+        $this->assertNotNull(DB::table('payments')->where('order_id', $orderId)->whereNull('voided_at')->value('confirmed_at'), 'settled');
+
+        return $orderId;
+    }
+
+    private function amount(string $method, int $minor): void
+    {
+        DB::table('shipping_methods')->where('id', (int) $method)->update(['amount_minor' => $minor]);
+    }
+
+    private function payments(string $orderId): array
+    {
+        return DB::table('payments')->where('order_id', $orderId)->orderBy('id')->get()->all();
+    }
+
+    private function balance(string $orderId): ?array
+    {
+        $order = $this->fresh($orderId);
+        $balance = app(OrderDeliveryBalance::class)->forOrder($orderId, $order->status(), $order->total());
+
+        return $balance === null ? null : [$balance['kind'], $balance['amount']->minorValue()];
+    }
+
+    private function history(string $orderId): string
+    {
+        return (string) DB::table('order_events')->where('order_id', $orderId)->where('type', 'delivery_changed')->orderByDesc('id')->value('reason');
+    }
+
+    private function sentence(string $kind, string $amount): string
+    {
+        return __('orders.delivery_change.balance.'.$kind, ['amount' => app(\App\Services\PriceDisplayFormatter::class)->format($amount, Money::fromMinorUnits(0, 'EUR')->currency())], 'bg');
+    }
+
+    public function test_free_locker_to_a_paid_courier_the_customer_owes_and_the_payment_is_not_touched(): void
+    {
+        $this->amount($this->lockerMethod, 0);
+        $this->amount($this->courierB, 650);
+        $orderId = $this->place('bank_transfer')->id();
+        $this->change($orderId, $this->toLocker(), 0);
+        $this->receipt($this->fresh($orderId), 2000);
+        $payments = $this->payments($orderId);
+        $this->assertNull($this->balance($orderId));
+
+        $this->change($orderId, $this->street(['methodId' => $this->courierB]), 650);
+
+        $this->assertEquals($payments, $this->payments($orderId), 'no void, no reissue, no new row');
+        $this->assertSame(0, DB::table('payment_refunds')->count());
+        $this->assertSame(['owes', 650], $this->balance($orderId));
+        $this->assertStringContainsString($this->sentence('owes', '6.50'), $this->history($orderId));
+    }
+
+    public function test_a_paid_courier_to_a_free_method_and_an_override_to_zero_are_returned(): void
+    {
+        $this->amount($this->courierB, 0);
+        $orderId = $this->paid();
+        $payments = $this->payments($orderId);
+
+        $this->change($orderId, $this->street(['methodId' => $this->courierB]), 0);
+
+        $this->assertSame(['return', 500], $this->balance($orderId));
+        $this->assertStringContainsString($this->sentence('return', '5.00'), $this->history($orderId));
+        $this->assertEquals($payments, $this->payments($orderId));
+
+        $other = $this->paid($this->priced('6.50'), 650);
+        $payments = $this->payments($other);
+        $this->override($other, $this->priced('0'), 0);
+
+        $this->assertSame(['return', 650], $this->balance($other));
+        $this->assertEquals($payments, $this->payments($other));
+        $this->assertSame(0, DB::table('payment_refunds')->count(), 'no automatic refund');
+    }
+
+    public function test_refunds_already_recorded_owed_or_paid_out_count_in_the_balance(): void
+    {
+        $orderId = $this->paid();
+        $this->override($orderId, $this->priced('0'), 0);
+        $this->assertSame(['return', 500], $this->balance($orderId));
+
+        $refund = static fn (int $minor): MoneyOnlyRefundRequest => new MoneyOnlyRefundRequest(shipping: Money::zero('EUR'), adjustment: Money::fromMinorUnits($minor, 'EUR'), reason: 'delivery', channel: RefundChannel::BANK);
+        app(MoneyOnlyRefunder::class)->record($orderId, $refund(200), new DateTimeImmutable);
+        $this->assertSame('owed', DB::table('payment_refunds')->value('status'));
+        $this->assertSame(['return', 300], $this->balance($orderId));
+
+        app(RefundStatusChanger::class)->markPaidOut((string) DB::table('payment_refunds')->value('id'), new DateTimeImmutable, 'BANK-1', null, new DateTimeImmutable);
+        app(MoneyOnlyRefunder::class)->record($orderId, $refund(300), new DateTimeImmutable);
+        $this->assertNull($this->balance($orderId));
+    }
+
+    /** @return array<string, array{0: int, 1: ?array{0: string, 1: int}, 2: ?array{0: string, 1: int}}> */
+    public static function mismatches(): array
+    {
+        // 25.00 expected. Received and accepted; the balance at a total of 20.00; at 27.00.
+        return [
+            'short 23.00' => [2300, ['return', 300], ['owes', 200]],
+            'over 27.00' => [2700, ['return', 500], null],
+        ];
+    }
+
+    #[DataProvider('mismatches')]
+    public function test_after_an_accepted_mismatch_only_money_really_missing_or_really_held_is_shown(int $received, ?array $at2000, ?array $at2700): void
+    {
+        $orderId = $this->place('bank_transfer')->id();
+        $paymentId = $this->receipt($this->fresh($orderId), $received);
+        app(PaymentReceiptRecorder::class)->acceptMismatch($paymentId, Money::fromMinorUnits($received, 'EUR'), 'accepted', new DateTimeImmutable);
+
+        $this->override($orderId, $this->priced('0'), 0);
+        $this->assertSame($at2000, $this->balance($orderId));
+
+        $this->override($orderId, $this->priced('7.00'), 700);
+        $this->assertSame($at2700, $this->balance($orderId));
+    }
+
+    public function test_a_paid_order_is_not_held_to_the_payment_methods_availability_and_a_pending_one_is(): void
+    {
+        $paid = $this->paid();
+        $pending = $this->place('bank_transfer')->id();
+
+        // Bank transfer is now offered for an address only.
+        $registry = new PaymentMethodRegistry;
+        $registry->register(new PaymentMethodDescriptor(
+            code: 'bank_transfer',
+            label: static fn (string $locale): string => 'Bank',
+            availability: static fn (PaymentAvailabilityContext $context): bool => $context->deliveryKind === 'address',
+        ));
+        $this->app->instance(PaymentMethodRegistry::class, $registry);
+
+        $this->assertRefused('payment_method_unavailable', $pending, $this->toLocker(), 300);
+        $this->change($paid, $this->toLocker(), 300);
+
+        $this->assertSame('locker', $this->fresh($paid)->pickupPointKind());
+        $this->assertSame(['return', 200], $this->balance($paid));
+    }
+
+    public function test_the_balance_needs_a_delivery_change_and_a_live_order(): void
+    {
+        $orderId = $this->paid();
+        DB::table('orders')->where('id', $orderId)->update(['shipping_minor' => 800, 'total_minor' => 2800]);
+        $this->assertNull($this->balance($orderId), 'no delivery change yet');
+
+        DB::table('orders')->where('id', $orderId)->update(['shipping_minor' => 500, 'total_minor' => 2500]);
+        $this->change($orderId, $this->street(['methodId' => $this->courierB]), 800);
+        $this->assertSame(['owes', 300], $this->balance($orderId));
+        $this->page($orderId)->assertSee(__('orders.delivery_change.balance.owes', ['amount' => app(\App\Services\PriceDisplayFormatter::class)->format('3.00', Money::fromMinorUnits(0, 'EUR')->currency())]));
+
+        foreach (['cancelled', 'refunded'] as $status) {
+            DB::table('orders')->where('id', $orderId)->update(['status' => $status]);
+            $this->assertNull($this->balance($orderId), $status);
+        }
+    }
+
+    public function test_the_line_edit_stays_refused_for_a_paid_order_and_an_unreconciled_receipt_still_locks(): void
+    {
+        $orderId = $this->paid();
+        $before = $this->snapshot($orderId);
+
+        try {
+            app(OrderEditor::class)->apply($orderId, 0, [], OrderPromotionCodeChange::unchanged(), null, null, null, new DateTimeImmutable);
+            $this->fail('the line edit of a paid order must be refused');
+        } catch (RuntimeException|InvalidArgumentException) {
+            $this->assertEquals($before, $this->snapshot($orderId));
+        }
+
+        $partial = $this->place('bank_transfer')->id();
+        $this->receipt($this->fresh($partial), 100);
+        $this->assertRefused('unreconciled', $partial, $this->street(['recipientFirstName' => 'Maria']), 500);
+    }
+
+    public function test_recalculating_after_a_line_edit_over_the_threshold_gives_free_delivery_and_clears_the_manual_mark(): void
+    {
+        $orderId = $this->place()->id();
+        $this->override($orderId, $this->priced('2.00'), 200);
+        DB::table('shipping_methods')->where('id', (int) $this->courierA)->update(['free_above_minor' => 3000]);
+        DB::table('catalog_products')->update(['status' => 'active']);
+        app(OrderEditor::class)->apply($orderId, 1, [app(OrderAddLinePricer::class)->pricedChange($this->variationId, 2, 'EUR')], OrderPromotionCodeChange::unchanged(), null, null, null, new DateTimeImmutable);
+        $this->assertSame(200, $this->fresh($orderId)->shipping()->minorValue(), 'a line edit never re-prices delivery');
+        app()->forgetScopedInstances();
+
+        $this->change($orderId, $this->street(['recalculate' => true]), 0);
+
+        $this->assertSame([0, 4000], [$this->fresh($orderId)->shipping()->minorValue(), $this->fresh($orderId)->total()->minorValue()]);
+        $this->assertSame('Courier A', $this->fresh($orderId)->shippingMethodName());
+        $this->assertFalse($this->isManual($orderId));
+        $this->assertSame([4000], $this->livePayments($orderId));
+    }
+
+    public function test_recalculating_clears_the_mark_even_at_the_same_price_and_is_refused_when_not_offered_or_with_a_manual_price(): void
+    {
+        $orderId = $this->place()->id();
+        $this->assertRefused('nothing_changed', $orderId, $this->street(['recalculate' => true]), 500);
+
+        $this->override($orderId, $this->priced('2.00'), 200);
+        $this->amount($this->courierA, 200);
+        $this->change($orderId, $this->street(['recalculate' => true]), 200);
+        $this->assertFalse($this->isManual($orderId));
+
+        try {
+            $this->override($orderId, $this->priced('1.00', ['recalculate' => true]), 100);
+            $this->fail('one or the other');
+        } catch (InvalidArgumentException) {
+            $this->assertSame(200, $this->fresh($orderId)->shipping()->minorValue());
+        }
+
+        DB::table('shipping_methods')->where('id', (int) $this->courierA)->update(['is_active' => 0]);
+        $this->assertRefused('no_method', $orderId, $this->street(['recalculate' => true]), 200);
+    }
+
+    public function test_the_dialog_of_a_paid_order_previews_the_balance_and_the_parcel_note_and_offers_one_of_the_two_price_toggles(): void
+    {
+        $this->amount($this->lockerMethod, 900);
+        $orderId = $this->paid();
+
+        $component = $this->dialog($orderId);
+        $this->assertStringContainsString(e(__('orders.delivery_change.fields.recalculate')), $component->getMountedActionModalHtml());
+        $this->assertStringNotContainsString(e(__('orders.delivery_change.fields.recalculate')), $component->fillForm(['override' => true])->getMountedActionModalHtml());
+
+        $html = $component->fillForm(['override' => false])->fillForm(['kind' => 'locker'])->fillForm(['method_id' => $this->lockerMethod])->getMountedActionModalHtml();
+        $money = app(\App\Services\PriceDisplayFormatter::class)->format('4.00', Money::fromMinorUnits(0, 'EUR')->currency());
+        $this->assertStringContainsString(e(__('orders.delivery_change.balance.owes', ['amount' => $money])), $html);
+        $this->assertStringContainsString(e(__('orders.delivery_change.preview.parcel_collects_nothing', ['courier' => app(\App\Couriers\CourierDirectory::class)->displayName('boxnow')])), $html);
+
+        $component->fillForm(['point_id' => (string) $this->lockers[0]])->callMountedAction()->assertHasNoFormErrors();
+        $this->assertSame(['owes', 400], $this->balance($orderId));
+    }
+
+    public function test_the_dialog_recalculates(): void
+    {
+        $this->actingAsStaff('Administrator');
+        $orderId = $this->place()->id();
+        $this->amount($this->courierA, 350);
+
+        $this->dialog($orderId)->fillForm(['recalculate' => true])->callMountedAction()->assertHasNoFormErrors();
+
+        $this->assertSame(350, $this->fresh($orderId)->shipping()->minorValue());
     }
 
     public function test_a_street_order_shows_no_voucher_block(): void
