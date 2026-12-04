@@ -760,6 +760,177 @@ class OrderDeliveryChangeTest extends TestCase
         $this->assertSame((string) $sofia, (string) $this->dialog($orderId)->instance()->mountedActions[0]['data']['settlement_key']);
     }
 
+    // ---- the manual price (stage 4a) -----------------------------------------------------------------------------------------------------------
+
+    private function priced(string $price, array $with = []): DeliveryChangeRequest
+    {
+        return $this->street($with + ['overridePrice' => $price, 'overrideReason' => 'agreed on the phone']);
+    }
+
+    private function override(string $orderId, DeliveryChangeRequest $request, int $expectedShippingMinor): void
+    {
+        app(OrderDeliveryChanger::class)->change($orderId, $this->fresh($orderId)->editRevision(), $expectedShippingMinor, $request, new DateTimeImmutable, true);
+    }
+
+    private function isManual(string $orderId): bool
+    {
+        return (bool) DB::table('orders')->where('id', $orderId)->value('shipping_price_is_manual');
+    }
+
+    /** @return array<string, array{0: string, 1: int}> */
+    public static function manualPrices(): array
+    {
+        return ['lower' => ['2.00', 200], 'higher, with a comma' => ['12,50', 1250], 'zero' => ['0', 0]];
+    }
+
+    #[DataProvider('manualPrices')]
+    public function test_a_price_only_change_is_saved_and_the_pending_payment_follows(string $typed, int $minor): void
+    {
+        $orderId = $this->place()->id();
+
+        $this->override($orderId, $this->priced($typed), $minor);
+
+        $order = $this->fresh($orderId);
+        $this->assertSame([$minor, 2000 + $minor], [$order->shipping()->minorValue(), $order->total()->minorValue()]);
+        $this->assertSame([$this->courierA, 'Courier A'], [$order->shippingMethodCode(), $order->shippingMethodName()]);
+        $this->assertSame([2000 + $minor], $this->livePayments($orderId));
+        $this->assertTrue($this->isManual($orderId));
+    }
+
+    public function test_the_manual_price_stays_for_the_same_method_and_a_method_change_recalculates(): void
+    {
+        $orderId = $this->place()->id();
+        $this->override($orderId, $this->priced('2.00'), 200);
+
+        $this->change($orderId, $this->street(['settlement' => 'Plovdiv']), 200);
+        $this->assertSame(200, $this->fresh($orderId)->shipping()->minorValue());
+        $this->assertTrue($this->isManual($orderId));
+
+        $this->change($orderId, $this->street(['settlement' => 'Plovdiv', 'methodId' => $this->courierB]), 800);
+        $this->assertSame(800, $this->fresh($orderId)->shipping()->minorValue());
+        $this->assertFalse($this->isManual($orderId));
+    }
+
+    public function test_an_override_with_a_method_change_records_the_computed_and_the_charged_price(): void
+    {
+        $orderId = $this->place()->id();
+        $summaries = [];
+        Hook::action('order.delivery_changed', function (Order $order, DeliveryChangeSummary $summary) use (&$summaries): void {
+            $summaries[] = $summary;
+        });
+
+        $this->override($orderId, $this->priced('1.00', ['methodId' => $this->courierB]), 100);
+
+        $order = $this->fresh($orderId);
+        $this->assertSame([100, 2100, $this->courierB, 'Courier B'], [$order->shipping()->minorValue(), $order->total()->minorValue(), $order->shippingMethodCode(), $order->shippingMethodName()]);
+        $this->assertTrue($summaries[0]->priceOverridden);
+        $this->assertSame([500, 800, 100], [$summaries[0]->oldShippingMinor, $summaries[0]->computedShippingMinor, $summaries[0]->newShippingMinor]);
+
+        $money = static fn (string $amount): string => app(\App\Services\PriceDisplayFormatter::class)->format($amount, Money::fromMinorUnits(0, 'EUR')->currency());
+        $this->assertStringContainsString(
+            'Цена: '.$money('5.00').' → '.$money('1.00').' (ръчно, изчислена '.$money('8.00').'; причина: agreed on the phone).',
+            DB::table('order_events')->where('order_id', $orderId)->where('type', 'delivery_changed')->value('reason'),
+        );
+    }
+
+    public function test_a_manual_price_is_refused_without_permission_reason_or_a_valid_amount(): void
+    {
+        $orderId = $this->place()->id();
+
+        $this->assertRefused('price_not_allowed', $orderId, $this->priced('2.00'), 200);
+
+        $before = $this->snapshot($orderId);
+        $cases = [
+            [$this->priced('2.00', ['overrideReason' => '  ']), 'price_reason_required'],
+            [$this->priced('-1'), 'price_invalid'],
+            [$this->priced('abc'), 'price_invalid'],
+            [$this->priced(''), 'price_invalid'],
+            [$this->priced('5.00'), 'nothing_changed'],
+        ];
+
+        foreach ($cases as [$request, $code]) {
+            try {
+                $this->override($orderId, $request, 500);
+                $this->fail('expected '.$code);
+            } catch (DeliveryChangeRefusedException $e) {
+                $this->assertSame($code, $e->reason);
+            }
+        }
+
+        $this->assertEquals($before, $this->snapshot($orderId));
+    }
+
+    public function test_an_override_that_makes_the_total_zero_only_voids_the_pending_payment(): void
+    {
+        $orderId = $this->place()->id();
+        DB::table('orders')->where('id', $orderId)->update(['discount_minor' => 2000, 'total_minor' => 500]);
+        DB::table('payments')->where('order_id', $orderId)->update(['amount_minor' => 500]);
+
+        $this->override($orderId, $this->priced('0.00'), 0);
+
+        $this->assertSame(0, $this->fresh($orderId)->total()->minorValue());
+        $this->assertSame([], $this->livePayments($orderId));
+    }
+
+    public function test_a_never_answered_payment_refuses_a_manual_price(): void
+    {
+        $orderId = $this->place()->id();
+        DB::table('payments')->where('order_id', $orderId)->delete();
+        app(PaymentRepository::class)->save(Payment::create($orderId, 'cash_on_delivery', Money::fromMinorUnits(2500, 'EUR'), PaymentStatus::PENDING));
+
+        $this->expectExceptionObject(DeliveryChangeRefusedException::because('payment_not_answered'));
+        $this->override($orderId, $this->priced('2.00'), 200);
+    }
+
+    public function test_the_next_voucher_collects_the_total_with_the_manual_price(): void
+    {
+        $orderId = $this->place()->id();
+        $this->override($orderId, $this->toLocker(['overridePrice' => '7.25', 'overrideReason' => 'agreed']), 725);
+
+        $this->assertSame(2725, app(\App\Shipments\ShipmentRequestAssembler::class)->codMinor($orderId));
+    }
+
+    public function test_the_dialog_saves_a_manual_price_and_says_when_it_will_be_dropped(): void
+    {
+        $this->actingAsStaff('Administrator');
+        $orderId = $this->place()->id();
+
+        $component = $this->dialog($orderId)->fillForm(['override' => true]);
+        $this->assertSame('5.00', $component->instance()->mountedActions[0]['data']['override_price']);
+
+        $component->fillForm(['override_price' => 'x'])->callMountedAction()->assertHasFormErrors(['override_price', 'override_reason']);
+
+        $component->fillForm(['override_price' => '2.00', 'override_reason' => 'agreed']);
+        $html = $component->getMountedActionModalHtml();
+        $money = static fn (string $amount): string => app(\App\Services\PriceDisplayFormatter::class)->format($amount, Money::fromMinorUnits(0, 'EUR')->currency());
+        $this->assertStringContainsString(e(__('orders.delivery_change.preview.computed', ['price' => $money('5.00')])), $html);
+        $this->assertStringContainsString(e(__('orders.delivery_change.preview.manual', ['price' => $money('2.00'), 'difference' => '−'.$money('3.00')])), $html);
+
+        $component->callMountedAction()->assertHasNoFormErrors()->assertNotified(__('orders.delivery_change.done', ['id' => $orderId]));
+        $this->assertSame(200, $this->fresh($orderId)->shipping()->minorValue());
+
+        $html = $this->dialog($orderId)->fillForm(['method_id' => $this->courierB])->getMountedActionModalHtml();
+        $this->assertStringContainsString(e(__('orders.delivery_change.preview.manual_dropped')), $html);
+    }
+
+    public function test_without_order_discount_the_field_is_hidden_and_a_forced_price_is_refused(): void
+    {
+        $this->actingAsCustomRole([\EasyCo\Staff\Enums\Permission::ORDER_VIEW, \EasyCo\Staff\Enums\Permission::ORDER_MANAGE]);
+        $orderId = $this->place()->id();
+
+        $component = $this->dialog($orderId);
+        $this->assertStringNotContainsString(e(__('orders.delivery_change.fields.override')), $component->getMountedActionModalHtml());
+
+        $component->set('mountedActions.0.data.override', true)
+            ->set('mountedActions.0.data.override_price', '0')
+            ->set('mountedActions.0.data.override_reason', 'forced')
+            ->fillForm(['recipient_first_name' => 'Maria'])
+            ->callMountedAction();
+
+        $this->assertSame(__('orders.delivery_change.refused.price_not_allowed'), $this->lastNotificationBody());
+        $this->assertSame([0, 500], [$this->fresh($orderId)->editRevision(), $this->fresh($orderId)->shipping()->minorValue()]);
+    }
+
     public function test_a_street_order_shows_no_voucher_block(): void
     {
         $this->actingAsStaff('Administrator');

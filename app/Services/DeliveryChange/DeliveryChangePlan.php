@@ -13,5 +13,12 @@ final readonly class DeliveryChangePlan
         public Money $total,
         // The offered method the price and the method facts come from; null = the order's own method and price are kept.
         public ?MethodQuote $quote,
+        // What would be charged without a manual price; null = no manual price, `shipping` is it.
+        public ?Money $computed = null,
     ) {}
+
+    public function isOverride(): bool
+    {
+        return $this->computed !== null;
+    }
 }

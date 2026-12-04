@@ -36,6 +36,12 @@ final class DeliveryChangeRefusedException extends RuntimeException
 
     public const PAYMENT_NOT_ANSWERED = 'payment_not_answered';
 
+    public const PRICE_NOT_ALLOWED = 'price_not_allowed';
+
+    public const PRICE_INVALID = 'price_invalid';
+
+    public const PRICE_REASON_REQUIRED = 'price_reason_required';
+
     private function __construct(public readonly string $reason, public readonly ?Money $price = null)
     {
         parent::__construct('Delivery change refused: '.$reason);

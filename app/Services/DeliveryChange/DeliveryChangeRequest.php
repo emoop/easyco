@@ -37,6 +37,9 @@ final readonly class DeliveryChangeRequest
         public ?string $describedPoint = null,
         public bool $clearTrackingNumber = false,
         public ?string $note = null,
+        // «Задай друга цена»: the amount as typed, in the order's currency; null = no manual price. Read by OrderDeliveryChanger only.
+        public ?string $overridePrice = null,
+        public ?string $overrideReason = null,
     ) {}
 
     public function isPickup(): bool

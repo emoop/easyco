@@ -1,6 +1,6 @@
 # Order delivery edit — design (COUR-2c)
 
-Status: stages 1 (§0.1) and 2 (§F) are built; stage 3 (the dialog and computed price, pending payments only) is built; stage 4 (price override, settled payments) is design only. Base of the design: `main` at `33ec5bb`. Line numbers are of that commit.
+Status: stages 1 (§0.1) and 2 (§F) are built; stage 3 (the dialog and computed price, pending payments only) is built; stage 4a (the manual price, pending payments only; marked in `orders.shipping_price_is_manual`; for the same method and kind the «computed» price is the stored one) is built; stage 4b (settled payments, the balance, «Преизчисли цената») is design only. Base of the design: `main` at `33ec5bb`. Line numbers are of that commit.
 
 Changing an order's delivery in the admin: delivery kind (address / office / locker), method and courier, office or locker, street address, delivery price.
 
