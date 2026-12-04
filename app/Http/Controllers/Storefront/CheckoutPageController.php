@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers\Storefront;
 
+use App\Couriers\CheckoutMaps;
 use App\Http\Controllers\Controller;
 use App\Settings\CheckoutFormSettings;
 use App\Settings\CheckoutRegionPolicy;
+use App\Settings\Contracts\SiteSettingsRepository;
 use App\Settings\CountryNames;
 use App\Settings\InvoiceSettings;
 use App\Settings\StoreCountry;
@@ -43,13 +45,17 @@ use Illuminate\Support\HtmlString;
  *                   '0') and the per-country rules as the page needs them (labels and requirements, NEVER a format: the server is its only judge),
  *                   written into a JSON data attribute; both come from the page's ONE settings read (order-context-design.md 9.3)
  *   expressPartials list<string>  what extensions contribute to the express-checkout slot (filter `storefront.checkout.express`); empty = not rendered
+ *   courierMaps     bool  at least one courier shows its own map: the button and the empty dialog are rendered
  *   regionPolicy    array{default: string, countries: array<string, string>}  CheckoutRegionPolicy::all(), written into the page as a
  *                   JSON data attribute (an empty list of exceptions is `{}`); the script resolves the region mode of the current country
  */
 final class CheckoutPageController extends Controller
 {
-    public function show(CatalogReader $reader, PriceFormatter $prices, PaymentMethodRegistry $payments, StoreCountry $country, CheckoutRegionPolicy $regions, CheckoutFormSettings $settings, StoreLocale $storeLocale, InvoiceSettings $invoice): Response
+    public function show(CatalogReader $reader, PriceFormatter $prices, PaymentMethodRegistry $payments, StoreCountry $country, CheckoutRegionPolicy $regions, CheckoutFormSettings $settings, StoreLocale $storeLocale, InvoiceSettings $invoice, CheckoutMaps $maps, SiteSettingsRepository $store): Response
     {
+        // COUR-2b: the courier-map switches join the checkout form's ONE settings read (the page and its headers then ask the memo)
+        $store->getMany([...CheckoutFormSettings::KEYS, ...$maps->settingKeys()]);
+
         $currency = DefaultCurrency::get();
         $zero = $currency->decimalPlaces() > 0 ? '0.'.str_repeat('0', $currency->decimalPlaces()) : '0';
 
@@ -96,6 +102,8 @@ final class CheckoutPageController extends Controller
                 // An extension fills the express-checkout slot (one-click wallets) with partial names; nothing is rendered when it is empty.
                 'expressPartials' => array_values(array_filter((array) Hook::apply('storefront.checkout.express', []), static fn ($name): bool => is_string($name) && $name !== '' && view()->exists($name))),
                 'regionPolicy' => $regions->all(),
+                // COUR-2b: only WHETHER a courier map exists; no courier address is in the page (it is asked when the button is pressed)
+                'courierMaps' => $maps->origins() !== [],
                 'invoice' => ['enabled' => $invoice->enabled(), 'rules' => $invoice->enabled() ? $invoice->forPage() : []],
             ])
             ->header('Cache-Control', 'private, no-store')

@@ -117,6 +117,11 @@ Route::get('/shipping/settlements', [PickupPointController::class, 'settlements'
     ->middleware([EnsureAccountSessionIsCurrent::class.':soft', 'throttle:'.ApiRateLimits::PICKUP_POINTS]);
 Route::get('/shipping/pickup-points', [PickupPointController::class, 'points'])
     ->middleware([EnsureAccountSessionIsCurrent::class.':soft', 'throttle:'.ApiRateLimits::PICKUP_POINTS]);
+// COUR-2b: the courier-map reads, same shape: one point by the courier's reference, and the map's address (asked on the button press only).
+Route::get('/shipping/pickup-points/{carrier}/{ref}', [PickupPointController::class, 'point'])
+    ->middleware([EnsureAccountSessionIsCurrent::class.':soft', 'throttle:'.ApiRateLimits::PICKUP_POINTS]);
+Route::get('/shipping/map', [PickupPointController::class, 'map'])
+    ->middleware([EnsureAccountSessionIsCurrent::class.':soft', 'throttle:'.ApiRateLimits::PICKUP_POINTS]);
 
 // ─────────────────────────────────────────────────────────────────
 // Merchant surface — everything below requires auth:staff plus a

@@ -419,6 +419,15 @@ export function createPickupPicker(host, hooks) {
             }
         },
 
+        /** COUR-2b: a point chosen on the courier's map goes the same way as one chosen in the list (the page has set its place first). */
+        choose: function (point) {
+            if (carrier !== null && settlement !== null) {
+                choosePoint(point);
+                renderPoints();
+                pointsBox.hidden = true;
+            }
+        },
+
         chosenId: function () {
             return idInput.value;
         },

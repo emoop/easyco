@@ -71,6 +71,9 @@ class MerchantRoutesRequirePermissionTest extends TestCase
         // COUR-2a: public checkout lookups of our own pickup-point tables (limiter pickup-points, no personal data, no cart, no session)
         'GET api/shipping/settlements',
         'GET api/shipping/pickup-points',
+        // COUR-2b: the courier map's two reads (same limiter, same rule): one point by the courier's reference, and the map's address
+        'GET api/shipping/pickup-points/{carrier}/{ref}',
+        'GET api/shipping/map',
     ];
 
     public function test_every_merchant_route_requires_auth_staff_and_a_declared_permission(): void

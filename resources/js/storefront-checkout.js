@@ -17,6 +17,7 @@
 import { api, apiMessage, el, formatMoney, hasCartCookie, lineImage, localUrl, message, promotionBox, setCount, t } from './storefront-cart.js';
 import { createPickupPicker } from './storefront-pickup-picker.js';
 import { createPlaceSearch } from './storefront-place-search.js';
+import { createCourierMap } from './storefront-courier-map.js';
 
 var DEBOUNCE_MS = 500;
 var STREET_FIELDS = ['postal_code', 'address_line_1', 'address_line_2'];
@@ -1346,6 +1347,7 @@ function initCheckout(root) {
                 setRequired('pickup_point_address', on && isPickupKind(deliveryKind()));
                 manualNoteLine.textContent = on && note ? note : '';
                 manualNoteLine.hidden = ! (on && note);
+                syncMap();
                 refreshPlaceOrder();
             },
         });
@@ -1381,6 +1383,39 @@ function initCheckout(root) {
         }
         pickupManual.hidden = picker.available() && picker.active();
         setRequired('pickup_point_address', pickup && ! pickerOn());
+        syncMap();
+    }
+
+    // ------------------------------------------------------------------------------------------ the courier's own map (COUR-2b)
+
+    var mapEntry = root.querySelector('[data-sf-map-entry]');
+    var mapDialog = root.querySelector('[data-sf-map]');
+    var courierMap = null;
+
+    if (picker !== null && mapEntry !== null && mapDialog !== null && typeof mapDialog.showModal === 'function') {
+        courierMap = createCourierMap(mapEntry, mapDialog, {
+            context: function () {
+                if (! pickerOn() || selection === null || selection.integration === null) {
+                    return null;
+                }
+
+                var place = placeSearch ? placeSearch.chosen() : null;
+
+                return { carrier: selection.integration, kind: deliveryKind(), name: selection.carrier, settlement: place === null ? null : String(place.id) };
+            },
+            // the same path as the list: the place first (it may be another one), then the point
+            onPoint: function (point, settlement) {
+                placeSearch.select(settlement);
+                picker.choose(point);
+            },
+        });
+    }
+
+    function syncMap() {
+        // also called before the map is set up (it is created further down)
+        if (courierMap) {
+            courierMap.show(pickerOn() && selection !== null && selection.integration !== null && selection.map === true);
+        }
     }
 
     // ------------------------------------------------------------------------------------------ the one place field (COUR-2a.4)
@@ -1750,6 +1785,8 @@ function initCheckout(root) {
             carrier: courier.name === null ? option.method.name : courier.name,
             // COUR-2a: the courier whose list this method offers (the quote's `integration`), or null: the free-text field, as always
             integration: option.method.integration && typeof option.method.integration.carrier === 'string' ? option.method.integration.carrier : null,
+            // COUR-2b: that courier also offers its own map
+            map: !! (option.method.integration && option.method.integration.map === true),
             final: ! previewing(),
         };
         preferredCourier = courier.key;

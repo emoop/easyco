@@ -618,7 +618,8 @@ class CouriersSettings extends Page
 
             $environment = CourierEnvironment::fromStored(is_scalar($input['environment'] ?? null) ? (string) $input['environment'] : null);
             $write($vault->key($code, CourierSettings::ENVIRONMENT), $environment->value, true);
-            $write($vault->key($code, CourierSettings::MAP_ENABLED), ! empty($input['map_enabled']) ? '1' : null, true);
+            // stored as '1' / '0': ON is the default, so «off» must be a stored value, never an absent one
+            $write($vault->key($code, CourierSettings::MAP_ENABLED), ! empty($input['map_enabled']) ? '1' : '0', true);
 
             // COUR-3a.1: a changed choice is written (plain text, journalled with its value: never a secret); the default is stored as ABSENT;
             // a value equal to what the choice already BEHAVES with is not rewritten (a stored one-click without a gateway stays as stored).

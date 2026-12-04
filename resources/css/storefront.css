@@ -3292,6 +3292,66 @@ html[data-theme='dark'] {
         @apply mt-2 min-h-11 text-left;
     }
 
+    /* COUR-2b: the courier's own map. A phone: the whole screen; from 640px a centred window. */
+    .sf-map-open {
+        @apply mt-2 min-h-11 w-full cursor-pointer rounded-md border border-neutral-300 bg-surface px-4 text-sm font-medium text-neutral-900;
+    }
+
+    .sf-map-open:hover {
+        @apply bg-neutral-100;
+    }
+
+    .sf-map-dialog {
+        @apply m-0 max-h-none max-w-none overflow-hidden border-0 bg-surface p-0 text-neutral-900;
+        width: 100vw;
+        height: 100vh;
+        height: 100dvh;
+    }
+
+    .sf-map-dialog[open] {
+        @apply flex flex-col;
+    }
+
+    .sf-map-dialog::backdrop {
+        background: rgb(0 0 0 / 0.55);
+    }
+
+    @media (min-width: 640px) {
+        .sf-map-dialog {
+            @apply m-auto rounded-md;
+            width: min(90vw, 1100px);
+            height: min(85vh, 760px);
+        }
+    }
+
+    .sf-map-head {
+        @apply flex min-h-14 shrink-0 items-center gap-3 border-b border-neutral-200 px-3;
+    }
+
+    .sf-map-title {
+        @apply m-0 min-w-0 flex-1 text-base font-medium;
+    }
+
+    .sf-map-close {
+        @apply min-h-11 min-w-11 cursor-pointer rounded-md border border-neutral-300 bg-surface px-3 text-sm text-neutral-900;
+    }
+
+    .sf-map-body {
+        @apply relative min-h-0 flex-1;
+    }
+
+    .sf-map-note {
+        @apply absolute inset-x-0 top-0 m-0 p-4 text-center text-sm text-neutral-700;
+    }
+
+    .sf-map-frame {
+        @apply relative block h-full w-full border-0;
+    }
+
+    .sf-map-locked {
+        overflow: hidden;
+    }
+
     .sf-login-hint,
     .sf-order-as {
         @apply mb-3 text-sm text-neutral-700;

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Couriers\CheckoutMaps;
 use App\Couriers\PickupPointChoice;
 use App\Http\Controllers\Controller;
 use App\Rules\KnownCountryCode;
@@ -225,13 +226,13 @@ class ShippingQuoteController extends Controller
 
     /**
      * COUR-2a (courier-integration-design.md 4.1): the courier whose picker this method shows, or null. Additive; the `shipping.quotes`
-     * filter does not touch it (it is the method row's own fact, read after the filter). `map` is COUR-2b's.
+     * filter does not touch it (it is the method row's own fact, read after the filter). `map` (COUR-2b): the courier's own map is offered.
      *
      * @return array{carrier: string, map: bool}|null
      */
     private function integration(?string $carrier): ?array
     {
-        return $carrier !== null && app(PickupPointChoice::class)->hasList($carrier) ? ['carrier' => $carrier, 'map' => false] : null;
+        return $carrier !== null && app(PickupPointChoice::class)->hasList($carrier) ? ['carrier' => $carrier, 'map' => app(CheckoutMaps::class)->for($carrier) !== null] : null;
     }
 
     /** @return array<string, mixed> */
