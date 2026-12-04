@@ -181,6 +181,7 @@ return [
         'payment_receipt_corrected' => 'Bank transfer record corrected',
         'payment_mismatch_accepted' => 'Different transfer amount accepted',
         'anonymised' => 'Order anonymised',
+        'delivery_changed' => 'Delivery changed',
     ],
 
     // Order context (order-context-design.md 2.1.1, stage C2-A): one label per case of the seven enums, pinned by OrderContextEnumLabelsTest.
@@ -680,7 +681,7 @@ return [
         // Order editing (stage 4b-i, order-editing-design.md section 8)
         'edit' => 'Edit order',
         'edit_heading' => 'Edit order :id',
-        'edit_description' => 'Reduce or remove items, change the delivery or the promotion code. The order total and the pending payment follow automatically.',
+        'edit_description' => 'Reduce or remove items, or change the promotion code. The order total and the pending payment follow automatically. The delivery has its own button.',
         'edit_done' => 'Order :id updated.',
         'edit_lines_hint' => 'Use Remove to take an item off the order (it can be restored before saving). A quantity can be reduced here, not raised.',
         // Adding a line (stage 4b-ii)
@@ -779,4 +780,60 @@ return [
         'amount' => 'Total',
     ],
 
+    // COUR-2c stage 3: «Change delivery» (order-delivery-edit-design.md §A).
+    'delivery_change' => [
+        'action' => 'Change delivery',
+        'heading' => 'Change the delivery of order :id',
+        'submit' => 'Save the delivery',
+        'done' => 'The delivery of order :id was changed.',
+        'kinds' => [
+            'address' => 'Address',
+            'office' => 'Office',
+            'locker' => 'Locker',
+        ],
+        'fields' => [
+            'kind' => 'Delivery kind',
+            'method' => 'Courier and method',
+            'office' => 'Office',
+            'locker' => 'Locker',
+            'manual' => 'The office is not in the list',
+            'point_text' => 'Address or description of the office',
+            'clear_tracking' => 'Remove the tracking number',
+            'note' => 'Note on the change (optional)',
+        ],
+        'no_one_click' => 'No one-click voucher can be made for a described office.',
+        'tracking_warning' => 'The order has the tracking number :number. Cancel that waybill with the courier.',
+        'preview' => [
+            'shipping' => 'Delivery: :old → :new (difference :difference)',
+            'total' => 'Total: :old → :new',
+            'cod' => 'On delivery the customer will pay :new (was :old)',
+            'bank' => 'The customer owes :new by bank transfer (was :old). Tell them — the system sends no e-mail.',
+            'unchanged' => 'The amount does not change.',
+        ],
+        'locked' => [
+            'voucher_live' => 'There is a live voucher. Cancel it first, then change the delivery and create a new one.',
+            'voucher_unclear' => 'The voucher status is not clear. Check it in the «Waybill / voucher» block.',
+            'shipped' => 'The parcel has been sent — the delivery cannot be changed.',
+            'unreconciled' => 'A bank transfer was received and is not recorded yet. Finish it first.',
+            'settled' => 'The order is paid — changing the delivery of paid orders is coming soon.',
+            'not_editable' => 'The delivery of this order can no longer be changed.',
+        ],
+        'refused' => [
+            'voucher_live' => 'There is a live voucher. Cancel it first, then change the delivery and create a new one.',
+            'voucher_unclear' => 'The voucher status is not clear. Check it in the «Waybill / voucher» block.',
+            'shipped' => 'The parcel has been sent — the delivery cannot be changed.',
+            'unreconciled' => 'A bank transfer was received and is not recorded yet. Finish it first.',
+            'settled' => 'The order is paid — changing the delivery of paid orders is coming soon.',
+            'not_editable' => 'The delivery of this order can no longer be changed.',
+            'no_method' => 'No delivery method serves this place.',
+            'method_required' => 'Choose a courier and method.',
+            'point_required' => 'Choose an office or locker, or describe it.',
+            'point_unavailable' => 'This office or locker is not available.',
+            'nothing_changed' => 'There are no changes.',
+            'price_changed' => 'The price changed to :price. Check it and save again.',
+            'payment_method_unavailable' => 'The payment method is not offered for this delivery.',
+            'payment_not_answered' => 'The payment of this order cannot be issued again, so the total cannot change.',
+            'stale' => 'Order :id was changed by someone else after this form was opened. Nothing was saved - close this and open it again.',
+        ],
+    ],
 ];

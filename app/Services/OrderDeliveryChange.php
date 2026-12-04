@@ -5,18 +5,10 @@ namespace App\Services;
 use EasyCo\Order\Enums\OrderDeliveryType;
 
 /**
- * The delivery half of one order edit (order-editing-design.md §1/§3): the
- * WHOLE replacement delivery snapshot, in the exact eleven fields
- * Order::reviseDelivery() takes — never a partial patch, because
- * reviseDelivery() replaces the snapshot atomically and re-runs the same
- * delivery-type exclusivity validation create() does.
+ * The WHOLE replacement delivery snapshot of one delivery change, in the fields Order::reviseDelivery() takes — never a partial patch, because
+ * reviseDelivery() replaces the snapshot atomically and re-runs the same delivery-type exclusivity validation create() does.
  *
- * A plain carrier in the same shape as CheckoutInput (public readonly
- * fields, no behaviour). It exists so that OrderEditor::apply()'s nullable
- * `?OrderDeliveryChange $delivery` argument can mean, unambiguously,
- * "delivery unchanged by this edit" without eleven nullable parameters at
- * the top level — where a null could not say "leave this field alone" or
- * "clear this field" (a street order's postalCode is legitimately null).
+ * A plain carrier (public readonly fields, no behaviour), built by App\Services\DeliveryChange\OrderDeliveryChanger.
  * Validation is Order's own job, not this class's.
  */
 final class OrderDeliveryChange
@@ -39,5 +31,8 @@ final class OrderDeliveryChange
         public readonly ?string $region = null,
         // The DESCRIBED pick-up point's text (checkout form v2, section 3): what the customer typed; null = keep the order's own text.
         public readonly ?string $pickupPointAddress = null,
+        // COUR-2c: the point's name and kind ('office' | 'locker'), read from our own point row or kept from the order; null for a street address.
+        public readonly ?string $pickupPointName = null,
+        public readonly ?string $pickupPointKind = null,
     ) {}
 }

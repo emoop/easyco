@@ -38,10 +38,11 @@ use LogicException;
  * disagree with them. SHIPPING (shipping-domain-design.md §7) is an
  * order-level amount only: it is not a SaleLine and never part of the
  * goods ledger, so `subtotal - discount` stays the sum of the lines'
- * netPaidAmount and `shipping` rides on top. It is fixed at construction
- * and never revised by an edit (an edit carries it through unchanged); the
- * method name and code are plain-string snapshots — this package does not
- * import the Shipping package. reconstituteFromStorage() is the one exception:
+ * netPaidAmount and `shipping` rides on top. A line edit carries it through
+ * unchanged; only reviseShipping() (COUR-2c, order-delivery-edit-design.md §B,
+ * «Change delivery») replaces it, while the order is editable. The method name
+ * and code are plain-string snapshots — this package does not import the
+ * Shipping package. reconstituteFromStorage() is the one exception:
  * it accepts an explicit total because it is reading back already-
  * computed, already-validated data from storage and must not recompute
  * anything (same "trusts the caller" posture Address::
@@ -89,11 +90,11 @@ final class Order
         // together, one-shot, never partially (order-editing-design.md §2).
         private Money $subtotal,
         private Money $discount,
-        // Shipping (shipping stage 2): order-level, snapshotted at placement,
-        // never revised by reviseTotals() — see this class's docblock.
-        private readonly Money $shipping,
-        private readonly ?string $shippingMethodName,
-        private readonly ?string $shippingMethodCode,
+        // Shipping (shipping stage 2): order-level, snapshotted at placement, never
+        // revised by reviseTotals(); only reviseShipping() replaces it (COUR-2c).
+        private Money $shipping,
+        private ?string $shippingMethodName,
+        private ?string $shippingMethodCode,
         private Money $total,
         private ?string $appliedPromotionCode,
         // NOT readonly — the one field the mutators below change (see this
@@ -125,9 +126,9 @@ final class Order
         // Shipping facts beyond the name/code (shipping stage 4a, §9.1.4): the courier, the delivery type and the
         // carrier service the customer chose, snapshotted at placement. Trailing and nullable like the pre-4a
         // shape, so an order placed before (or with no shipping method) simply has none.
-        private readonly ?string $shippingCourier = null,
-        private readonly ?string $shippingDeliveryType = null,
-        private readonly ?string $shippingServiceCode = null,
+        private ?string $shippingCourier = null,
+        private ?string $shippingDeliveryType = null,
+        private ?string $shippingServiceCode = null,
         // Display snapshot of the chosen pickup point (stage 4f).
         private ?string $pickupPointName = null,
         private ?string $pickupPointAddress = null,
@@ -1042,6 +1043,27 @@ final class Order
         $this->discount = $discount;
         $this->total = $subtotal->subtract($discount)->add($this->shipping);
         $this->appliedPromotionCode = $appliedPromotionCode;
+    }
+
+    /**
+     * COUR-2c (order-delivery-edit-design.md §B): staff changed the delivery. The whole shipping snapshot is replaced at once — amount, method name
+     * and code, courier, delivery type and service code, by the same rules create() applies — and the total follows: subtotal - discount + shipping.
+     * Same statuses as every other edit (assertEditable()). reviseTotals() still never touches shipping.
+     */
+    public function reviseShipping(Money $shipping, ?string $methodName, ?string $methodCode, ?string $courier, ?string $deliveryType, ?string $serviceCode): void
+    {
+        $this->assertEditable();
+        self::assertMoneyCurrency('shipping', $shipping, $this->currency);
+        [$methodName, $methodCode] = self::normalizeShipping($shipping, $methodName, $methodCode);
+        [$courier, $deliveryType, $serviceCode] = self::normalizeShippingFacts($methodName, $courier, $deliveryType, $serviceCode);
+
+        $this->shipping = $shipping;
+        $this->shippingMethodName = $methodName;
+        $this->shippingMethodCode = $methodCode;
+        $this->shippingCourier = $courier;
+        $this->shippingDeliveryType = $deliveryType;
+        $this->shippingServiceCode = $serviceCode;
+        $this->total = $this->subtotal->subtract($this->discount)->add($shipping);
     }
 
     /**

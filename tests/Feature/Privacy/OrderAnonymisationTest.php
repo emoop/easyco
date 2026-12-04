@@ -10,7 +10,8 @@ use App\Filament\Resources\OrderResource\Pages\ViewOrder;
 use App\Filament\StaffPanelUser;
 use App\Privacy\OrderRetention;
 use App\Privacy\PrivacySettings;
-use App\Services\OrderDeliveryChange;
+use App\Services\DeliveryChange\DeliveryChangeRequest;
+use App\Services\DeliveryChange\OrderDeliveryChanger;
 use App\Services\OrderEditor;
 use App\Services\OrderMatchReader;
 use App\Services\OrderPromotionCodeChange;
@@ -18,7 +19,6 @@ use App\Settings\Contracts\SiteSettingsRepository;
 use Carbon\Carbon;
 use DateTimeImmutable;
 use EasyCo\Extensibility\Hook;
-use EasyCo\Order\Enums\OrderDeliveryType;
 use EasyCo\Order\Exceptions\OrderNotEditableException;
 use EasyCo\Order\Persistence\Eloquent\OrderModel;
 use EasyCo\Staff\Contracts\PasswordHasher;
@@ -491,6 +491,22 @@ class OrderAnonymisationTest extends TestCase
 
     // ---- 8: the editor and the admin view ---------------------------------------------------------------------------------------
 
+    public function test_a_delivery_change_of_an_anonymised_order_is_refused(): void
+    {
+        $id = $this->oldOrder('2026-03-05 10:00:00');
+        $this->travelToLocal('2037-03-05 03:10:00');
+        $this->anonymise();
+
+        try {
+            app(OrderDeliveryChanger::class)->change($id, 0, 0, new DeliveryChangeRequest(
+                kind: 'address', recipientFirstName: 'A', recipientLastName: 'B', phone: '+359888000000', country: 'BG', settlement: 'Varna', addressLine1: 'Sea 1',
+            ), new DateTimeImmutable('2037-03-06 10:00:00'));
+            $this->fail('the delivery of an anonymised order must not be changed');
+        } catch (OrderNotEditableException $e) {
+            $this->assertTrue($e->isBecauseAnonymised());
+        }
+    }
+
     public function test_the_order_editor_refuses_an_anonymised_order_with_a_stable_reason(): void
     {
         $id = $this->oldOrder('2026-03-05 10:00:00');
@@ -498,7 +514,7 @@ class OrderAnonymisationTest extends TestCase
         $this->anonymise();
 
         try {
-            app(OrderEditor::class)->apply($id, 0, [], new OrderDeliveryChange(OrderDeliveryType::STREET_ADDRESS, 'A', 'B', '+359888000000', 'BG', 'Varna', null, 'Sea 1', null, null, null, null, null), OrderPromotionCodeChange::unchanged(), null, null, null, new DateTimeImmutable('2037-03-06 10:00:00'));
+            app(OrderEditor::class)->apply($id, 0, [], OrderPromotionCodeChange::unchanged(), null, null, null, new DateTimeImmutable('2037-03-06 10:00:00'));
             $this->fail('an anonymised order must not be edited');
         } catch (OrderNotEditableException $e) {
             $this->assertTrue($e->isBecauseAnonymised());

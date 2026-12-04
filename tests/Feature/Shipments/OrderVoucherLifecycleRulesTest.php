@@ -264,7 +264,7 @@ class OrderVoucherLifecycleRulesTest extends TestCase
         $events = DB::table('order_events')->where('order_id', $orderId)->count();
 
         try {
-            app(OrderEditor::class)->apply($orderId, (int) $before->edit_revision, [], null, OrderPromotionCodeChange::unchanged(), null, null, null, new DateTimeImmutable);
+            app(OrderEditor::class)->apply($orderId, (int) $before->edit_revision, [], OrderPromotionCodeChange::unchanged(), null, null, null, new DateTimeImmutable);
             $this->assertFalse($refused, 'the edit was expected to be refused');
         } catch (OrderEditBlockedByVoucherException) {
             $this->assertTrue($refused);
@@ -282,7 +282,7 @@ class OrderVoucherLifecycleRulesTest extends TestCase
             $revision = (int) DB::table('orders')->where('id', $orderId)->value('edit_revision');
 
             try {
-                app(OrderEditor::class)->apply($orderId, $revision, [], null, OrderPromotionCodeChange::unchanged(), null, null, null, new DateTimeImmutable);
+                app(OrderEditor::class)->apply($orderId, $revision, [], OrderPromotionCodeChange::unchanged(), null, null, null, new DateTimeImmutable);
                 $this->fail('a '.$status->value.' order must not be editable');
             } catch (OrderNotEditableException $e) {
                 $this->assertSame($status, $e->status(), 'refused by the status gate (the voucher guard never refuses a delivered order)');
@@ -316,7 +316,7 @@ class OrderVoucherLifecycleRulesTest extends TestCase
         $method = new \ReflectionMethod(\App\Filament\Resources\OrderResource::class, 'runOrderAction');
 
         $method->invoke(null, $record, null, function () use ($orderId): void {
-            app(OrderEditor::class)->apply($orderId, (int) DB::table('orders')->where('id', $orderId)->value('edit_revision'), [], null, OrderPromotionCodeChange::unchanged(), null, null, null, new DateTimeImmutable);
+            app(OrderEditor::class)->apply($orderId, (int) DB::table('orders')->where('id', $orderId)->value('edit_revision'), [], OrderPromotionCodeChange::unchanged(), null, null, null, new DateTimeImmutable);
         }, 'done');
 
         $sent = json_encode(session('filament.notifications'), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);

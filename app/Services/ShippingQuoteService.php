@@ -9,6 +9,7 @@ use App\Services\Exceptions\ShippingQuoteFilterException;
 use EasyCo\Cart\Cart;
 use EasyCo\Catalog\Contracts\VariationRepository;
 use EasyCo\Extensibility\Hook;
+use EasyCo\Order\Order;
 use EasyCo\Pricing\DefaultCurrency;
 use EasyCo\Shipping\Carrier\CallBudget;
 use EasyCo\Shipping\Carrier\ShippingContext;
@@ -115,7 +116,7 @@ final class ShippingQuoteService
      */
     private function filteredMethods(QuoteOffers $offers, QuoteDestination $destination): array
     {
-        $filtered = Hook::apply('shipping.quotes', $offers->methods, [
+        $filtered = Hook::apply('shipping.quotes', $offers->methods, ($offers->orderId === null ? [] : ['order_id' => $offers->orderId]) + [
             'cart_id' => $offers->cartId,
             'currency' => $offers->currency,
             'goods_after_discount_minor' => $offers->goodsAfterDiscountMinor,
@@ -226,6 +227,41 @@ final class ShippingQuoteService
     }
 
     /**
+     * COUR-2c (order-delivery-edit-design.md §B): what checkout would offer for an EXISTING order at this destination — the same zone match,
+     * calculator, carrier path and `shipping.quotes` filter, without a cart, handles or a pricing hash. Goods after discount are the order's
+     * stored subtotal - discount (products are not re-priced); classes are read live from the variations; the weight is the lines' snapshot.
+     *
+     * @param  array<int, \EasyCo\OperationalSales\SaleLine>  $currentLines  OrderCurrentLinesResolver::resolve()
+     *
+     * @throws ShippingQuoteRefusedException no_zone_for_destination
+     * @throws ShippingQuoteFilterException
+     */
+    public function offersForOrder(Order $order, array $currentLines, QuoteDestination $destination): QuoteOffers
+    {
+        $variations = $this->variations->findByIds(array_values(array_map(static fn ($line): string => (string) $line->priceableId(), $currentLines)));
+        $rateLines = [];
+        $weightLines = [];
+
+        foreach ($currentLines as $line) {
+            $rateLines[] = new RateLine(($variations[(string) $line->priceableId()] ?? null)?->shippingClass(), $line->quantity());
+            $weightLines[] = [$line->unitWeightGrams(), $line->quantity()];
+        }
+
+        $context = new QuoteContext(
+            null,
+            '',
+            $order->currency()->code(),
+            $order->subtotal()->subtract($order->discount())->minorValue(),
+            $rateLines,
+            ParcelWeight::sum($weightLines),
+            $this->normalizers->forCurrentLocale(),
+            $this->zones->allOrdered(),
+        );
+
+        return $this->applyQuotesFilter($this->offersFor($context, $destination, (string) $order->id()), $destination);
+    }
+
+    /**
      * The part of a quote that does not depend on where the parcel goes (stage 5g-2b, design 9.3.4): the empty-cart and
      * no-priced-lines refusals, the ONE cart pricing (goods after discount, unpriced lines skipped), the lines' classes and weights
      * (one query), the store's normalizer and the ordered zone list. Built once per request and shared by every bucket and kind.
@@ -280,12 +316,12 @@ final class ShippingQuoteService
      *
      * @throws ShippingQuoteRefusedException no_zone_for_destination
      */
-    public function offersFor(QuoteContext $context, QuoteDestination $destination): QuoteOffers
+    public function offersFor(QuoteContext $context, QuoteDestination $destination, ?string $orderId = null): QuoteOffers
     {
         $bucket = $this->bucketFor($context, $destination)
             ?? throw new ShippingQuoteRefusedException(ShippingQuoteRefusedException::NO_ZONE_FOR_DESTINATION);
 
-        return $this->offersForKind($context, $bucket, $destination);
+        return $this->offersForKind($context, $bucket, $destination, $orderId);
     }
 
     /**
@@ -317,7 +353,7 @@ final class ShippingQuoteService
      * ask the CARRIER methods (once per bucket, answers remembered). Prices, the pricing hash (this kind's own) and the hint of the
      * request's kind.
      */
-    public function offersForKind(QuoteContext $context, QuoteBucket $bucket, QuoteDestination $destination): QuoteOffers
+    public function offersForKind(QuoteContext $context, QuoteBucket $bucket, QuoteDestination $destination, ?string $orderId = null): QuoteOffers
     {
         // The destination goes into the rating (stage 5g-2a): the free-shipping set is per kind, never cheaper than what is stated.
         $rates = $this->calculator->ratesFor($bucket->methods, new RateRequest($context->currency, $context->goodsMinor, $context->rateLines, $destination->rateDestination()));
@@ -340,10 +376,12 @@ final class ShippingQuoteService
             $context->goodsMinor,
             (string) $bucket->zone->id(),
             $bucket->zone->name(),
-            self::pricingHashFor($destination, $context->normalizer->normalize((string) $destination->settlement), (string) $bucket->zone->id(), $context->goodsMinor, $context->currency, $context->cart),
+            // No cart, no hash: nothing issues or verifies a handle for an existing order.
+            $context->cart === null ? '' : self::pricingHashFor($destination, $context->normalizer->normalize((string) $destination->settlement), (string) $bucket->zone->id(), $context->goodsMinor, $context->currency, $context->cart),
             $offered,
             $this->freeShippingHint->read($bucket->methods, $rates, $context->currency, $destination->scopeKinds()),
             $destination->isPickupPoint() ? 'pickup' : 'address',
+            $orderId,
         );
     }
 

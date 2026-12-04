@@ -262,7 +262,6 @@ class PaymentMismatchAcceptanceTest extends TestCase
                 orderId: $order['orderId'],
                 expectedRevision: (int) DB::table('orders')->where('id', $order['orderId'])->value('edit_revision'),
                 lineChanges: [],
-                delivery: null,
                 promotionCode: OrderPromotionCodeChange::unchanged(),
                 editedBy: null,
                 editedByName: null,

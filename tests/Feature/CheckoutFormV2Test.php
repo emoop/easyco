@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Filament\Resources\OrderResource\Pages\ViewOrder;
 use App\Filament\StaffPanelUser;
-use App\Services\OrderEditFormMapper;
 use EasyCo\Account\Account;
 use EasyCo\Account\Contracts\AccountRepository;
 use EasyCo\Account\Persistence\Eloquent\AccountModel;
@@ -13,7 +12,6 @@ use EasyCo\Staff\Contracts\RoleRepository;
 use EasyCo\Staff\Contracts\StaffRepository;
 use EasyCo\Staff\Seeders\StaffSystemRolesSeeder;
 use EasyCo\Staff\Staff;
-use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -21,6 +19,7 @@ use Illuminate\Support\Str;
 use Livewire\Features\SupportAutoInjectedAssets\SupportAutoInjectedAssets;
 use Livewire\Livewire;
 use Symfony\Component\Mime\Email;
+use Tests\Concerns\OpensDeliveryDialog;
 use Tests\Concerns\PlacesRegionOrders;
 use Tests\TestCase;
 
@@ -31,6 +30,7 @@ use Tests\TestCase;
  */
 class CheckoutFormV2Test extends TestCase
 {
+    use OpensDeliveryDialog;
     use PlacesRegionOrders;
     use RefreshDatabase;
 
@@ -179,51 +179,32 @@ class CheckoutFormV2Test extends TestCase
         $orderId = DB::table('orders')->sole()->id;
         $this->staff();
 
-        $component = Livewire::test(ViewOrder::class, ['record' => $orderId]);
-        $component->mountAction(TestAction::make('edit_order')->schemaComponent(true, 'infolist'));
-        $seeded = $component->instance()->mountedActions[0]['data'];
-        $this->assertSame(['Guest', 'Buyer'], [$seeded['delivery']['recipient_first_name'], $seeded['delivery']['recipient_last_name']]);
+        $component = $this->deliveryDialog($orderId);
+        $state = $this->deliveryState($component);
+        $this->assertSame(['Guest', 'Buyer'], [$state['recipient_first_name'], $state['recipient_last_name']]);
 
-        $component->fillForm(['lines' => $seeded['lines'], 'delivery' => array_merge($seeded['delivery'], ['recipient_last_name' => ''])])->callMountedAction()->assertHasFormErrors();
+        $component->fillForm(['recipient_last_name' => ''])->callMountedAction()->assertHasFormErrors();
         $this->assertSame('Buyer', DB::table('orders')->value('recipient_last_name'));
 
-        $component->fillForm(['lines' => $seeded['lines'], 'delivery' => array_merge($seeded['delivery'], ['recipient_first_name' => 'Сия', 'recipient_last_name' => 'Иванова'])])->callMountedAction();
+        $component->fillForm(['recipient_first_name' => 'Сия', 'recipient_last_name' => 'Иванова'])->callMountedAction();
         $this->assertSame(['Сия', 'Иванова'], [DB::table('orders')->value('recipient_first_name'), DB::table('orders')->value('recipient_last_name')]);
         $this->assertSame(['Guest', 'Buyer'], [DB::table('order_placement_snapshots')->value('recipient_first_name'), DB::table('order_placement_snapshots')->value('recipient_last_name')], 'the placement snapshot is write-once');
     }
 
-    public function test_the_editor_offers_the_one_point_field_and_shows_a_code_read_only_only_when_the_row_has_one(): void
+    public function test_the_delivery_dialog_offers_the_one_point_field_for_a_described_point(): void
     {
         $this->checkout($this->pickupFields(['pickup_point_reference' => null, 'pickup_point_name' => null, 'pickup_point_address' => 'Speedy office']))->assertStatus(201);
         $orderId = DB::table('orders')->sole()->id;
         $this->staff();
 
-        $component = Livewire::test(ViewOrder::class, ['record' => $orderId]);
-        $component->mountAction(TestAction::make('edit_order')->schemaComponent(true, 'infolist'));
-        $seeded = $component->instance()->mountedActions[0]['data'];
-
-        $this->assertSame('Speedy office', $seeded['delivery']['pickup_point_address']);
-        $component->fillForm(['lines' => $seeded['lines'], 'delivery' => array_merge($seeded['delivery'], ['pickup_point_address' => 'Econt locker, Mall'])])->callMountedAction();
-        $this->assertSame([null, 'Econt locker, Mall'], [DB::table('orders')->value('pickup_point_reference'), DB::table('orders')->value('pickup_point_address')]);
+        $component = $this->deliveryDialog($orderId);
+        $this->assertSame('Speedy office', $this->deliveryState($component)['point_text']);
+        $component->fillForm(['point_text' => 'Econt locker, Mall'])->callMountedAction()->assertHasNoFormErrors();
+        $this->assertSame([null, 'Econt locker, Mall', 'econt'], [DB::table('orders')->value('pickup_point_reference'), DB::table('orders')->value('pickup_point_address'), DB::table('orders')->value('carrier_code')]);
 
         // The action closed after saving: mount it again for the refusal.
-        $again = Livewire::test(ViewOrder::class, ['record' => $orderId]);
-        $again->mountAction(TestAction::make('edit_order')->schemaComponent(true, 'infolist'));
-        $seeded = $again->instance()->mountedActions[0]['data'];
-        $again->fillForm(['lines' => $seeded['lines'], 'delivery' => array_merge($seeded['delivery'], ['pickup_point_address' => ''])])->callMountedAction()->assertHasFormErrors();
+        $this->deliveryDialog($orderId)->fillForm(['point_text' => ''])->callMountedAction()->assertHasFormErrors();
         $this->assertSame('Econt locker, Mall', DB::table('orders')->value('pickup_point_address'));
-    }
-
-    public function test_the_form_mapper_reads_the_two_parts_and_the_point_text(): void
-    {
-        $current = array_fill_keys(OrderEditFormMapper::DELIVERY_FIELDS, null);
-        $current += ['delivery_type' => 'pickup_point'];
-        $current = array_merge($current, ['delivery_type' => 'pickup_point', 'recipient_first_name' => 'Ivan', 'recipient_last_name' => 'Ivanov', 'phone' => '1', 'country' => 'BG', 'carrier_code' => 'econt', 'settlement' => 'Sofia', 'pickup_point_address' => 'Old text']);
-
-        $change = OrderEditFormMapper::deliveryChange($current, array_merge($current, ['recipient_last_name' => 'Petrov', 'pickup_point_address' => 'New text']));
-
-        $this->assertSame(['Ivan', 'Petrov', 'New text'], [$change->recipientFirstName, $change->recipientLastName, $change->pickupPointAddress]);
-        $this->assertNull(OrderEditFormMapper::deliveryChange($current, $current), 'nothing changed');
     }
 
     // ---- the pick-up point: described by the customer's text -----------------------------------------------------------------

@@ -185,7 +185,8 @@ class OrderViewLayoutTest extends TestCase
         $this->page($none['orderId'])->assertDontSee($heading);
 
         // a manual courier: BOX NOW by default, and Econt even when it is set to one click (it has no gateway)
-        DB::table('orders')->where('id', $none['orderId'])->update(['carrier_code' => 'boxnow']);
+        // COUR-2c stage 3: a street order never shows the block, so the courier cases are on a pick-up order
+        DB::table('orders')->where('id', $none['orderId'])->update(['delivery_type' => 'pickup_point', 'carrier_code' => 'boxnow', 'pickup_point_reference' => '5365', 'settlement' => 'Sofia', 'city' => null, 'address_line_1' => null]);
         $this->page($none['orderId'])->assertDontSee($heading);
 
         app(\App\Settings\Contracts\SiteSettingsRepository::class)->set('couriers.econt.waybills', 'one_click');

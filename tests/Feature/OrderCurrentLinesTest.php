@@ -149,7 +149,6 @@ class OrderCurrentLinesTest extends TestCase
             $placed->id(),
             (int) DB::table('orders')->where('id', $placed->id())->value('edit_revision'),
             $changes,
-            null,
             OrderPromotionCodeChange::unchanged(),
             null,
             null,

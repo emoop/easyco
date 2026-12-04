@@ -98,7 +98,7 @@ final class OrderTransitionsTest extends TestCase
         // either mutator") — both have required parameters, so
         // test_no_other_public_method_changes_the_status() below skips them
         // rather than needing a MUTATORS entry.
-        'reviseTotals', 'reviseDelivery',
+        'reviseTotals', 'reviseDelivery', 'reviseShipping',
         // order-editing-design.md §2.2, stage 3b (D1) — the edit-revision
         // counter's accessor and its one increment. Neither touches $status.
         'editRevision', 'bumpEditRevision',

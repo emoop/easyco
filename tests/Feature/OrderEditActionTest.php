@@ -10,10 +10,9 @@ use App\Services\CheckoutOrchestrator;
 use App\Services\Exceptions\PromotionNoLongerValidException;
 use App\Services\Exceptions\StaleOrderEditException;
 use App\Services\OrderCurrentLinesResolver;
-use App\Services\OrderDeliveryChange;
-use App\Services\OrderEditor;
+use App\Services\DeliveryChange\DeliveryChangeRequest;
+use App\Services\DeliveryChange\OrderDeliveryChanger;
 use App\Services\OrderPaymentConfirmer;
-use App\Services\OrderPromotionCodeChange;
 use DateTimeImmutable;
 use EasyCo\Address\Enums\AddressDeliveryType;
 use EasyCo\Cart\Cart;
@@ -24,7 +23,6 @@ use EasyCo\Catalog\Product;
 use EasyCo\Inventory\Contracts\StockLevelRepository;
 use EasyCo\Inventory\StockLevel;
 use EasyCo\Order\Contracts\OrderRepository;
-use EasyCo\Order\Enums\OrderDeliveryType;
 use EasyCo\Order\Enums\OrderStatus;
 use EasyCo\Order\Exceptions\OrderNotEditableException;
 use EasyCo\Order\Order;
@@ -452,8 +450,7 @@ class OrderEditActionTest extends TestCase
         $this->assertStringStartsWith('Alpha Widget', $rows[0]['product']);
         $this->assertSame('0.00', $rows[0]['discount']);
         $this->assertSame(0, $data['edit_revision']);
-        $this->assertSame('Sofia', $data['delivery']['city']);
-        $this->assertSame('street_address', $data['delivery']['delivery_type']);
+        $this->assertArrayNotHasKey('delivery', $data, 'the delivery has its own dialog');
     }
 
     public function test_after_an_edit_the_table_lists_the_replacement_lines_not_the_reversed_ones(): void
@@ -602,65 +599,6 @@ class OrderEditActionTest extends TestCase
         $this->assertSame(300, (int) $this->row($order->id())->discount_minor);
     }
 
-    public function test_changing_delivery_only(): void
-    {
-        $this->actingAsStaffRole('Administrator');
-        $order = $this->place();
-        $component = $this->mount($order);
-        $delivery = $this->seeded($component)['delivery'];
-        $delivery['city'] = 'Plovdiv';
-        $delivery['carrier_code'] = 'econt';
-
-        $component->fillForm(['delivery' => $delivery])->callMountedAction();
-
-        $row = $this->row($order->id());
-        $this->assertSame('Plovdiv', $row->city);
-        $this->assertSame('econt', $row->carrier_code);
-        $this->assertSame(1, (int) $row->edit_revision);
-        $this->assertSame(3500, (int) $row->total_minor);
-        $this->assertNull(DB::table('order_events')->where('order_id', $order->id())->where('type', 'edited')->value('transaction_id'));
-        $this->assertCount(1, DB::table('payments')->where('order_id', $order->id())->get(), 'no money change, no payment change');
-    }
-
-    public function test_switching_to_a_pickup_point(): void
-    {
-        $this->actingAsStaffRole('Administrator');
-        $order = $this->place();
-        $component = $this->mount($order);
-
-        $component->fillForm(['delivery' => [
-            'delivery_type' => 'pickup_point',
-            'recipient_first_name' => 'Guest', 'recipient_last_name' => 'Buyer',
-            'phone' => '+359888000000',
-            'country' => 'GR',
-            'carrier_code' => 'speedy',
-            // A DESCRIBED point (checkout form v2, section 3): the editor offers the one text field; a reference is shown read-only only
-            // when the row has one.
-            'pickup_point_address' => 'Speedy office, Athens centre',
-            'settlement' => 'Athens',
-        ]])->callMountedAction();
-
-        $row = $this->row($order->id());
-        $this->assertSame('pickup_point', $row->delivery_type);
-        $this->assertNull($row->city);
-        $this->assertSame('GR', $row->country, 'a pickup point keeps a country of its own (owner decision D1)');
-        $this->assertNull($row->pickup_point_reference);
-        $this->assertSame('Speedy office, Athens centre', $row->pickup_point_address);
-    }
-
-    public function test_the_edit_form_refuses_a_country_that_is_not_in_the_list(): void
-    {
-        $this->actingAsStaffRole('Administrator');
-        $order = $this->place();
-        $component = $this->mount($order);
-        $delivery = $this->seeded($component)['delivery'];
-        $delivery['country'] = 'ZZ';
-
-        $component->fillForm(['delivery' => $delivery])->callMountedAction()->assertHasFormErrors();
-
-        $this->assertSame(0, (int) $this->row($order->id())->edit_revision);
-    }
-
     public function test_setting_a_brand_new_promotion_code(): void
     {
         $this->actingAsStaffRole('Administrator');
@@ -722,9 +660,10 @@ class OrderEditActionTest extends TestCase
         $component = $this->mount($order);
 
         // Another operator edits the order after this dialog opened.
-        app(OrderEditor::class)->apply($order->id(), 0, [], new OrderDeliveryChange(
-            OrderDeliveryType::STREET_ADDRESS, 'Guest', 'Buyer', '+359888000000', 'BG', 'Varna', null, 'Sea Garden 1',
-        ), OrderPromotionCodeChange::unchanged(), null, null, null, new DateTimeImmutable('2026-09-30 11:00:00'));
+        app(OrderDeliveryChanger::class)->change($order->id(), 0, 0, new DeliveryChangeRequest(
+            kind: 'address', recipientFirstName: 'Guest', recipientLastName: 'Buyer', phone: '+359888000000', country: 'BG', settlement: 'Varna',
+            addressLine1: 'Sea Garden 1', methodId: $this->shippingMethodId(),
+        ), new DateTimeImmutable('2026-09-30 11:00:00'));
 
         $this->submitLines($component, ['Alpha' => ['quantity' => 1]]);
 

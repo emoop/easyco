@@ -2,11 +2,9 @@
 
 namespace Tests\Feature;
 
-use App\Services\OrderDeliveryChange;
-use App\Services\OrderEditor;
-use App\Services\OrderPromotionCodeChange;
+use App\Services\DeliveryChange\DeliveryChangeRequest;
+use App\Services\DeliveryChange\OrderDeliveryChanger;
 use DateTimeImmutable;
-use EasyCo\Order\Enums\OrderDeliveryType;
 use EasyCo\Order\IdentityKeys;
 use EasyCo\Order\Persistence\Eloquent\OrderModel;
 use Illuminate\Database\QueryException;
@@ -107,22 +105,21 @@ class OrderIdentityKeysStorageTest extends TestCase
 
     // ---- the editor recomputes them ----------------------------------------------------------------------------------------------------
 
-    public function test_the_order_editor_recomputes_the_keys_when_the_phone_the_name_or_the_place_change(): void
+    public function test_a_delivery_change_recomputes_the_keys_when_the_phone_the_name_or_the_place_change(): void
     {
         $order = $this->place(['phone' => '0888 123 456']);
         $before = $this->keys($order);
         $this->assertSame('+359888123456', $before->phone_key);
 
-        app(OrderEditor::class)->apply(
-            orderId: $order,
-            expectedRevision: (int) OrderModel::findOrFail($order)->edit_revision,
-            lineChanges: [],
-            delivery: new OrderDeliveryChange(OrderDeliveryType::STREET_ADDRESS, 'New', 'Recipient', '+359 877 654 321', 'BG', 'Plovdiv', null, 'Main Street 5', null, 'econt'),
-            promotionCode: OrderPromotionCodeChange::unchanged(),
-            editedBy: null,
-            editedByName: null,
-            reason: null,
-            occurredAt: new DateTimeImmutable(),
+        app(OrderDeliveryChanger::class)->change(
+            $order,
+            (int) OrderModel::findOrFail($order)->edit_revision,
+            0,
+            new DeliveryChangeRequest(
+                kind: 'address', recipientFirstName: 'New', recipientLastName: 'Recipient', phone: '+359 877 654 321', country: 'BG', settlement: 'Plovdiv',
+                addressLine1: 'Main Street 5', methodId: (string) OrderModel::findOrFail($order)->shipping_method_code,
+            ),
+            new DateTimeImmutable,
         );
 
         $after = $this->keys($order);

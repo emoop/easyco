@@ -73,4 +73,6 @@ enum OrderEventType: string
     case PAYMENT_MISMATCH_ACCEPTED = 'payment_mismatch_accepted';
     // ACC-4b (acc-4-gdpr-design.md D8): the personal data of the order was anonymised after the retention period. Carries no reason, no status change.
     case ANONYMISED = 'anonymised';
+    // COUR-2c: staff changed the delivery. No status change, no transaction; `reason` is the Bulgarian from → to line (holds personal data).
+    case DELIVERY_CHANGED = 'delivery_changed';
 }

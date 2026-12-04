@@ -46,6 +46,7 @@ use App\Services\OrderCurrentLinesResolver;
 use App\Couriers\TrackingLinks;
 use App\Services\OrderContextReader;
 use App\Services\OrderContextView;
+use App\Filament\Resources\OrderResource\DeliveryChangeDialog;
 use App\Services\OrderEditFormMapper;
 use App\Services\OrderEditor;
 use App\Services\OrderLineProductSearch;
@@ -632,7 +633,16 @@ class OrderResource extends Resource
                     Group::make([
                     Section::make(__('orders.sections.delivery'))
                         ->compact()
+                        // COUR-2c stage 3: the one way to change an order's delivery (order-delivery-edit-design.md §A).
+                        ->headerActions([DeliveryChangeDialog::action()])
                         ->schema([
+                            // Why the button is locked, in words: a tooltip does not exist on a phone.
+                            TextEntry::make('delivery_locked')
+                                ->hiddenLabel()
+                                ->columnSpanFull()
+                                ->color('gray')
+                                ->visible(fn (OrderModel $record): bool => DeliveryChangeDialog::offered($record) && DeliveryChangeDialog::lockText($record) !== null)
+                                ->getStateUsing(fn (OrderModel $record): ?string => DeliveryChangeDialog::lockText($record)),
                             TextEntry::make('delivery_type')
                                 ->columnSpan(fn (OrderModel $record): int|string => $record->delivery_type === OrderDeliveryType::STREET_ADDRESS->value ? 'full' : 1)
                                 ->label(__('orders.fields.delivery_type'))
@@ -858,7 +868,11 @@ class OrderResource extends Resource
                     Section::make(__('shipments.block.heading'))
                         ->compact()
                         ->extraAttributes(['data-voucher-section' => '1'])
-                        ->visible(fn (OrderModel $record): bool => app(VoucherBlock::class)->courierFor($record->carrier_code) !== null)
+                        // A street order gets no block, whatever courier its `carrier_code` names (design §H 13) - unless a voucher is
+                        // still live on it, which must stay reachable (to print or cancel it).
+                        ->visible(fn (OrderModel $record): bool => app(VoucherBlock::class)->courierFor($record->carrier_code) !== null
+                            && ($record->delivery_type !== OrderDeliveryType::STREET_ADDRESS->value
+                                || app(\EasyCo\Shipments\Contracts\ShipmentRepository::class)->findLiveByOrderId((string) $record->id) !== null))
                         ->schema([
                             View::make('filament.orders.voucher-block')->viewData(static fn (OrderModel $record, $livewire): array => [
                                 'block' => app(VoucherBlock::class)->forOrder((string) $record->id, $record->carrier_code, (string) $record->status) ?? [],
@@ -2051,7 +2065,7 @@ class OrderResource extends Resource
     /**
      * order-editing-design.md §8 (D7), stage 4b-i — the edit dialog: the
      * order's CURRENT lines (reduce or remove, optionally a manual discount),
-     * its delivery, its promotion code, and an optional reason, submitted as
+     * its promotion code and an optional reason (the delivery has its own dialog, DeliveryChangeDialog), submitted as
      * ONE App\Services\OrderEditor::apply() call.
      *
      * VISIBLE only for ORDER_MANAGE, at placed/confirmed, with no SETTLED
@@ -2165,14 +2179,6 @@ class OrderResource extends Resource
                     // it was folded into a line above.
                     $addToPrice = $mergeTarget === null ? $addRequest : null;
 
-                    $delivery = OrderEditFormMapper::deliveryChange(
-                        array_combine(OrderEditFormMapper::DELIVERY_FIELDS, array_map(
-                            static fn (string $field): ?string => $record->{$field},
-                            OrderEditFormMapper::DELIVERY_FIELDS,
-                        )),
-                        (array) ($data['delivery'] ?? []),
-                    );
-
                     $promotionCode = OrderEditFormMapper::promotionCodeChange(
                         $order->appliedPromotionCode(),
                         $data['promotion_code'] ?? null,
@@ -2188,7 +2194,7 @@ class OrderResource extends Resource
                     return;
                 }
 
-                if ($lineChanges === [] && $addToPrice === null && $delivery === null && $promotionCode->isUnchanged()) {
+                if ($lineChanges === [] && $addToPrice === null && $promotionCode->isUnchanged()) {
                     Notification::make()
                         ->title(__('orders.actions.refused_title'))
                         ->body(__('orders.actions.edit_nothing_to_change'))
@@ -2203,7 +2209,7 @@ class OrderResource extends Resource
                 static::runOrderAction(
                     $record,
                     $livewire,
-                    function () use ($record, $data, $order, $lineChanges, $addToPrice, $delivery, $promotionCode, $staff): void {
+                    function () use ($record, $data, $order, $lineChanges, $addToPrice, $promotionCode, $staff): void {
                         // The added line is priced HERE, inside the mapped
                         // operation, for two reasons: its price must be the
                         // price at the moment of submission (never one
@@ -2230,7 +2236,6 @@ class OrderResource extends Resource
                             orderId: (string) $record->id,
                             expectedRevision: (int) ($data['edit_revision'] ?? -1),
                             lineChanges: $lineChanges,
-                            delivery: $delivery,
                             promotionCode: $promotionCode,
                             editedBy: $staff !== null ? (string) $staff->id : null,
                             editedByName: $staff?->name,
@@ -2273,13 +2278,8 @@ class OrderResource extends Resource
     }
 
     /**
-     * The edit dialog's form: line table, delivery, promotion, reason, and
-     * the hidden concurrency token. Delivery labels and the delivery-type
-     * options are the SAME `orders.fields.*` / `orders.delivery_type_options`
-     * keys the read-only Delivery section above already uses — the form is the
-     * editable twin of that section, not a second vocabulary — and its
-     * street/pickup field visibility mirrors that section's own
-     * `delivery_type` conditions.
+     * The edit dialog's form: line table, promotion, reason, and
+     * the hidden concurrency token.
      *
      * @return array<int, mixed>
      */
@@ -2388,9 +2388,6 @@ class OrderResource extends Resource
                 }),
         ])->key('lineControls')->alignEnd();
 
-        $isStreet = static fn (Get $get): bool => $get('delivery.delivery_type') === OrderDeliveryType::STREET_ADDRESS->value;
-        $isPickup = static fn (Get $get): bool => $get('delivery.delivery_type') === OrderDeliveryType::PICKUP_POINT->value;
-
         return [
             Hidden::make('edit_revision')->default((int) $record->edit_revision),
             Section::make(__('orders.sections.lines'))
@@ -2457,55 +2454,6 @@ class OrderResource extends Resource
                         ->visible(static fn (Get $get): bool => filled($get('add.variation_id'))),
                 ])
                 ->columns(3),
-            Section::make(__('orders.sections.delivery'))
-                ->schema([
-                    Select::make('delivery.delivery_type')
-                        ->label(__('orders.fields.delivery_type'))
-                        ->options([
-                            OrderDeliveryType::STREET_ADDRESS->value => __('orders.delivery_type_options.street_address'),
-                            OrderDeliveryType::PICKUP_POINT->value => __('orders.delivery_type_options.pickup_point'),
-                        ])
-                        ->default($record->delivery_type)
-                        ->required()
-                        ->live(),
-                    TextInput::make('delivery.recipient_first_name')->label(__('orders.fields.recipient_first_name'))->default($record->recipient_first_name)->required()->maxLength(100)->rule(new PlainText()),
-                    TextInput::make('delivery.recipient_last_name')->label(__('orders.fields.recipient_last_name'))->default($record->recipient_last_name)->required()->maxLength(100)->rule(new PlainText()),
-                    // Shown the way the store writes it (0888 123 456); the same rule as checkout judges it against the country of the form, and it is stored as E.164 (stage PH-1).
-                    TextInput::make('delivery.phone')->label(__('orders.fields.phone'))->default(PhoneNumbers::formatForDisplay($record->phone, $record->country))->required()->maxLength(PhoneNumbers::MAX_RAW_LENGTH)->rule(new PlainText())
-                        ->rule(static fn (Get $get): ValidPhone => ValidPhone::forCountry($get('delivery.country'))),
-                    // The country belongs to BOTH delivery types (owner decision D1), so it
-                    // is always shown, and picked from the same list the domain's HTTP layer
-                    // validates against. It is required, EXCEPT on a historical pickup-point
-                    // order that never had one: that order must stay editable in its lines
-                    // and promotion without being forced to invent a country, and if its
-                    // delivery snapshot IS changed the domain still refuses a blank country.
-                    Select::make('delivery.country')
-                        ->label(__('orders.fields.country'))
-                        ->options(fn (): array => CountryNames::forLocale(app(StoreLocale::class)->current()))
-                        ->searchable()
-                        ->default($record->country)
-                        ->rule(new KnownCountryCode('delivery.country.invalid'))
-                        ->required(fn (Get $get): bool => $record->country !== null || $isStreet($get)),
-                    TextInput::make('delivery.city')->label(__('orders.fields.city'))->default($record->city)->visible($isStreet)->required(),
-                    TextInput::make('delivery.postal_code')->label(__('orders.fields.postal_code'))->default($record->postal_code)->visible($isStreet),
-                    // The region (checkout RN-1): editable for a street address like the city. Staff are NOT bound by the per-country rule of Settings >
-                    // Checkout (that governs what a customer types): only the length and plain text. The customer's note has no field here: it is write-once.
-                    TextInput::make('delivery.region')->label(__('orders.fields.region'))->default($record->region)->visible($isStreet)->maxLength(100)->rule(new PlainText()),
-                    TextInput::make('delivery.address_line_1')->label(__('orders.fields.address_line_1'))->default($record->address_line_1)->visible($isStreet)->required(),
-                    TextInput::make('delivery.address_line_2')->label(__('orders.fields.address_line_2'))->default($record->address_line_2)->visible($isStreet),
-                    TextInput::make('delivery.carrier_code')->label(__('orders.fields.carrier_code'))->default($record->carrier_code)
-                        // COUR-2a.6.1: the stored text stays what it is (it is edited as it is); the courier's name is shown beside it when it differs
-                        ->helperText(fn (): ?string => ($name = app(\App\Couriers\CourierDirectory::class)->displayName($record->carrier_code)) !== $record->carrier_code ? $name : null)
-                        ->required($isPickup),
-                    // The point is IDENTIFIED (a courier's id, read-only here: shown only when the row has one) or DESCRIBED (the one text field
-                    // the customer typed, editable). Checkout form v2, section 3.
-                    TextInput::make('delivery.pickup_point_reference')->label(__('orders.fields.pickup_point_reference'))->default($record->pickup_point_reference)
-                        ->visible(fn (Get $get): bool => $isPickup($get) && filled($record->pickup_point_reference))->readOnly(),
-                    TextInput::make('delivery.pickup_point_address')->label(__('orders.fields.pickup_point_address'))->default($record->pickup_point_address)
-                        ->visible($isPickup)->required(blank($record->pickup_point_reference))->maxLength(255)->rule(new PlainText()),
-                    TextInput::make('delivery.settlement')->label(__('orders.fields.settlement'))->default($record->settlement)->visible($isPickup)->required(),
-                ])
-                ->columns(2),
             Section::make(__('orders.sections.promotion'))
                 ->schema([
                     TextInput::make('promotion_code')

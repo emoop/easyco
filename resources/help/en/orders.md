@@ -155,9 +155,17 @@ Details: the "How to cancel an order" section. **Cancel** is not the same as the
 
 **Where:** the "Edit order" button in the "Items" section (it is not in the "Actions" menu). **When:** only while the order is Placed or Confirmed **and the payment is not paid**.
 
-**What you can do:** reduce or remove items, add a product, change the shipping or the promo code. The order total and the pending payment update automatically.
+**What you can do:** reduce or remove items, add a product, or change the promo code. The delivery is changed with the "Change delivery" button. The order total and the pending payment update automatically.
 
 **What you cannot do:** edit a paid order, or an order with an unreconciled bank transfer. A paid order is changed through a return.
+
+### Change delivery {#action-change-delivery}
+
+**Where:** the "Change delivery" button in the order's "Delivery" section. **When:** only while the order is Placed or Confirmed **and the payment is not paid**.
+
+**What you can do:** change the kind (address, office, locker), the courier and method, the address or office, the recipient and the phone. The delivery price is recalculated only when you change the method or the kind; another office or a corrected address keeps it. The pending payment is issued again with the new total. If the office is not in the list you can describe it, but then no one-click voucher can be made.
+
+**When it is locked:** while there is a live voucher (cancel it first), while a voucher's status is unclear, while a bank transfer is unreconciled, and for a paid order. A tracking number typed by hand does not lock it: cancel that waybill with the courier and, if the courier changes, you can remove the number. The system does not e-mail the customer.
 
 ### Remove {#action-remove-line}
 

@@ -4,13 +4,10 @@ namespace Tests\Feature;
 
 use App\Filament\Resources\OrderResource\Pages\ViewOrder;
 use App\Filament\StaffPanelUser;
-use App\Services\OrderDeliveryChange;
-use App\Services\OrderEditFormMapper;
-use App\Services\OrderEditor;
-use App\Services\OrderPromotionCodeChange;
+use App\Services\DeliveryChange\DeliveryChangeRequest;
+use App\Services\DeliveryChange\OrderDeliveryChanger;
 use App\Settings\Contracts\SiteSettingsRepository;
 use DateTimeImmutable;
-use EasyCo\Order\Enums\OrderDeliveryType;
 use EasyCo\Staff\Contracts\PasswordHasher;
 use EasyCo\Staff\Contracts\RoleRepository;
 use EasyCo\Staff\Contracts\StaffRepository;
@@ -24,6 +21,7 @@ use Illuminate\Support\Str;
 use Livewire\Features\SupportAutoInjectedAssets\SupportAutoInjectedAssets;
 use Livewire\Livewire;
 use Symfony\Component\Mime\Email;
+use Tests\Concerns\OpensDeliveryDialog;
 use Tests\Concerns\PlacesRegionOrders;
 use Tests\TestCase;
 
@@ -35,6 +33,7 @@ use Tests\TestCase;
  */
 class RegionNoteDisplayTest extends TestCase
 {
+    use OpensDeliveryDialog;
     use PlacesRegionOrders;
     use RefreshDatabase;
 
@@ -183,30 +182,19 @@ class RegionNoteDisplayTest extends TestCase
 
     // ---- the admin editor ------------------------------------------------------------------------------------------------------------------
 
-    public function test_the_form_mapper_carries_the_region_and_a_change_of_only_the_region_is_a_change(): void
-    {
-        $current = ['delivery_type' => 'street_address', 'recipient_first_name' => 'Ana', 'recipient_last_name' => 'Testov', 'phone' => '1', 'country' => 'BG', 'city' => 'Sofia', 'postal_code' => '1000', 'address_line_1' => 'V 1', 'region' => 'Sofia-city'];
-
-        $this->assertNull(OrderEditFormMapper::deliveryChange($current, $current));
-        $this->assertNull(OrderEditFormMapper::deliveryChange($current, ['region' => ' Sofia-city '] + $current), 'trimmed: not a change');
-
-        $change = OrderEditFormMapper::deliveryChange($current, ['region' => 'Plovdiv'] + $current);
-        $this->assertSame('Plovdiv', $change->region);
-
-        $this->assertNull(OrderEditFormMapper::deliveryChange($current, ['region' => ''] + $current)->region, 'clearing it is a change to none');
-    }
-
     public function test_staff_edit_the_region_of_a_street_order_and_the_note_stays_what_the_customer_wrote(): void
     {
         $this->checkout($this->streetFields('BG', ['region' => 'Sofia-city']), ['customer_note' => 'Please call'])->assertStatus(201);
         $orderId = (string) DB::table('orders')->sole()->id;
 
-        $edit = fn (?string $region, OrderDeliveryType $type = OrderDeliveryType::STREET_ADDRESS, int $revision = 0) => app(OrderEditor::class)->apply(
-            $orderId, $revision, [], $type === OrderDeliveryType::STREET_ADDRESS
-                ? new OrderDeliveryChange($type, 'Guest', 'Buyer', '+359888000000', 'BG', 'Varna', null, 'Sea 1', null, null, null, null, $region)
-                : new OrderDeliveryChange($type, 'Guest', 'Buyer', '+359888000000', 'BG', null, null, null, null, 'econt', 'o-1', 'Varna'),
-            OrderPromotionCodeChange::unchanged(), null, null, null, new DateTimeImmutable('2026-10-14 10:00:00'),
-        );
+        $edit = function (?string $region, string $kind = 'address', int $revision = 0) use ($orderId): void {
+            $pickup = $kind !== 'address';
+            app(OrderDeliveryChanger::class)->change($orderId, $revision, 0, new DeliveryChangeRequest(
+                kind: $kind, recipientFirstName: 'Guest', recipientLastName: 'Buyer', phone: '+359888000000', country: 'BG', settlement: 'Varna',
+                region: $region, addressLine1: $pickup ? null : 'Sea 1', methodId: $this->shippingMethodId($pickup),
+                describedPoint: $pickup ? 'Office by the station' : null,
+            ), new DateTimeImmutable('2026-10-14 10:00:00'));
+        };
 
         $edit('Varna-region');
         $this->assertSame(['Varna-region', 'Please call'], [DB::table('orders')->value('region'), DB::table('orders')->value('customer_note')]);
@@ -215,7 +203,7 @@ class RegionNoteDisplayTest extends TestCase
         $edit(null, revision: 1);
         $this->assertSame([null, 'Please call'], [DB::table('orders')->value('region'), DB::table('orders')->value('customer_note')]);
 
-        $edit(null, OrderDeliveryType::PICKUP_POINT, 2);
+        $edit(null, 'office', 2);
         $this->assertSame([null, 'Please call', 'pickup_point'], [DB::table('orders')->value('region'), DB::table('orders')->value('customer_note'), DB::table('orders')->value('delivery_type')], 'changing to a pickup point leaves no region; the note is still the customer\'s');
         $this->assertSame('Please call', DB::table('order_placement_snapshots')->value('customer_note'));
     }
@@ -229,22 +217,17 @@ class RegionNoteDisplayTest extends TestCase
         $orderId = DB::table('orders')->sole()->id;
         $this->staff();
 
-        $component = Livewire::test(ViewOrder::class, ['record' => $orderId]);
-        $component->mountAction(TestAction::make('edit_order')->schemaComponent(true, 'infolist'));
-        $this->assertNotEmpty($component->instance()->mountedActions);
-        $seeded = $component->instance()->mountedActions[0]['data'];
-        $this->assertSame('Ohio', $seeded['delivery']['region'], 'the field exists, prefilled');
+        $component = $this->deliveryDialog($orderId);
+        $this->assertSame('Ohio', $this->deliveryState($component)['region'], 'the field exists, prefilled');
 
-        $delivery = $seeded['delivery'];
-        $delivery['region'] = '';
-        $component->fillForm(['lines' => $seeded['lines'], 'delivery' => $delivery])->callMountedAction();
+        $component->fillForm(['region' => ''])->callMountedAction();
         $this->assertNull(DB::table('orders')->value('region'), 'a blank region saved for a country where it is "required"');
 
-        $component2 = Livewire::test(ViewOrder::class, ['record' => $orderId]);
-        $component2->mountAction(TestAction::make('edit_order')->schemaComponent(true, 'infolist'));
-        $seeded = $component2->instance()->mountedActions[0]['data'];
-        $delivery = array_merge($seeded['delivery'], ['country' => 'BG', 'region' => 'Sofia-city']);
-        $component2->fillForm(['lines' => $seeded['lines'], 'delivery' => $delivery])->callMountedAction();
+        $this->deliveryDialog($orderId)
+            ->fillForm(['country' => 'BG'])
+            ->fillForm(['city' => 'Sofia', 'method_id' => $this->shippingMethodId()])
+            ->fillForm(['region' => 'Sofia-city'])
+            ->callMountedAction();
         $this->assertSame(['BG', 'Sofia-city'], [DB::table('orders')->value('country'), DB::table('orders')->value('region')], 'a region kept for a country where it is "hidden"');
     }
 
@@ -259,6 +242,6 @@ class RegionNoteDisplayTest extends TestCase
         $seeded = $component->instance()->mountedActions[0]['data'];
 
         $this->assertArrayNotHasKey('customer_note', $seeded);
-        $this->assertArrayNotHasKey('customer_note', $seeded['delivery']);
+        $this->assertArrayNotHasKey('customer_note', $this->deliveryState($this->deliveryDialog($orderId)));
     }
 }

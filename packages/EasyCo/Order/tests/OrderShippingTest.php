@@ -256,4 +256,45 @@ class OrderShippingTest extends TestCase
         $this->assertNull($order->shippingMethodName());
         $this->assertSame(7500, $order->total()->minorValue());
     }
+
+    public function test_revise_shipping_replaces_the_method_facts_and_recomputes_the_total(): void
+    {
+        $order = $this->order(['shipping' => Money::fromMinorUnits(500, 'EUR'), 'shippingMethodName' => 'Delivery', 'shippingMethodCode' => '1']);
+
+        $order->reviseShipping(Money::fromMinorUnits(800, 'EUR'), ' Locker ', '2', 'boxnow', 'locker', null);
+
+        $this->assertSame(800, $order->shipping()->minorValue());
+        $this->assertSame(7800, $order->total()->minorValue(), '80.00 - 10.00 + 8.00');
+        $this->assertSame(['Locker', '2', 'boxnow', 'locker', null], [$order->shippingMethodName(), $order->shippingMethodCode(), $order->shippingCourier(), $order->shippingDeliveryType(), $order->shippingServiceCode()]);
+    }
+
+    public function test_revise_shipping_keeps_the_create_time_rules(): void
+    {
+        $order = $this->order();
+
+        foreach ([[Money::fromMinorUnits(-1, 'EUR'), 'Delivery'], [Money::fromMinorUnits(500, 'BGN'), 'Delivery'], [Money::fromMinorUnits(500, 'EUR'), null]] as [$shipping, $name]) {
+            try {
+                $order->reviseShipping($shipping, $name, null, null, null, null);
+                $this->fail('refused');
+            } catch (InvalidArgumentException) {
+                $this->assertSame(7000, $order->total()->minorValue(), 'nothing moved');
+            }
+        }
+    }
+
+    public function test_revise_shipping_is_refused_unless_the_order_is_placed_or_confirmed(): void
+    {
+        foreach (OrderStatus::cases() as $status) {
+            $order = $this->order();
+            (new \ReflectionProperty(Order::class, 'status'))->setValue($order, $status);
+            $editable = in_array($status, [OrderStatus::PLACED, OrderStatus::CONFIRMED], true);
+
+            try {
+                $order->reviseShipping(Money::fromMinorUnits(500, 'EUR'), 'Delivery', null, null, null, null);
+                $this->assertTrue($editable, $status->value);
+            } catch (\EasyCo\Order\Exceptions\OrderNotEditableException) {
+                $this->assertFalse($editable, $status->value);
+            }
+        }
+    }
 }

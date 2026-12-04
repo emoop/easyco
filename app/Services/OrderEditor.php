@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Couriers\PickupPointChoice;
 use App\Enums\OrderEventType;
 use App\Services\Exceptions\PromotionNoLongerValidException;
 use App\Services\Exceptions\SaleLineOrderReconciliationException;
@@ -45,9 +44,8 @@ use InvalidArgumentException;
  *   4  resolve the order's CURRENT lines (§4.4)
  *   5  plan the promotion over the lines the edit will produce, and
  *      resolve each resulting line's promotionDiscountShare
- *   6  OrderLineEditor::apply() — the ledger, stock (or nothing, for a delivery-only edit)
- *   7  totals recomputed FROM the resulting lines -> Order::reviseTotals()/reviseDelivery()/bumpEditRevision()
- *      (and the order_pickup_points row goes when the delivery type, courier or point reference changed)
+ *   6  OrderLineEditor::apply() — the ledger, stock (or nothing, when no line changes)
+ *   7  totals recomputed FROM the resulting lines -> Order::reviseTotals()/bumpEditRevision()
  *   8  redemption release / new redemption
  *   9  the payment: void-and-reissue a pending one for the new total
  *   10 one order_events(EDITED) row
@@ -118,8 +116,7 @@ final class OrderEditor
     ) {}
 
     /**
-     * @param  array<int, array<string, mixed>>  $lineChanges  OrderLineEditor::apply()'s own $changes shape, passed through — except that every promotionDiscountShare is OWNED BY THIS CLASS: the share on an "add" change's pricedLine, and on a "discount" change, is overwritten with the one this edit's promotion plan resolves. An empty list is a delivery/promotion-only edit.
-     * @param  ?OrderDeliveryChange  $delivery  Null = the delivery snapshot is unchanged by this edit.
+     * @param  array<int, array<string, mixed>>  $lineChanges  OrderLineEditor::apply()'s own $changes shape, passed through — except that every promotionDiscountShare is OWNED BY THIS CLASS: the share on an "add" change's pricedLine, and on a "discount" change, is overwritten with the one this edit's promotion plan resolves. An empty list is a promotion-only edit. The delivery is changed by App\Services\DeliveryChange\OrderDeliveryChanger alone.
      *
      * @throws InvalidArgumentException Empty/unknown order id; a malformed or contradictory change; a legacy line with no §3.13 snapshot; an anomalous payment state.
      * @throws StaleOrderEditException If $expectedRevision is no longer the order's edit_revision.
@@ -133,7 +130,6 @@ final class OrderEditor
         string $orderId,
         int $expectedRevision,
         array $lineChanges,
-        ?OrderDeliveryChange $delivery,
         OrderPromotionCodeChange $promotionCode,
         ?string $editedBy,
         ?string $editedByName,
@@ -148,7 +144,6 @@ final class OrderEditor
             $orderId,
             $expectedRevision,
             $lineChanges,
-            $delivery,
             $promotionCode,
             $editedBy,
             $editedByName,
@@ -166,7 +161,6 @@ final class OrderEditor
         string $orderId,
         int $expectedRevision,
         array $lineChanges,
-        ?OrderDeliveryChange $delivery,
         OrderPromotionCodeChange $promotionCode,
         ?string $editedBy,
         ?string $editedByName,
@@ -263,39 +257,11 @@ final class OrderEditor
         $order->reviseTotals($subtotal, $discount, $plan['appliedCode']);
         $total = $order->total();
 
-        // Where the parcel goes, as far as the point snapshot is concerned (a recipient or phone change does not move it).
-        $destination = static fn (Order $o): array => [$o->deliveryType(), $o->carrierCode(), $o->pickupPointReference()];
-        $before = $destination($order);
-
-        if ($delivery !== null) {
-            $order->reviseDelivery(
-                deliveryType: $delivery->deliveryType,
-                recipientFirstName: $delivery->recipientFirstName,
-                recipientLastName: $delivery->recipientLastName,
-                phone: $delivery->phone,
-                country: $delivery->country,
-                city: $delivery->city,
-                postalCode: $delivery->postalCode,
-                addressLine1: $delivery->addressLine1,
-                addressLine2: $delivery->addressLine2,
-                carrierCode: $delivery->carrierCode,
-                pickupPointReference: $delivery->pickupPointReference,
-                settlement: $delivery->settlement,
-                pickupPointAddress: $delivery->pickupPointAddress,
-                region: $delivery->region,
-            );
-        }
-
-        // Only after both revise*() calls have succeeded (bumpEditRevision()'s
-        // own documented ordering contract).
+        // Only after reviseTotals() has succeeded (bumpEditRevision()'s own
+        // documented ordering contract).
         $order->bumpEditRevision();
 
         $this->orders->save($order);
-
-        // A moved order must not keep its old point: the voucher and the «office closed» flag read that row.
-        if ($destination($order) !== $before) {
-            PickupPointChoice::forget($orderId);
-        }
 
         // 8. Promotion redemption bookkeeping.
         if ($plan['releaseRedemption']) {

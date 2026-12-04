@@ -9,11 +9,11 @@ use App\Settings\Contracts\SiteSettingsRepository;
 use EasyCo\Account\Account;
 use EasyCo\Account\Contracts\AccountRepository;
 use EasyCo\Account\Persistence\Eloquent\AccountModel;
-use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Livewire\Features\SupportAutoInjectedAssets\SupportAutoInjectedAssets;
 use Livewire\Livewire;
+use Tests\Concerns\OpensDeliveryDialog;
 use Tests\Concerns\BuildsShippingZones;
 use Tests\Concerns\PlacesRegionOrders;
 use Tests\TestCase;
@@ -24,6 +24,7 @@ use Tests\TestCase;
  */
 class PhoneMobileOnlyTest extends TestCase
 {
+    use OpensDeliveryDialog;
     use BuildsShippingZones;
     use PlacesRegionOrders;
     use RefreshDatabase;
@@ -118,11 +119,7 @@ class PhoneMobileOnlyTest extends TestCase
         $this->mobileOnly(true);
         $this->actingAsStaff('Administrator');
 
-        $component = Livewire::test(ViewOrder::class, ['record' => $id]);
-        $component->mountAction(TestAction::make('edit_order')->schemaComponent(true, 'infolist'));
-        $seeded = $component->instance()->mountedActions[0]['data'];
-
-        $component->fillForm(['lines' => $seeded['lines'], 'delivery' => array_merge($seeded['delivery'], ['phone' => '02 123 4567'])])->callMountedAction()->assertHasNoFormErrors();
+        $this->deliveryDialog($id)->fillForm(['phone' => '02 123 4567'])->callMountedAction()->assertHasNoFormErrors();
 
         $this->assertSame('+35921234567', DB::table('orders')->where('id', $id)->value('phone'), 'staff may type any valid number');
     }

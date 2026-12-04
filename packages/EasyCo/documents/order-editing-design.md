@@ -136,6 +136,12 @@ matrix itself (§2 below).
   off-limits, and this document adds nothing that would let an edit read as
   "this order was placed by someone else."
 
+**Amended by COUR-2c** (`order-delivery-edit-design.md` §A–§B): the delivery
+(destination, recipient, phone, courier, and with it the shipping price) is no
+longer part of this edit. It has its own action, «Change delivery»
+(`OrderDeliveryChanger`, `Order::reviseShipping()`); `OrderEditor` takes no
+delivery argument.
+
 **Not editable, ever, by this document:** the customer's own account/guest
 identity, the placed-at instant, the channel, and (non-goals) shipping price,
 top-ups, refunds-inside-an-edit, and anything after `shipped` — a return

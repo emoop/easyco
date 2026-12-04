@@ -392,7 +392,6 @@ class OrderEditAddLineTest extends TestCase
             orderId: (string) $order->id(),
             expectedRevision: $order->editRevision(),
             lineChanges: [app(OrderAddLinePricer::class)->pricedChange($variationId, $quantity, $order->currency())],
-            delivery: null,
             promotionCode: OrderPromotionCodeChange::unchanged(),
             editedBy: null,
             editedByName: null,
@@ -658,10 +657,10 @@ class OrderEditAddLineTest extends TestCase
         $gamma = $this->variation('G', 'Gamma Widget', '7.50');
         $this->pickVariation($component, $gamma, 2);
 
-        $delivery = $this->seeded($component)['delivery'];
-        $delivery['city'] = '';   // required for a street address
+        $lines = $this->seeded($component)['lines'];
+        $lines[array_key_first($lines)]['discount'] = '1000000000.00';   // an amount the app cannot read
 
-        $component->fillForm(['delivery' => $delivery])->callMountedAction();
+        $component->fillForm(['lines' => $lines])->callMountedAction()->assertHasFormErrors();
 
         $this->assertNotEmpty($component->instance()->mountedActions, 'a validation failure leaves the dialog open');
         $this->assertSame(['Alpha Widget' => 2, 'Beta Widget' => 3], $this->currentQuantities($order));
