@@ -174,7 +174,7 @@ The default class is pre-selected for new products. Products created before clas
 
 The "Courier (optional)" and "Delivers to" fields help show the methods in order.
 
-- **Courier**: free text (for example "Econt"). Methods with the same courier are grouped together, regardless of letter case and spaces around the name.
+- **Courier**: choose from the list (the installed couriers and the names already used), or add a new one with "Add a new courier". Methods with the same courier are grouped together, regardless of letter case and spaces around the name.
 - **Delivers to**: where the method may take the order — "All (address, office, locker)", "Address only", "Office or locker only", "Office only" or "Locker only".
 
 This lets the customer first choose a courier, then address, office or locker. Each method keeps its own price; the group shows the lowest ("from").

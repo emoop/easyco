@@ -1,6 +1,6 @@
 # Order delivery edit — design (COUR-2c)
 
-Status: DESIGN ONLY, nothing here is built. Base: `main` at `33ec5bb`. Line numbers are of that commit.
+Status: stages 1 (§0.1) and 2 (§F) are built; stages 3 and 4 are design only. Base of the design: `main` at `33ec5bb`. Line numbers are of that commit.
 
 Changing an order's delivery in the admin: delivery kind (address / office / locker), method and courier, office or locker, street address, delivery price.
 
@@ -23,12 +23,14 @@ Changing an order's delivery in the admin: delivery kind (address / office / loc
 | No invoice is ever issued. `order_invoice_details` is only the customer's request: no number, no status | `database/migrations/2026_10_18_000002_create_order_invoice_details_table.php:11-20` |
 | One settled payment per order, enforced by the database | `packages/EasyCo/Payment/database/migrations/2026_09_28_000003_…:62-64` |
 
-### 0.1 Two defects found while reading (not run, not fixed here)
+### 0.1 Two defects found while reading (both FIXED in stage 1)
+
+As built: the editor removes the `order_pickup_points` row when the delivery it described changes, and every reader trusts a row only while it matches (`App\Couriers\PickupPointMatch`: the order is delivered to a pick-up point, its `carrier_code` is the row's and its `pickup_point_reference` is the row's `external_ref`). `openAttempt()` locks the order row and refuses `order_changed` when `edit_revision` moved, and (stage 2) `order_not_confirmed` when the order is no longer confirmed. The text below describes the code before the fix.
 
 1. **A parcel can go to the old locker.** The current edit dialog never touches `order_pickup_points`. Change a BOX NOW locker order to a street address: `carrier_code` stays (the field is always visible), the point row stays, and the assembler does not look at the order's delivery type (`ShipmentRequestAssembler.php:42-45`; the settlement falls back to the row's, `:55`). A voucher can then be created for the old locker. The «office closed» attention also reads the stale row (`app/Orders/OrderAttention.php:77-78`).
 2. **An edit and a voucher creation can cross.** `ShipmentService::create()` reads the order and builds the draft outside any transaction (`app/Shipments/ShipmentService.php:99,116`); `openAttempt()` inserts the row without locking the order (`:143-160`). An edit committed in between passes the live-voucher check, and the voucher is sent with the old destination or COD amount.
 
-Stage 1 fixes both.
+Stage 1 fixed both.
 
 ## A. UX
 

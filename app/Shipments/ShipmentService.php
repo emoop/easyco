@@ -40,7 +40,7 @@ use Throwable;
  * (the state machine and the store) and a courier's voucher gateway. It lives in app/ because the packages never import each other (rule 9).
  *
  * WHAT IT DOES, always in this order:
- *   create():  local checks (no row) -> ONE short transaction locks the order, refuses `order_changed` if it was edited since it was read, and writes the
+ *   create():  local checks (no row) -> ONE short transaction locks the order, refuses `order_not_confirmed` if it is no longer confirmed and `order_changed` if it was edited since it was read, and writes the
  *              attempt `requesting` with its request snapshot BEFORE the call -> the gateway is
  *              called ONCE, OUTSIDE any transaction, never retried here -> ONE transaction records the outcome through the aggregate's moves
  *              (created / failed / unknown) -> the order's tracking number -> hooks (after commit, ids and closed codes only).
@@ -100,7 +100,7 @@ final class ShipmentService
             $order = $this->orders->findById($orderId) ?? throw new ShipmentRefusedException(ShipmentResult::REFUSAL_ORDER_NOT_FOUND);
 
             // Design Q1 (§15.5): a voucher is created only while the order is `confirmed`. Nothing here moves the status.
-            if ($order->status() !== OrderStatus::CONFIRMED) {
+            if (! self::statusAllowsVoucher($order->status())) {
                 throw new ShipmentRefusedException(ShipmentResult::REFUSAL_ORDER_NOT_CONFIRMED);
             }
 
@@ -146,10 +146,15 @@ final class ShipmentService
         for ($try = 0; $try < self::LIVE_GUARD_TRIES; $try++) {
             try {
                 return DB::transaction(function () use ($draft, $staffId): Shipment {
-                    // The order's row lock FIRST, the one an edit takes: either the edit sees this live attempt, or this sees the edit's new revision.
-                    $revision = DB::table('orders')->where('id', $draft->orderId)->lockForUpdate()->value('edit_revision');
+                    // The order's row lock FIRST, the one an edit and a status change take: either they see this live attempt, or this sees what they wrote.
+                    $row = DB::table('orders')->where('id', $draft->orderId)->lockForUpdate()->first(['edit_revision', 'status']);
 
-                    if ($revision === null || (int) $revision !== $draft->orderRevision) {
+                    // The status again, by create()'s own rule: the order may have been refused («Отказана») while the draft was being built.
+                    if ($row !== null && ! self::statusAllowsVoucher(OrderStatus::tryFrom((string) $row->status))) {
+                        throw new ShipmentRefusedException(ShipmentResult::REFUSAL_ORDER_NOT_CONFIRMED);
+                    }
+
+                    if ($row === null || (int) $row->edit_revision !== $draft->orderRevision) {
                         throw new ShipmentRefusedException(ShipmentResult::REFUSAL_ORDER_CHANGED);
                     }
 
@@ -174,6 +179,12 @@ final class ShipmentService
         }
 
         return ShipmentResult::refused(ShipmentResult::REFUSAL_ALREADY_LIVE, $this->shipments->findLiveByOrderId($draft->orderId));
+    }
+
+    /** Design Q1 (§15.5): THE one rule for which order status gets a voucher. */
+    private static function statusAllowsVoucher(?OrderStatus $status): bool
+    {
+        return $status === OrderStatus::CONFIRMED;
     }
 
     private function recordCreate(Shipment $shipment, ShipmentOutcome $outcome, ?int $staffId): ShipmentResult

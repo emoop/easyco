@@ -234,6 +234,13 @@ return [
             'replace' => 'Replace the price',
             'adjust' => 'Adjust the price',
         ],
+        // The «Куриер» list of the method form: the window that adds a name which is not in it.
+        'courier_new' => [
+            'action' => 'Add a new courier',
+            'name' => 'Courier name',
+            'required' => 'Enter the courier name.',
+            'invalid' => 'Enter a single line of plain text, at most :max characters.',
+        ],
         'facts' => [
             'pickup_carrier_help' => 'The offices and lockers of the courier are offered in the checkout. The price does not change.',
             'grouping' => 'Customers first choose the courier, then the delivery type. Methods without a courier are listed on their own.',
