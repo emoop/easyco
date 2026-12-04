@@ -139,7 +139,6 @@ class OrderStatusChangerEditedOrderTest extends TestCase
             $placed->id(),
             (int) DB::table('orders')->where('id', $placed->id())->value('edit_revision'),
             [['change' => 'change_quantity', 'originatingLine' => $this->lineOf($placed, $key), 'quantity' => $quantity]],
-            null,
             OrderPromotionCodeChange::unchanged(),
             null,
             null,

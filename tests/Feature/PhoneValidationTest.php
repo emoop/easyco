@@ -15,13 +15,13 @@ use EasyCo\Address\Address;
 use EasyCo\Address\Contracts\AddressRepository;
 use EasyCo\Address\Enums\AddressDeliveryType;
 use EasyCo\Order\Persistence\Eloquent\OrderModel;
-use Filament\Actions\Testing\TestAction;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Livewire\Features\SupportAutoInjectedAssets\SupportAutoInjectedAssets;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Concerns\OpensDeliveryDialog;
 use Tests\Concerns\BuildsShippingZones;
 use Tests\Concerns\PlacesRegionOrders;
 use Tests\TestCase;
@@ -32,6 +32,7 @@ use Tests\TestCase;
  */
 class PhoneValidationTest extends TestCase
 {
+    use OpensDeliveryDialog;
     use BuildsShippingZones;
     use PlacesRegionOrders;
     use RefreshDatabase;
@@ -255,15 +256,13 @@ class PhoneValidationTest extends TestCase
         $id = (string) $this->place('0888123456')->assertStatus(201)->json('order.id');
         $this->actingAsStaff('Administrator');
 
-        $component = Livewire::test(ViewOrder::class, ['record' => $id]);
-        $component->mountAction(TestAction::make('edit_order')->schemaComponent(true, 'infolist'));
-        $seeded = $component->instance()->mountedActions[0]['data'];
-        $this->assertSame('0888 123 456', $seeded['delivery']['phone'], 'the form shows the store form');
+        $component = $this->deliveryDialog($id);
+        $this->assertSame('0888 123 456', $this->deliveryState($component)['phone'], 'the form shows the store form');
 
-        $component->fillForm(['lines' => $seeded['lines'], 'delivery' => array_merge($seeded['delivery'], ['phone' => '088812345'])])->callMountedAction()->assertHasFormErrors();
+        $component->fillForm(['phone' => '088812345'])->callMountedAction()->assertHasFormErrors();
         $this->assertSame('+359888123456', DB::table('orders')->where('id', $id)->value('phone'), 'a refused number changes nothing');
 
-        $component->fillForm(['lines' => $seeded['lines'], 'delivery' => array_merge($seeded['delivery'], ['phone' => '0877 654 321'])])->callMountedAction()->assertHasNoFormErrors();
+        $component->fillForm(['phone' => '0877 654 321'])->callMountedAction()->assertHasNoFormErrors();
         $this->assertSame('+359877654321', DB::table('orders')->where('id', $id)->value('phone'));
         $this->assertSame('+359877654321', DB::table('orders')->where('id', $id)->value('phone_key'), 'the key follows');
         $this->assertSame('+359888123456', DB::table('order_placement_snapshots')->value('phone'), 'the placement snapshot is write-once');

@@ -20,7 +20,8 @@ final class QuoteContext
      * @param list<ShippingZone> $zones in the matcher's order
      */
     public function __construct(
-        public readonly Cart $cart,
+        // Null for an order priced without a cart (ShippingQuoteService::offersForOrder()).
+        public readonly ?Cart $cart,
         public readonly string $cartId,
         public readonly string $currency,
         public readonly int $goodsMinor,

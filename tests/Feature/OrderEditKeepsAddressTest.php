@@ -36,12 +36,13 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
+use Tests\Concerns\OpensDeliveryDialog;
 use Tests\Concerns\ProvidesCheckoutShipping;
 use Tests\TestCase;
 
 /**
- * ORD-PC review: the admin ORDER EDIT dialog is the only admin action that changes an order's delivery data (OrderResource::editAction() →
- * OrderEditFormMapper::deliveryChange() → OrderEditor → Order::reviseDelivery() → the repository). These tests pin its rules for the ADDRESS:
+ * ORD-PC review: «Change delivery» (DeliveryChangeDialog → OrderDeliveryChanger → Order::reviseDelivery() → the repository; COUR-2c stage 3)
+ * is the only admin action that changes an order's delivery data. These tests pin its rules for the ADDRESS:
  *  - an edit that does not touch the address leaves EVERY address column byte-for-byte as it was (the region and the postal code included);
  *  - the dialog shows and saves the region and the postal code of a street address, and changing the street alone keeps both;
  *  - changing the postal code is what the admin region line follows;
@@ -49,6 +50,7 @@ use Tests\TestCase;
  */
 class OrderEditKeepsAddressTest extends TestCase
 {
+    use OpensDeliveryDialog;
     use ProvidesCheckoutShipping;
     use RefreshDatabase;
 
@@ -163,12 +165,11 @@ class OrderEditKeepsAddressTest extends TestCase
 
     public function test_the_dialog_shows_the_region_and_the_postal_code_of_a_street_address(): void
     {
-        $order = $this->place();
-        $delivery = $this->seeded($this->mount($order))['delivery'];
+        $state = $this->deliveryState($this->deliveryDialog($this->place()->id()));
 
-        $this->assertSame('6450', $delivery['postal_code']);
-        $this->assertSame('Хасково', $delivery['region']);
-        $this->assertSame('вх. Б', $delivery['address_line_2']);
+        $this->assertSame('6450', $state['postal_code']);
+        $this->assertSame('Хасково', $state['region']);
+        $this->assertSame('вх. Б', $state['address_line_2']);
     }
 
     /** ★ an edit that does not touch the address leaves every address column byte-for-byte unchanged (here: a line discount only) */
@@ -187,28 +188,23 @@ class OrderEditKeepsAddressTest extends TestCase
         $this->assertSame($before, $this->address($order->id()), 'every address column is byte-for-byte what it was');
     }
 
-    /** an edit that submits the dialog's own address state back unchanged is also "nothing to change" for the delivery */
+    /** submitting the dialog's own state back unchanged is "nothing to change": no revision, every column as it was */
     public function test_resubmitting_the_address_as_shown_changes_nothing(): void
     {
         $order = $this->place();
         $before = $this->address($order->id());
 
-        $component = $this->mount($order);
-        $lines = $this->seeded($component)['lines'];
-        $lines[array_key_first($lines)]['discount'] = '0.50';
-        $component->fillForm(['lines' => $lines, 'delivery' => $this->seeded($component)['delivery']])->callMountedAction();
+        $this->deliveryDialog($order->id())->callMountedAction()->assertHasNoFormErrors();
 
-        $this->assertSame($before, $this->address($order->id()));
+        $this->assertSame($before, $this->address($order->id()), 'every address column is byte-for-byte what it was');
+        $this->assertSame(0, (int) $this->row($order->id())->edit_revision, 'an unchanged submit is «nothing to change», not a change');
     }
 
     public function test_changing_only_the_street_keeps_the_region_and_the_postal_code(): void
     {
         $order = $this->place();
-        $component = $this->mount($order);
-        $delivery = $this->seeded($component)['delivery'];
-        $delivery['address_line_1'] = 'ул. Георги Димитров 7';
 
-        $component->fillForm(['delivery' => $delivery])->callMountedAction();
+        $this->deliveryDialog($order->id())->fillForm(['address_line_1' => 'ул. Георги Димитров 7'])->callMountedAction();
 
         $row = $this->row($order->id());
         $this->assertSame('ул. Георги Димитров 7', $row->address_line_1);
@@ -218,15 +214,12 @@ class OrderEditKeepsAddressTest extends TestCase
         $this->assertSame('вх. Б', $row->address_line_2);
     }
 
-    /** ★ the edit save carries the region: dropping it from the save would blank it */
+    /** ★ the save carries the region: dropping it from the save would blank it */
     public function test_changing_the_region_in_the_dialog_is_saved(): void
     {
         $order = $this->place();
-        $component = $this->mount($order);
-        $delivery = $this->seeded($component)['delivery'];
-        $delivery['region'] = 'Пловдив';
 
-        $component->fillForm(['delivery' => $delivery])->callMountedAction();
+        $this->deliveryDialog($order->id())->fillForm(['region' => 'Пловдив'])->callMountedAction();
 
         $this->assertSame('Пловдив', $this->row($order->id())->region);
         $this->assertSame('6450', $this->row($order->id())->postal_code, 'the postal code is untouched by a region change');
@@ -235,20 +228,13 @@ class OrderEditKeepsAddressTest extends TestCase
     public function test_changing_the_postal_code_is_saved_and_the_admin_region_line_follows_it(): void
     {
         $order = $this->place();
-        $component = $this->mount($order);
-        $delivery = $this->seeded($component)['delivery'];
-        $delivery['postal_code'] = '4000';
-        $delivery['city'] = 'Пловдив';
-        $delivery['region'] = null;
 
-        $component->fillForm(['delivery' => $delivery])->callMountedAction();
+        $this->deliveryDialog($order->id())->fillForm(['postal_code' => '4000', 'city' => 'Пловдив', 'region' => null])->callMountedAction();
 
         $row = $this->row($order->id());
         $this->assertSame('4000', $row->postal_code);
 
-        $html = (new \ReflectionMethod(OrderResource::class, 'deliveryAddressHtml'))->invoke(null, \EasyCo\Order\Persistence\Eloquent\OrderModel::find($order->id()));
-        $lines = array_map(static fn (string $line): string => trim(strip_tags($line)), explode('<br>', $html));
-
+        $lines = $this->adminAddressLines($order->id());
         $this->assertContains('Пловдив 4000', $lines);
         $this->assertContains('Пловдив', $lines, 'the region line is the derived one for the new code');
         $this->assertNotContains('Хасково', $lines);
@@ -257,17 +243,13 @@ class OrderEditKeepsAddressTest extends TestCase
     public function test_switching_to_an_office_clears_the_street_only_fields_and_invents_no_postcode(): void
     {
         $order = $this->place();
-        $component = $this->mount($order);
 
-        $component->fillForm(['delivery' => [
-            'delivery_type' => 'pickup_point',
-            'recipient_first_name' => 'Иван', 'recipient_last_name' => 'Иванов',
-            'phone' => '+359888000000',
-            'country' => 'BG',
-            'carrier_code' => 'speedy',
-            'pickup_point_address' => 'Ул. Васил Левски 52',
-            'settlement' => 'Харманли',
-        ]])->callMountedAction();
+        $this->deliveryDialog($order->id())
+            ->fillForm(['kind' => 'office'])
+            ->fillForm(['method_id' => $this->shippingMethodId(true)])
+            ->fillForm(['point_text' => 'Ул. Васил Левски 52', 'recipient_first_name' => 'Иван'])
+            ->callMountedAction()
+            ->assertHasNoFormErrors();
 
         $row = $this->row($order->id());
         $this->assertSame('pickup_point', $row->delivery_type);
@@ -279,7 +261,7 @@ class OrderEditKeepsAddressTest extends TestCase
         $this->assertSame('Харманли', $row->settlement);
     }
 
-    /** the names of the fields the mounted edit dialog's delivery section builds (hidden ones included), with whether each is visible for the current state */
+    /** the names of the fields the mounted delivery dialog builds (hidden ones included), with whether each is visible for the current state */
     private function deliveryFields(Testable $component): array
     {
         $found = [];
@@ -289,32 +271,36 @@ class OrderEditKeepsAddressTest extends TestCase
         $schema = \Closure::bind(fn () => $this->getMountedActionSchema(), $instance, $instance::class)();
 
         foreach ($schema->getFlatFields(withHidden: true) as $field) {
-            $path = method_exists($field, 'getStatePath') ? (string) $field->getStatePath(isAbsolute: false) : '';
-
-            if (str_starts_with($path, 'delivery.')) {
-                $found[substr($path, 9)] = $field->isVisible();
-            }
+            $found[(string) $field->getStatePath(isAbsolute: false)] = $field->isVisible();
         }
 
         return $found;
     }
 
+    /** @return list<string> the lines of the order page's delivery address */
+    private function adminAddressLines(string $orderId): array
+    {
+        $html = (new \ReflectionMethod(OrderResource::class, 'deliveryAddressHtml'))->invoke(null, \EasyCo\Order\Persistence\Eloquent\OrderModel::find($orderId));
+
+        return array_map(static fn (string $line): string => trim(strip_tags($line)), explode('<br>', $html));
+    }
+
     /** a street order with a stored region: the dialog HAS the region field, prefilled; submitted unchanged, the region and the postal code stay */
-    public function test_the_edit_dialog_of_a_street_order_has_the_region_field_prefilled_and_saves_it_unchanged(): void
+    public function test_the_delivery_dialog_of_a_street_order_has_the_region_field_prefilled_and_saves_it_unchanged(): void
     {
         $order = $this->place();
-        $component = $this->mount($order);
+        $component = $this->deliveryDialog($order->id());
 
         $fields = $this->deliveryFields($component);
         $this->assertArrayHasKey('region', $fields, 'the region field is in the dialog');
         $this->assertTrue($fields['region'], 'and it is shown for a street address');
         $this->assertArrayHasKey('postal_code', $fields);
         $this->assertTrue($fields['postal_code']);
-        $this->assertSame('Хасково', $this->seeded($component)['delivery']['region'], 'prefilled');
-        $this->assertSame('6450', $this->seeded($component)['delivery']['postal_code'], 'prefilled');
+        $this->assertSame('Хасково', $this->deliveryState($component)['region'], 'prefilled');
+        $this->assertSame('6450', $this->deliveryState($component)['postal_code'], 'prefilled');
 
         $before = $this->address($order->id());
-        $component->fillForm(['delivery' => $this->seeded($component)['delivery']])->callMountedAction();
+        $component->callMountedAction();
 
         $row = $this->row($order->id());
         $this->assertSame('Хасково', $row->region);
@@ -323,8 +309,8 @@ class OrderEditKeepsAddressTest extends TestCase
         $this->assertSame(0, (int) $row->edit_revision, 'an unchanged submit is «nothing to change», not an edit');
     }
 
-    /** an office order (the owner's): no region field in the dialog; a submit keeps region NULL and the admin still derives the region from the settlement */
-    public function test_the_edit_dialog_of_an_office_order_has_no_region_field_and_the_admin_still_derives_the_region(): void
+    /** an office order (the owner's): no region field shown; a change keeps region NULL and the admin still derives the region from the settlement */
+    public function test_the_delivery_dialog_of_an_office_order_has_no_region_field_and_the_admin_still_derives_the_region(): void
     {
         $order = $this->place(office: true);
 
@@ -333,26 +319,19 @@ class OrderEditKeepsAddressTest extends TestCase
         $this->assertNull($row->region);
         $this->assertNull($row->postal_code);
 
-        $component = $this->mount($order);
+        $component = $this->deliveryDialog($order->id());
         $fields = $this->deliveryFields($component);
         $this->assertArrayHasKey('region', $fields, 'the field exists in the form definition...');
         $this->assertFalse($fields['region'], '...and is NOT shown for an office');
         $this->assertFalse($fields['postal_code']);
-        $this->assertNull($this->seeded($component)['delivery']['region'] ?? null);
 
-        $before = $this->address($order->id());
-        $lines = $this->seeded($component)['lines'];
-        $lines[array_key_first($lines)]['discount'] = '1.00';
-        $component->fillForm(['lines' => $lines, 'delivery' => $this->seeded($component)['delivery']])->callMountedAction();
+        $component->fillForm(['recipient_first_name' => 'Петър'])->callMountedAction()->assertHasNoFormErrors();
 
         $row = $this->row($order->id());
-        $this->assertSame(1, (int) $row->edit_revision, 'the edit happened');
+        $this->assertSame(1, (int) $row->edit_revision, 'the change happened');
         $this->assertNull($row->region, 'the region stays null');
         $this->assertNull($row->postal_code, 'and no postcode appears');
-        $this->assertSame($before, $this->address($order->id()));
-
-        $html = (new \ReflectionMethod(OrderResource::class, 'deliveryAddressHtml'))->invoke(null, \EasyCo\Order\Persistence\Eloquent\OrderModel::find($order->id()));
-        $lines = array_map(static fn (string $line): string => trim(strip_tags($line)), explode('<br>', $html));
-        $this->assertContains('Хасково (по населеното място)', $lines, 'the admin still shows the region derived from the settlement');
+        $this->assertSame('Харманли', $row->settlement);
+        $this->assertContains('Хасково (по населеното място)', $this->adminAddressLines($order->id()), 'the admin still shows the region derived from the settlement');
     }
 }

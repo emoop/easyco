@@ -7,7 +7,6 @@ use App\Services\CheckoutLinePricer;
 use App\Services\CheckoutOrchestrator;
 use App\Services\Exceptions\PromotionNoLongerValidException;
 use App\Services\Exceptions\StaleOrderEditException;
-use App\Services\OrderDeliveryChange;
 use App\Services\OrderEditor;
 use App\Services\OrderPaymentConfirmer;
 use App\Services\OrderPromotionCodeChange;
@@ -24,7 +23,6 @@ use EasyCo\Inventory\StockLevel;
 use EasyCo\OperationalSales\Contracts\TransactionRepository;
 use EasyCo\OperationalSales\Enums\SaleLineType;
 use EasyCo\OperationalSales\SaleLine;
-use EasyCo\Order\Enums\OrderDeliveryType;
 use EasyCo\Order\Enums\OrderStatus;
 use EasyCo\Order\Exceptions\OrderNotEditableException;
 use EasyCo\Order\Order;
@@ -256,7 +254,6 @@ class OrderEditorTest extends TestCase
         Order $order,
         array $changes,
         ?int $revision = null,
-        ?OrderDeliveryChange $delivery = null,
         ?OrderPromotionCodeChange $code = null,
         ?string $reason = null,
     ): void {
@@ -264,7 +261,6 @@ class OrderEditorTest extends TestCase
             orderId: $order->id(),
             expectedRevision: $revision ?? (int) OrderModel::findOrFail($order->id())->edit_revision,
             lineChanges: $changes,
-            delivery: $delivery,
             promotionCode: $code ?? OrderPromotionCodeChange::unchanged(),
             editedBy: null,
             editedByName: null,
@@ -522,7 +518,7 @@ class OrderEditorTest extends TestCase
 
         foreach (['', '999999'] as $id) {
             try {
-                app(OrderEditor::class)->apply($id, 0, [], null, OrderPromotionCodeChange::unchanged(), null, null, null, $this->at());
+                app(OrderEditor::class)->apply($id, 0, [], OrderPromotionCodeChange::unchanged(), null, null, null, $this->at());
                 $this->fail('Expected InvalidArgumentException.');
             } catch (InvalidArgumentException) {
                 $this->addToAssertionCount(1);
@@ -681,22 +677,6 @@ class OrderEditorTest extends TestCase
         $this->assertSame(0, DB::table('promotion_redemptions')->count());
     }
 
-    public function test_a_delivery_only_edit_with_a_kept_code_touches_no_redemption_and_no_line(): void
-    {
-        $this->promotion('TEN', 1000);
-        $order = $this->place(['A' => 2, 'B' => 3], 'TEN');
-        $before = $this->counts();
-
-        $this->edit($order, [], delivery: $this->streetDelivery('Plovdiv'));
-
-        $after = $this->counts();
-        $this->assertSame($before['redemptions'], $after['redemptions']);
-        $this->assertSame($before['lines'], $after['lines']);
-        $this->assertSame($before['transactions'], $after['transactions']);
-        $this->assertSame($before['payments'], $after['payments']);
-        $this->assertSame(['subtotal' => 3500, 'discount' => 350, 'total' => 3150, 'revision' => 1, 'code' => 'ten'], $this->orderRow($order->id()));
-    }
-
     // --- money -------------------------------------------------------------------
 
     public function test_a_higher_total_voids_the_pending_payment_and_creates_a_new_one_for_the_higher_amount(): void
@@ -768,66 +748,7 @@ class OrderEditorTest extends TestCase
         $this->assertCount(1, $this->payments($order->id()));
     }
 
-    // --- delivery, events, hook ----------------------------------------------------
-
-    private function streetDelivery(string $city): OrderDeliveryChange
-    {
-        return new OrderDeliveryChange(
-            deliveryType: OrderDeliveryType::STREET_ADDRESS,
-            recipientFirstName: 'New', recipientLastName: 'Recipient',
-            phone: '+359888999999',
-            country: 'BG',
-            city: $city,
-            addressLine1: 'Main Street 5',
-            carrierCode: 'econt',
-        );
-    }
-
-    public function test_a_delivery_only_edit_bumps_the_revision_once_and_writes_one_event(): void
-    {
-        $order = $this->place();
-        $before = $this->counts();
-
-        $this->edit($order, [], delivery: $this->streetDelivery('Plovdiv'));
-
-        $row = OrderModel::findOrFail($order->id());
-        $this->assertSame(1, (int) $row->edit_revision);
-        $this->assertSame('Plovdiv', $row->city);
-        $this->assertSame('New Recipient', trim($row->recipient_first_name.' '.$row->recipient_last_name));
-        $this->assertSame('econt', $row->carrier_code, 'a street order may now carry a courier');
-        $this->assertSame((string) $order->addressId(), (string) $row->address_id, 'addressId is provenance and is never re-pointed');
-
-        $events = $this->events($order->id());
-        $this->assertCount(1, $events);
-        $this->assertNull($events[0]->transaction_id, 'no line changed, so there is no edit Transaction');
-        $this->assertSame($before['transactions'], DB::table('operational_sales_transactions')->count());
-        $this->assertSame($before['payments'], DB::table('payments')->count());
-        $this->assertSame(3500, $this->orderRow($order->id())['total']);
-    }
-
-    public function test_an_invalid_delivery_is_refused_and_rolls_the_line_changes_back(): void
-    {
-        $order = $this->place();
-        $before = $this->counts();
-
-        try {
-            $this->edit($order, [$this->addChange('C', 1)], delivery: new OrderDeliveryChange(
-                deliveryType: OrderDeliveryType::STREET_ADDRESS,
-                recipientFirstName: 'X', recipientLastName: 'Testov',
-                phone: '1',
-                country: null,
-                city: null,
-                addressLine1: null,
-            ));
-            $this->fail('An invalid delivery must be refused.');
-        } catch (InvalidArgumentException) {
-            $this->addToAssertionCount(1);
-        }
-
-        $this->assertSame($before, $this->counts());
-        $this->assertSame(20, $this->stock('C'));
-        $this->assertSame(0, $this->orderRow($order->id())['revision']);
-    }
+    // --- events, hook --------------------------------------------------------------
 
     public function test_the_hook_fires_exactly_once_after_the_commit_with_the_new_revision(): void
     {
@@ -900,11 +821,10 @@ class OrderEditorTest extends TestCase
         });
 
         try {
-            // Lines + new code + delivery + a higher total, all in one edit.
+            // Lines + new code + a higher total, all in one edit.
             $this->edit(
                 $order,
                 [$this->addChange('C', 1)],
-                delivery: $this->streetDelivery('Plovdiv'),
                 code: OrderPromotionCodeChange::set('TEN'),
             );
             $this->fail('The simulated adapter failure must propagate.');
@@ -914,7 +834,6 @@ class OrderEditorTest extends TestCase
 
         $this->assertSame($before, $this->counts(), 'no line, transaction, event, redemption or payment row survived');
         $this->assertSame($orderBefore, $this->orderRow($order->id()), 'totals, code and revision are back');
-        $this->assertSame('Sofia', OrderModel::findOrFail($order->id())->city, 'the delivery change was rolled back too');
         $this->assertSame(20, $this->stock('C'), 'stock was rolled back');
         $this->assertNull($this->payments($order->id())[0]->voided_at, 'the original payment is not voided');
         $this->assertSame(0, $fired, 'no hook for a rolled-back edit');
@@ -949,11 +868,11 @@ class OrderEditorTest extends TestCase
         $currentB = $this->lineFor($order->id(), 'B');
         $revision = (int) OrderModel::findOrFail($order->id())->edit_revision;
 
-        // 2 lines changed, delivery changed, the code kept.
+        // 2 lines changed, the code kept.
         return $this->queries(fn () => $this->edit($order, [
             ['change' => 'change_quantity', 'originatingLine' => $currentA, 'quantity' => 3],
             ['change' => 'change_quantity', 'originatingLine' => $currentB, 'quantity' => 2],
-        ], $revision, $this->streetDelivery('Plovdiv')));
+        ], $revision));
     }
 
     public function test_the_query_count_is_bounded_and_does_not_grow_with_the_number_of_lines(): void
@@ -964,7 +883,7 @@ class OrderEditorTest extends TestCase
         $this->variations = [];
         $large = $this->representativeEdit(4);
 
-        fwrite(STDERR, "\n[query-count] OrderEditor::apply() — 2 lines changed + delivery changed + code kept: 2-line order: {$small} queries, 6-line order: {$large} queries\n");
+        fwrite(STDERR, "\n[query-count] OrderEditor::apply() — 2 lines changed + code kept: 2-line order: {$small} queries, 6-line order: {$large} queries\n");
 
         // Bounded, not per-line: four extra lines add NOT ONE query (the reads are batched,
         // and the untouched lines' shares did not move, so none is rewritten).
@@ -1023,10 +942,13 @@ class OrderEditorTest extends TestCase
         $order = $this->place();
         $this->withShipping($order, 500);
 
-        // A delivery-only edit: the total (with shipping) is unchanged and the pending payment
-        // already equals it. Compared against the GOODS total instead, it would look drifted and
+        // Lines swapped at the same price: the total (with shipping) is unchanged and the pending
+        // payment already equals it. Compared against the GOODS total instead, it would look drifted and
         // be voided and reissued for no reason.
-        $this->edit($order, [], delivery: $this->streetDelivery('Plovdiv'));
+        $this->edit($order, [
+            ['change' => 'remove', 'originatingLine' => $this->lineFor($order->id(), 'B')],
+            $this->addChange('D', 1),
+        ]);
 
         $payments = $this->payments($order->id());
 

@@ -702,7 +702,6 @@ class CheckoutShippingWiringTest extends TestCase
             orderId: $orderId,
             expectedRevision: 0,
             lineChanges: [['change' => 'change_quantity', 'originatingLine' => $line, 'quantity' => 1]],
-            delivery: null,
             promotionCode: OrderPromotionCodeChange::unchanged(),
             editedBy: null,
             editedByName: null,

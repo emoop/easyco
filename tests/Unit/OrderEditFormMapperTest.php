@@ -6,7 +6,6 @@ use App\Services\OrderEditFormMapper;
 use DateTimeImmutable;
 use EasyCo\OperationalSales\Enums\SaleLineStatus;
 use EasyCo\OperationalSales\SaleLine;
-use EasyCo\Order\Enums\OrderDeliveryType;
 use EasyCo\Pricing\Money;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -55,61 +54,6 @@ class OrderEditFormMapperTest extends TestCase
         if ($code !== null) {
             $this->assertSame($code, $change->code());
         }
-    }
-
-    // --- delivery ----------------------------------------------------------------------------
-
-    private function street(): array
-    {
-        return [
-            'delivery_type' => 'street_address', 'recipient_first_name' => 'Ivan', 'recipient_last_name' => 'Testov', 'phone' => '+359888', 'country' => 'BG', 'city' => 'Sofia',
-            'postal_code' => null, 'address_line_1' => 'Vitosha 1', 'address_line_2' => null,
-            'carrier_code' => null, 'pickup_point_reference' => null, 'settlement' => null,
-        ];
-    }
-
-    public function test_an_identical_delivery_is_no_change(): void
-    {
-        $this->assertNull(OrderEditFormMapper::deliveryChange($this->street(), $this->street()));
-    }
-
-    public function test_blank_and_null_are_the_same_fact_for_an_optional_field(): void
-    {
-        $submitted = $this->street();
-        $submitted['postal_code'] = '';
-        $submitted['address_line_2'] = '  ';
-        unset($submitted['carrier_code']);
-
-        $this->assertNull(OrderEditFormMapper::deliveryChange($this->street(), $submitted));
-    }
-
-    public function test_a_changed_field_yields_the_whole_replacement_snapshot(): void
-    {
-        $submitted = $this->street();
-        $submitted['city'] = ' Plovdiv ';
-        $submitted['carrier_code'] = 'econt';
-
-        $change = OrderEditFormMapper::deliveryChange($this->street(), $submitted);
-
-        $this->assertSame(OrderDeliveryType::STREET_ADDRESS, $change->deliveryType);
-        $this->assertSame('Plovdiv', $change->city);
-        $this->assertSame('econt', $change->carrierCode);
-        $this->assertSame('Vitosha 1', $change->addressLine1, 'untouched fields are carried, not dropped');
-        $this->assertNull($change->pickupPointReference);
-    }
-
-    public function test_switching_to_a_pickup_point_drops_the_street_fields_the_form_no_longer_sends(): void
-    {
-        $change = OrderEditFormMapper::deliveryChange($this->street(), [
-            'delivery_type' => 'pickup_point', 'recipient_first_name' => 'Ivan', 'recipient_last_name' => 'Testov', 'phone' => '+359888', 'country' => 'BG',
-            'carrier_code' => 'speedy', 'pickup_point_reference' => 'office-7', 'settlement' => 'Sofia',
-        ]);
-
-        $this->assertSame(OrderDeliveryType::PICKUP_POINT, $change->deliveryType);
-        $this->assertSame('BG', $change->country, 'the country is kept for a pickup point (owner decision D1)');
-        $this->assertNull($change->city);
-        $this->assertNull($change->addressLine1);
-        $this->assertSame('office-7', $change->pickupPointReference);
     }
 
     // --- lines ---------------------------------------------------------------------------------

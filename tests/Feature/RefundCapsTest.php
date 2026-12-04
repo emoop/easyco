@@ -295,7 +295,6 @@ class RefundCapsTest extends TestCase
             orderId: $order['orderId'],
             expectedRevision: 0,
             lineChanges: [['change' => 'change_quantity', 'originatingLine' => $origin, 'quantity' => 2]],
-            delivery: null,
             promotionCode: \App\Services\OrderPromotionCodeChange::unchanged(),
             editedBy: null,
             editedByName: null,

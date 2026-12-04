@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use EasyCo\OperationalSales\SaleLine;
-use EasyCo\Order\Enums\OrderDeliveryType;
 use EasyCo\Pricing\Currency;
 use EasyCo\Pricing\Money;
 use InvalidArgumentException;
@@ -32,15 +31,6 @@ use InvalidArgumentException;
 final class OrderEditFormMapper
 {
     /**
-     * The delivery fields (Order::reviseDelivery()'s own order: the two name parts, then the region of a street address — checkout RN-1 — and
-     * the described pick-up point's text — checkout form v2, section 3).
-     */
-    public const DELIVERY_FIELDS = [
-        'delivery_type', 'recipient_first_name', 'recipient_last_name', 'phone', 'country', 'city', 'postal_code',
-        'address_line_1', 'address_line_2', 'carrier_code', 'pickup_point_reference', 'settlement', 'region', 'pickup_point_address',
-    ];
-
-    /**
      * The promotion field's three states (never a bare nullable string):
      *
      *  - the removal toggle checked -> removed(), whatever the text says;
@@ -67,52 +57,6 @@ final class OrderEditFormMapper
         }
 
         return OrderPromotionCodeChange::set($typed);
-    }
-
-    /**
-     * Null when the submitted delivery snapshot is identical to the current
-     * one (blank and null are the same fact, so a blank optional field does
-     * not read as a change) — "delivery unchanged by this edit". Otherwise
-     * the whole replacement snapshot: reviseDelivery() always replaces it
-     * atomically and re-validates it, so nothing partial is ever built.
-     *
-     * A field absent from $submitted (a hidden, type-irrelevant one) is null.
-     *
-     * @param  array<string, ?string>  $current  keyed by DELIVERY_FIELDS
-     * @param  array<string, mixed>  $submitted
-     */
-    public static function deliveryChange(array $current, array $submitted): ?OrderDeliveryChange
-    {
-        $now = self::normalise($current);
-        $next = self::normalise($submitted);
-
-        $next['delivery_type'] ??= $now['delivery_type'];
-
-        // The phone is stored as E.164 (stage PH-1): the form validated it against the country it shows; a number that cannot be read stays as typed.
-        if (is_string($next['phone'] ?? null) && $next['phone'] !== '') {
-            $next['phone'] = PhoneNumbers::e164($next['phone'], is_string($next['country'] ?? null) ? $next['country'] : null) ?? $next['phone'];
-        }
-
-        if ($now === $next) {
-            return null;
-        }
-
-        return new OrderDeliveryChange(
-            deliveryType: OrderDeliveryType::from((string) $next['delivery_type']),
-            recipientFirstName: (string) $next['recipient_first_name'],
-            recipientLastName: (string) $next['recipient_last_name'],
-            phone: (string) $next['phone'],
-            country: $next['country'],
-            city: $next['city'],
-            postalCode: $next['postal_code'],
-            addressLine1: $next['address_line_1'],
-            addressLine2: $next['address_line_2'],
-            carrierCode: $next['carrier_code'],
-            pickupPointReference: $next['pickup_point_reference'],
-            settlement: $next['settlement'],
-            region: $next['region'],
-            pickupPointAddress: $next['pickup_point_address'],
-        );
     }
 
     /**
@@ -249,20 +193,6 @@ final class OrderEditFormMapper
         }
 
         return ['variationId' => trim($variationId), 'quantity' => $quantity];
-    }
-
-    /** @param array<string, mixed> $values */
-    private static function normalise(array $values): array
-    {
-        $out = [];
-
-        foreach (self::DELIVERY_FIELDS as $field) {
-            $value = $values[$field] ?? null;
-            $value = $value === null ? null : trim((string) $value);
-            $out[$field] = $value === '' ? null : $value;
-        }
-
-        return $out;
     }
 
     /**

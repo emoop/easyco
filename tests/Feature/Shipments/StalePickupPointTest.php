@@ -3,15 +3,13 @@
 namespace Tests\Feature\Shipments;
 
 use App\Orders\OrderAttention;
-use App\Services\OrderDeliveryChange;
-use App\Services\OrderEditor;
-use App\Services\OrderPromotionCodeChange;
+use App\Services\DeliveryChange\DeliveryChangeRequest;
+use App\Services\DeliveryChange\OrderDeliveryChanger;
 use App\Services\OrderStatusChanger;
 use App\Shipments\ShipmentResult;
 use App\Shipments\ShipmentService;
 use DateTimeImmutable;
 use EasyCo\Order\Contracts\OrderRepository;
-use EasyCo\Order\Enums\OrderDeliveryType;
 use EasyCo\Order\Enums\OrderStatus;
 use EasyCo\Payment\Contracts\PaymentRepository;
 use EasyCo\Payment\Enums\PaymentStatus;
@@ -20,6 +18,11 @@ use EasyCo\Pricing\Money;
 use EasyCo\Shipments\Contracts\ShipmentRepository;
 use EasyCo\Shipments\Shipment;
 use EasyCo\Shipping\Carrier\CarrierRegistration;
+use EasyCo\Shipping\Contracts\ShippingMethodRepository;
+use EasyCo\Shipping\Contracts\ShippingZoneRepository;
+use EasyCo\Shipping\Enums\ShippingMethodKind;
+use EasyCo\Shipping\ShippingMethod;
+use EasyCo\Shipping\ShippingZone;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -79,27 +82,15 @@ class StalePickupPointTest extends TestCase
         return DB::table('order_pickup_points')->where('order_id', $orderId)->exists();
     }
 
-    /** The edit dialog's whole delivery snapshot: the order's present one with the given fields replaced. */
-    private function editDelivery(string $orderId, array $with): void
+    /** «Change delivery» keeping the method (none on this fixture) and the point: only the recipient's facts change. */
+    private function correctRecipient(string $orderId, string $firstName, ?string $phone = null): void
     {
         $order = app(OrderRepository::class)->findById($orderId);
-        $type = $with['deliveryType'] ?? OrderDeliveryType::PICKUP_POINT;
-        $pickup = $type === OrderDeliveryType::PICKUP_POINT;
 
-        $change = new OrderDeliveryChange(...($with + [
-            'deliveryType' => $type,
-            'recipientFirstName' => $order->recipientFirstName(),
-            'recipientLastName' => $order->recipientLastName(),
-            'phone' => $order->phone(),
-            'country' => 'BG',
-            'city' => $pickup ? null : 'Sofia',
-            'addressLine1' => $pickup ? null : 'Vitosha Blvd 1',
-            'carrierCode' => 'boxnow',
-            'pickupPointReference' => $pickup ? '5365' : null,
-            'settlement' => $pickup ? 'Sofia' : null,
-        ]));
-
-        app(OrderEditor::class)->apply($orderId, $order->editRevision(), [], $change, OrderPromotionCodeChange::unchanged(), '1', 'Staff', null, new DateTimeImmutable);
+        app(OrderDeliveryChanger::class)->change($orderId, $order->editRevision(), $order->shipping()->minorValue(), new DeliveryChangeRequest(
+            kind: 'locker', recipientFirstName: $firstName, recipientLastName: $order->recipientLastName(), phone: $phone ?? $order->phone(),
+            country: $order->country(), settlement: $order->settlement(), pointId: DeliveryChangeRequest::KEEP_POINT,
+        ), new DateTimeImmutable);
     }
 
     private function create(string $orderId): ShipmentResult
@@ -120,7 +111,7 @@ class StalePickupPointTest extends TestCase
     public function test_an_edit_committed_between_building_the_draft_and_writing_the_attempt_refuses_the_voucher(): void
     {
         $orderId = $this->order();
-        $inner = $this->raceAfterTheDraft(fn () => $this->editDelivery($orderId, ['recipientFirstName' => 'Maria']));
+        $inner = $this->raceAfterTheDraft(fn () => $this->correctRecipient($orderId, 'Maria'));
 
         $this->assertRefusedWithoutACall($this->create($orderId), ShipmentResult::REFUSAL_ORDER_CHANGED);
         $this->assertNull($inner->findLiveByOrderId($orderId));
@@ -200,46 +191,35 @@ class StalePickupPointTest extends TestCase
 
     // ---- the editor ---------------------------------------------------------------------------------------------------------------------------
 
-    public function test_a_locker_order_edited_to_an_address_loses_its_point_and_gets_no_voucher(): void
+    public function test_a_locker_order_changed_to_an_address_loses_its_point_and_gets_no_voucher(): void
     {
         $orderId = $this->order();
+        $zone = ShippingZone::create('Bulgaria', 0, ['BG']);
+        app(ShippingZoneRepository::class)->save($zone);
+        // A free home delivery: the total, and so the pending payment, stay.
+        $method = ShippingMethod::create((string) $zone->id(), 'Home', ShippingMethodKind::FREE, 0, true, null, [], null, null, false);
+        app(ShippingMethodRepository::class)->save($method);
+        $order = app(OrderRepository::class)->findById($orderId);
 
-        $this->editDelivery($orderId, ['deliveryType' => OrderDeliveryType::STREET_ADDRESS]);
+        app(OrderDeliveryChanger::class)->change($orderId, $order->editRevision(), 0, new DeliveryChangeRequest(
+            kind: 'address', recipientFirstName: $order->recipientFirstName(), recipientLastName: $order->recipientLastName(), phone: $order->phone(),
+            country: 'BG', settlement: 'Sofia', addressLine1: 'Vitosha Blvd 1', methodId: (string) $method->id(),
+        ), new DateTimeImmutable);
 
         $this->assertFalse($this->hasPointRow($orderId));
         $this->assertRefusedWithoutACall($this->create($orderId), ShipmentResult::REFUSAL_NOT_A_LOCKER_ORDER);
     }
 
-    public function test_a_recipient_and_phone_edit_keeps_the_point(): void
+    public function test_a_recipient_and_phone_correction_keeps_the_point(): void
     {
         $orderId = $this->order();
 
-        $this->editDelivery($orderId, ['recipientFirstName' => 'Maria', 'phone' => '+359887654321']);
+        $this->correctRecipient($orderId, 'Maria', '+359887654321');
 
         $this->assertTrue($this->hasPointRow($orderId));
         $this->gateway->answerCreate(FakeVoucherGateway::created());
         $this->assertSame(ShipmentResult::CREATED, $this->create($orderId)->kind);
         $this->assertSame('5365', $this->gateway->creates[0]->pickupPointReference);
-    }
-
-    /** @return array<string, array{array<string, mixed>}> */
-    public static function movedDestinations(): array
-    {
-        return [
-            'another courier' => [['carrierCode' => 'speedy']],
-            'another point reference' => [['pickupPointReference' => '7777']],
-            'a described point instead of a listed one' => [['pickupPointReference' => null, 'pickupPointAddress' => 'Locker by the station']],
-        ];
-    }
-
-    #[DataProvider('movedDestinations')]
-    public function test_an_edit_that_moves_the_destination_removes_the_point(array $with): void
-    {
-        $orderId = $this->order();
-
-        $this->editDelivery($orderId, $with);
-
-        $this->assertFalse($this->hasPointRow($orderId));
     }
 
     // ---- leftover rows (written before the editor removed them) -------------------------------------------------------------------------------

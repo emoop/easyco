@@ -4,14 +4,13 @@ namespace Tests\Feature;
 
 use App\Filament\Resources\OrderResource\Pages\ViewOrder;
 use App\Services\Exceptions\PaymentReceiptUnreconciledException;
-use App\Services\OrderDeliveryChange;
+use App\Services\DeliveryChange\OrderDeliveryChanger;
 use App\Services\OrderEditor;
 use App\Services\OrderPaymentConfirmer;
 use App\Services\OrderPromotionCodeChange;
 use App\Services\OrderStatusChanger;
 use App\Services\PaymentReceiptRecorder;
 use DateTimeImmutable;
-use EasyCo\Order\Enums\OrderDeliveryType;
 use EasyCo\Order\Enums\OrderStatus;
 use EasyCo\Payment\Contracts\PaymentRepository;
 use EasyCo\Payment\Enums\PaymentStatus;
@@ -59,26 +58,12 @@ class PaymentReceiptUnreconciledGuardsTest extends TestCase
         ];
     }
 
-    private function deliveryChange(): OrderDeliveryChange
-    {
-        return new OrderDeliveryChange(
-            deliveryType: OrderDeliveryType::STREET_ADDRESS,
-            recipientFirstName: 'New', recipientLastName: 'Recipient',
-            phone: '+359888999999',
-            country: 'BG',
-            city: 'Plovdiv',
-            addressLine1: 'Main Street 5',
-            carrierCode: 'econt',
-        );
-    }
-
     private function edit(string $orderId): void
     {
         app(OrderEditor::class)->apply(
             orderId: $orderId,
             expectedRevision: (int) DB::table('orders')->where('id', $orderId)->value('edit_revision'),
             lineChanges: [],
-            delivery: $this->deliveryChange(),
             promotionCode: OrderPromotionCodeChange::unchanged(),
             editedBy: null,
             editedByName: null,
@@ -221,13 +206,23 @@ class PaymentReceiptUnreconciledGuardsTest extends TestCase
         }
     }
 
+    public function test_a_delivery_change_is_locked_while_a_transfer_is_unreconciled(): void
+    {
+        $order = $this->bankOrder();
+        $changer = app(OrderDeliveryChanger::class);
+        $this->assertNull($changer->lockReason((string) $order['orderId'], OrderStatus::PLACED));
+
+        $this->receive($order, 9000);
+
+        $this->assertSame('unreconciled', $changer->lockReason((string) $order['orderId'], OrderStatus::PLACED));
+    }
+
     public function test_an_edit_works_for_an_order_with_no_receipts(): void
     {
         $order = $this->bankOrder();
 
         $this->edit($order['orderId']);
 
-        $this->assertSame('Plovdiv', DB::table('orders')->where('id', $order['orderId'])->value('city'));
         $this->assertSame(1, (int) DB::table('orders')->where('id', $order['orderId'])->value('edit_revision'));
     }
 
