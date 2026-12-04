@@ -73,18 +73,21 @@ final class OrderDeliveryBalance
 
     /**
      * What an order's page shows: nothing for a cancelled or refunded order, an unpaid one, or one whose delivery was never changed.
+     * A caller that already holds the order's payments, or knows from its history whether the delivery was changed, passes them: nothing
+     * is then read twice. Only a null is read here, and the history only after a settled payment was found.
      *
+     * @param  ?list<Payment>  $payments  the order's payments
      * @return array{kind: string, amount: Money}|null
      */
-    public function forOrder(string $orderId, OrderStatus $status, Money $total): ?array
+    public function forOrder(string $orderId, OrderStatus $status, Money $total, ?array $payments = null, ?bool $deliveryChanged = null): ?array
     {
         if ($status === OrderStatus::CANCELLED || $status === OrderStatus::REFUNDED) {
             return null;
         }
 
-        $settled = self::settledPayment($this->payments->findByOrderId($orderId));
+        $settled = self::settledPayment($payments ?? $this->payments->findByOrderId($orderId));
 
-        if ($settled === null || ! DB::table('order_events')->where('order_id', $orderId)->where('type', OrderEventType::DELIVERY_CHANGED->value)->exists()) {
+        if ($settled === null || ! ($deliveryChanged ?? DB::table('order_events')->where('order_id', $orderId)->where('type', OrderEventType::DELIVERY_CHANGED->value)->exists())) {
             return null;
         }
 

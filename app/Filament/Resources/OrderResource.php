@@ -3157,18 +3157,19 @@ class OrderResource extends Resource
     /** @var ?\WeakMap<OrderModel, array{0: ?string}> the delivery balance of a record, worked out once per page render */
     private static ?\WeakMap $deliveryBalances = null;
 
-    /** «Клиентът дължи / Връщаме» (App\Orders\OrderDeliveryBalance), or null. An unpaid order costs no query here. */
+    /**
+     * «Клиентът дължи / Връщаме» (App\Orders\OrderDeliveryBalance), or null. The payments and the history are the page's own view, so an
+     * order that is unpaid or whose delivery was never changed costs no query here.
+     */
     private static function deliveryBalance(OrderModel $record): ?string
     {
         static::$deliveryBalances ??= new \WeakMap();
 
         return (static::$deliveryBalances[$record] ??= [(static function () use ($record): ?string {
-            if (\App\Orders\OrderDeliveryBalance::settledPayment(static::forOrder($record)->payments) === null) {
-                return null;
-            }
-
+            $view = static::forOrder($record);
+            $changed = array_filter($view->events, static fn (OrderAdminEventView $event): bool => $event->type === \App\Enums\OrderEventType::DELIVERY_CHANGED->value) !== [];
             $reader = app(\App\Orders\OrderDeliveryBalance::class);
-            $balance = $reader->forOrder((string) $record->id, OrderStatus::from((string) $record->status), Money::fromMinorUnits((int) $record->total_minor, (string) $record->currency));
+            $balance = $reader->forOrder((string) $record->id, OrderStatus::from((string) $record->status), Money::fromMinorUnits((int) $record->total_minor, (string) $record->currency), $view->payments, $changed);
 
             return $balance === null ? null : $reader->sentence($balance);
         })()])[0];

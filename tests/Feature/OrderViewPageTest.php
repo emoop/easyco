@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Enums\OrderEventType;
+use App\Services\OrderEventRecorder;
 use App\Filament\Resources\OrderResource;
 use App\Filament\StaffPanelUser;
 use App\Services\CheckoutInput;
@@ -637,6 +639,28 @@ class OrderViewPageTest extends TestCase
             $withTheFact,
             'the settled/received pair is read off the viewer the page already built, so it cannot add a query'
         );
+    }
+
+    /** COUR-2c stage 4b: only a PAID order whose delivery WAS changed pays for the balance. */
+    public function test_the_delivery_balance_of_a_changed_paid_order_costs_one_query(): void
+    {
+        $this->actingAsStaffRole('Administrator');
+        $order = $this->placeOrder();
+        $payment = $this->theOrdersPaymentRow($order->id());
+        $payment->confirm(new DateTimeImmutable('2026-09-25 09:30:00'));
+        app(PaymentRepository::class)->save($payment);
+
+        $this->countViewPageQueries($order->id());
+        $unchanged = $this->countViewPageQueries($order->id());
+
+        // Only the history row, so the two renders differ by the balance alone (the total equals what was paid: the refunds are summed).
+        app(OrderEventRecorder::class)->record($order->id(), OrderEventType::DELIVERY_CHANGED, null, null, 'x', null, new DateTimeImmutable('2026-09-26 10:00:00'));
+        $changed = $this->countViewPageQueries($order->id());
+
+        fwrite(STDERR, "\n[query-count] order view page — paid, delivery never changed: {$unchanged} queries, changed: {$changed} queries\n");
+
+        // The one extra query: the sum of the refunds counting against the payment (nothing is owed, so «return» has to be worked out).
+        $this->assertSame($unchanged + 1, $changed);
     }
 
     /** One render of the order view page, counted the same way OrderViewActionsTest counts the same page. */
