@@ -15,12 +15,14 @@ use App\Services\DeliveryChange\DeliveryChangeRequest;
 use App\Services\DeliveryChange\OrderDeliveryChanger;
 use App\Services\Exceptions\StaleOrderEditException;
 use App\Services\MethodQuote;
+use App\Services\MoneyInput;
 use App\Services\PhoneNumbers;
 use App\Services\PriceDisplayFormatter;
 use App\Settings\CountryNames;
 use App\Settings\StoreLocale;
 use App\Support\BgPostcodes;
 use App\Support\BgRegions;
+use Closure;
 use DateTimeImmutable;
 use EasyCo\Order\Contracts\OrderRepository;
 use EasyCo\Order\Enums\OrderStatus;
@@ -138,6 +140,9 @@ final class DeliveryChangeDialog
             'recipient_last_name' => $order->recipientLastName(),
             'phone' => PhoneNumbers::formatForDisplay($order->phone(), $order->country()),
             'clear_tracking' => false,
+            'override' => false,
+            'override_price' => null,
+            'override_reason' => null,
             'note' => null,
         ];
     }
@@ -249,6 +254,11 @@ final class DeliveryChangeDialog
         return $value === null || trim((string) $value) === '' ? null : trim((string) $value);
     }
 
+    private static function mayOverridePrice(): bool
+    {
+        return OrderResource::staffHasPermission(Permission::ORDER_DISCOUNT);
+    }
+
     // ---- the form ----------------------------------------------------------------------------------------------------------------------------
 
     private static function schema(OrderModel $record): array
@@ -264,6 +274,9 @@ final class DeliveryChangeDialog
         $street = static fn (Get $get): bool => ! self::isPickup($get);
         $kindLabel = static fn (Get $get): string => __('orders.delivery_change.fields.'.($get('kind') === DeliveryChangeRequest::KIND_LOCKER ? 'locker' : 'office'));
         $courierOf = static fn (MethodQuote $quote): ?string => app(CourierDirectory::class)->displayName($quote->courier);
+        $overriding = static fn (Get $get): bool => self::mayOverridePrice() && (bool) $get('override');
+        $priceInvalid = __('orders.delivery_change.refused.price_invalid');
+        $manualNow = (bool) $record->shipping_price_is_manual;
 
         return [
             Hidden::make('edit_revision'),
@@ -431,8 +444,39 @@ final class DeliveryChangeDialog
 
                         return false;
                     }),
+                Toggle::make('override')
+                    ->label(__('orders.delivery_change.fields.override'))
+                    ->columnSpanFull()
+                    ->live()
+                    ->visible(fn (): bool => self::mayOverridePrice())
+                    ->afterStateUpdated(function (Set $set, mixed $state) use ($order): void {
+                        // Opens filled with the current price.
+                        if ($state) {
+                            $set('override_price', $order->shipping()->decimalValue());
+                        }
+                    }),
+                TextInput::make('override_price')
+                    ->label(__('orders.delivery_change.fields.override_price'))
+                    ->suffix($order->currency()->code())
+                    ->inputMode('decimal')
+                    ->required()
+                    ->validationMessages(['required' => $priceInvalid])
+                    ->rule(static fn (): Closure => static function (string $attribute, mixed $value, Closure $fail) use ($order, $priceInvalid): void {
+                        if (MoneyInput::parse((string) $value, $order->currency()) === null) {
+                            $fail($priceInvalid);
+                        }
+                    })
+                    ->live(onBlur: true)
+                    ->visible($overriding),
+                TextInput::make('override_reason')
+                    ->label(__('orders.delivery_change.fields.override_reason'))
+                    ->required()
+                    ->validationMessages(['required' => __('orders.delivery_change.refused.price_reason_required')])
+                    ->maxLength(OrderDeliveryChanger::REASON_MAX_LENGTH)
+                    ->rule(new PlainText)
+                    ->visible($overriding),
                 Textarea::make('note')->label(__('orders.delivery_change.fields.note'))->rows(2)->maxLength(500)->columnSpanFull(),
-                Text::make(fn (Get $get): HtmlString => self::preview($get, $order))->columnSpanFull(),
+                Text::make(fn (Get $get): HtmlString => self::preview($get, $order, $manualNow))->columnSpanFull(),
             ]),
         ];
     }
@@ -526,11 +570,14 @@ final class DeliveryChangeDialog
             describedPoint: $pickup && $point === null ? self::text($data['point_text'] ?? null) : null,
             clearTrackingNumber: (bool) ($data['clear_tracking'] ?? false),
             note: self::text($data['note'] ?? null),
+            // Hidden fields are not dehydrated: these are here only while the toggle is on and the staff may use it.
+            overridePrice: ($data['override'] ?? false) ? (string) ($data['override_price'] ?? '') : null,
+            overrideReason: self::text($data['override_reason'] ?? null),
         );
     }
 
     /** The request as far as the price needs it (the preview and the previewed price). */
-    private static function priceRequest(Get $get): DeliveryChangeRequest
+    private static function priceRequest(Get $get, ?string $overridePrice = null): DeliveryChangeRequest
     {
         return new DeliveryChangeRequest(
             kind: (string) $get('kind'),
@@ -541,9 +588,11 @@ final class DeliveryChangeDialog
             settlement: self::place($get),
             postalCode: self::isPickup($get) ? null : self::text($get('postal_code')),
             methodId: self::text($get('method_id')),
+            overridePrice: $overridePrice,
         );
     }
 
+    /** `expected_minor` is always the COMPUTED price; with a manual price the submit expects the typed amount instead. */
     private static function refreshExpected(Get $get, Set $set, Order $order): void
     {
         try {
@@ -553,27 +602,46 @@ final class DeliveryChangeDialog
         }
     }
 
-    private static function preview(Get $get, Order $order): HtmlString
+    private static function preview(Get $get, Order $order, bool $manualNow): HtmlString
     {
         if ($get('method_id') === null && $order->shippingMethodCode() !== null) {
             return new HtmlString('<span data-delivery-preview>'.e(__('orders.delivery_change.refused.method_required')).'</span>');
         }
 
+        $override = self::mayOverridePrice() && $get('override') ? (string) $get('override_price') : null;
+
         try {
-            $plan = app(OrderDeliveryChanger::class)->plan($order, self::priceRequest($get));
+            $plan = app(OrderDeliveryChanger::class)->plan($order, self::priceRequest($get, $override));
         } catch (DeliveryChangeRefusedException $e) {
             return new HtmlString('<span data-delivery-preview>'.e(__('orders.delivery_change.refused.'.$e->reason)).'</span>');
         }
 
-        $difference = $plan->shipping->minorValue() - $order->shipping()->minorValue();
-        $lines = [
-            __('orders.delivery_change.preview.shipping', [
+        $signed = static function (int $difference) use ($order): string {
+            return ($difference > 0 ? '+' : ($difference < 0 ? '−' : '')).self::money(Money::fromMinorUnits(abs($difference), $order->currency()));
+        };
+
+        if ($plan->computed !== null) {
+            $lines = [
+                __('orders.delivery_change.preview.computed', ['price' => self::money($plan->computed)]),
+                __('orders.delivery_change.preview.manual', [
+                    'price' => self::money($plan->shipping),
+                    'difference' => $signed($plan->shipping->minorValue() - $plan->computed->minorValue()),
+                ]),
+            ];
+        } else {
+            $lines = [__('orders.delivery_change.preview.shipping', [
                 'old' => self::money($order->shipping()),
                 'new' => self::money($plan->shipping),
-                'difference' => ($difference > 0 ? '+' : ($difference < 0 ? '−' : '')).self::money(Money::fromMinorUnits(abs($difference), $order->currency())),
-            ]),
-            __('orders.delivery_change.preview.total', ['old' => self::money($order->total()), 'new' => self::money($plan->total)]),
-        ];
+                'difference' => $signed($plan->shipping->minorValue() - $order->shipping()->minorValue()),
+            ])];
+
+            // A quote means the method or the kind changed: the price is calculated again, so a manual one goes.
+            if ($manualNow && $plan->quote !== null) {
+                $lines[] = __('orders.delivery_change.preview.manual_dropped');
+            }
+        }
+
+        $lines[] = __('orders.delivery_change.preview.total', ['old' => self::money($order->total()), 'new' => self::money($plan->total)]);
 
         $pending = array_values(array_filter(
             app(PaymentRepository::class)->findByOrderId((string) $order->id()),
@@ -597,13 +665,25 @@ final class DeliveryChangeDialog
             Notification::make()->title(__('orders.actions.refused_title'))->body($body)->danger()->send();
         };
 
+        $mayOverride = self::mayOverridePrice();
+
+        // The raw state: the fields of a staff member without the permission are hidden, so $data would drop a manual price silently.
+        if (! $mayOverride && ($livewire->mountedActions[array_key_last($livewire->mountedActions)]['data']['override'] ?? false)) {
+            $refuse(__('orders.delivery_change.refused.price_not_allowed'));
+            $action->halt();
+        }
+
         try {
+            $request = self::requestFrom($data);
+            $manual = $request->overridePrice === null ? null : MoneyInput::parse($request->overridePrice, self::order($record)->currency());
+
             app(OrderDeliveryChanger::class)->change(
                 (string) $record->id,
                 (int) ($data['edit_revision'] ?? -1),
-                (int) ($data['expected_minor'] ?? -1),
-                self::requestFrom($data),
+                $manual?->minorValue() ?? (int) ($data['expected_minor'] ?? -1),
+                $request,
                 new DateTimeImmutable,
+                $mayOverride,
             );
         } catch (DeliveryChangeRefusedException $e) {
             if ($e->reason === DeliveryChangeRefusedException::PRICE_CHANGED && $e->price !== null) {

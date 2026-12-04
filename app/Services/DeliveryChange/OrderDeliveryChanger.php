@@ -10,7 +10,9 @@ use App\Hooks\HookEventContext;
 use App\Services\Exceptions\PaymentReceiptUnreconciledException;
 use App\Services\Exceptions\ShippingQuoteRefusedException;
 use App\Services\Exceptions\StaleOrderEditException;
+use App\Rules\PlainText;
 use App\Services\MethodQuote;
+use App\Services\MoneyInput;
 use App\Services\OrderCurrentLinesResolver;
 use App\Services\OrderDeliveryChange;
 use App\Services\OrderEventRecorder;
@@ -39,16 +41,19 @@ use InvalidArgumentException;
 
 /**
  * THE ONE PLACE AN ORDER'S DELIVERY IS CHANGED (order-delivery-edit-design.md §B, COUR-2c stage 3). Separate from OrderEditor: no lines, no
- * stock, no Transaction. Stage 3 covers orders whose payment is NOT settled, always at the computed price.
+ * stock, no Transaction. Orders whose payment is NOT settled only; the price is the computed one, or a manual one staff typed (stage 4a).
  *
  * plan() prices the destination BEFORE any lock (a carrier is never called under one). change() then runs one transaction: lock the order,
  * anonymised / revision / status gates, no live voucher, no issued invoice, reconciled receipts, the point, the previewed price, the payment
  * method, the two revise*() calls, the point row, the pending payment, one history row. Hooks fire after the commit.
  *
- * It checks no permission (the admin action's job) and logs nothing: the history line holds personal data.
+ * Who may open the dialog is the admin action's job; a manual price is refused here too unless the caller says the staff may set one.
+ * It logs nothing: the history line holds personal data.
  */
 final class OrderDeliveryChanger
 {
+    public const REASON_MAX_LENGTH = 255;
+
     public function __construct(
         private readonly OrderRepository $orders,
         private readonly PaymentRepository $payments,
@@ -169,9 +174,30 @@ final class OrderDeliveryChanger
      * The price of the requested delivery. Recalculated only when the method or the delivery kind changes; the same method and kind keep the
      * stored price. A recipient-only correction needs no offer at all (its method may since have been switched off).
      *
-     * @throws DeliveryChangeRefusedException no method for the destination, or the chosen one is not offered
+     * A manual price replaces the computed one, which stays in the plan beside it.
+     *
+     * @throws DeliveryChangeRefusedException no method for the destination, the chosen one is not offered, or the typed price is no amount
      */
     public function plan(Order $order, DeliveryChangeRequest $request): DeliveryChangePlan
+    {
+        $computed = $this->computedPlan($order, $request);
+
+        if ($request->overridePrice === null) {
+            return $computed;
+        }
+
+        $price = MoneyInput::parse($request->overridePrice, $order->currency())
+            ?? throw DeliveryChangeRefusedException::because(DeliveryChangeRefusedException::PRICE_INVALID);
+
+        return new DeliveryChangePlan($price, $this->totalWith($order, $price), $computed->quote, $computed->shipping);
+    }
+
+    private function totalWith(Order $order, Money $shipping): Money
+    {
+        return $order->subtotal()->subtract($order->discount())->add($shipping);
+    }
+
+    private function computedPlan(Order $order, DeliveryChangeRequest $request): DeliveryChangePlan
     {
         $sameService = $this->sameService($order, $request);
 
@@ -193,7 +219,7 @@ final class OrderDeliveryChanger
 
                 $shipping = Money::fromMinorUnits((int) $quote->amountMinor, $order->currency());
 
-                return new DeliveryChangePlan($shipping, $order->subtotal()->subtract($order->discount())->add($shipping), $quote);
+                return new DeliveryChangePlan($shipping, $this->totalWith($order, $shipping), $quote);
             }
         }
 
@@ -203,17 +229,22 @@ final class OrderDeliveryChanger
     // ---- the change --------------------------------------------------------------------------------------------------------------------------
 
     /**
-     * @param  int  $expectedShippingMinor  the delivery price the person saw before saving
+     * @param  int  $expectedShippingMinor  the delivery price the person saw before saving (the manual one, when there is one)
+     * @param  bool  $mayOverridePrice  whether the staff member holds ORDER_DISCOUNT; a manual price without it is refused
      *
      * @throws DeliveryChangeRefusedException
      * @throws StaleOrderEditException
      * @throws OrderNotEditableException an anonymised order
      * @throws InvalidArgumentException the domain refuses the delivery fields
      */
-    public function change(string $orderId, int $expectedRevision, int $expectedShippingMinor, DeliveryChangeRequest $request, DateTimeImmutable $occurredAt): void
+    public function change(string $orderId, int $expectedRevision, int $expectedShippingMinor, DeliveryChangeRequest $request, DateTimeImmutable $occurredAt, bool $mayOverridePrice = false): void
     {
         if (! in_array($request->kind, DeliveryChangeRequest::KINDS, true)) {
             throw new InvalidArgumentException('OrderDeliveryChanger: unknown delivery kind.');
+        }
+
+        if ($request->overridePrice !== null) {
+            $this->assertOverrideAllowed($request, $mayOverridePrice);
         }
 
         $read = $this->orders->findById($orderId) ?? throw new InvalidArgumentException('OrderDeliveryChanger: the order does not exist.');
@@ -225,6 +256,25 @@ final class OrderDeliveryChanger
         DB::transaction(function () use ($orderId, $expectedRevision, $expectedShippingMinor, $request, $occurredAt, $plan): void {
             $this->apply($orderId, $expectedRevision, $expectedShippingMinor, $request, $occurredAt, $plan);
         });
+    }
+
+    private function assertOverrideAllowed(DeliveryChangeRequest $request, bool $mayOverridePrice): void
+    {
+        if (! $mayOverridePrice) {
+            throw DeliveryChangeRefusedException::because(DeliveryChangeRefusedException::PRICE_NOT_ALLOWED);
+        }
+
+        $reason = $this->blank($request->overrideReason)
+            ?? throw DeliveryChangeRefusedException::because(DeliveryChangeRefusedException::PRICE_REASON_REQUIRED);
+
+        $plain = true;
+        (new PlainText)->validate('reason', $reason, static function () use (&$plain): void {
+            $plain = false;
+        });
+
+        if (! $plain || mb_strlen($reason) > self::REASON_MAX_LENGTH) {
+            throw new InvalidArgumentException('OrderDeliveryChanger: the reason for the price is not plain text of at most '.self::REASON_MAX_LENGTH.' characters.');
+        }
     }
 
     private function assertChangeable(Order $order, int $expectedRevision): void
@@ -297,6 +347,9 @@ final class OrderDeliveryChanger
 
         if ($plan->quote !== null) {
             $order->reviseShipping($plan->shipping, $plan->quote->name, $plan->quote->methodId, $plan->quote->courier, $plan->quote->deliveryType, $plan->quote->serviceCode);
+        } elseif ($plan->isOverride()) {
+            // The same method and kind: only the price moves, the method facts stay.
+            $order->reviseShipping($plan->shipping, $order->shippingMethodName(), $order->shippingMethodCode(), $order->shippingCourier(), $order->shippingDeliveryType(), $order->shippingServiceCode());
         }
 
         $clearTracking = $request->clearTrackingNumber && $before['courier'] !== $order->shippingCourier();
@@ -318,6 +371,11 @@ final class OrderDeliveryChanger
         // 8.
         $order->bumpEditRevision();
         $this->orders->save($order);
+
+        // A manual price is marked; a recalculated one (method or kind changed) is not; otherwise the mark stays as it was.
+        if ($plan->isOverride() || ! $sameService) {
+            DB::table('orders')->where('id', $orderId)->update(['shipping_price_is_manual' => $plan->isOverride()]);
+        }
 
         // 9. The point row follows the order.
         if (! $keepRow) {
@@ -347,7 +405,7 @@ final class OrderDeliveryChanger
             type: OrderEventType::DELIVERY_CHANGED,
             fromStatus: null,
             toStatus: null,
-            reason: $this->historyLine($order, $before, $request->note),
+            reason: $this->historyLine($order, $before, $request, $plan),
             transactionId: null,
             occurredAt: $occurredAt,
         );
@@ -364,12 +422,12 @@ final class OrderDeliveryChanger
             oldPointRef: $before['reference'],
             newPointRef: $order->pickupPointReference(),
             oldShippingMinor: $before['shipping']->minorValue(),
-            computedShippingMinor: $order->shipping()->minorValue(),
+            computedShippingMinor: ($plan->computed ?? $order->shipping())->minorValue(),
             newShippingMinor: $order->shipping()->minorValue(),
             oldTotalMinor: $before['total']->minorValue(),
             newTotalMinor: $order->total()->minorValue(),
             currency: $order->currency()->code(),
-            priceOverridden: false,
+            priceOverridden: $plan->isOverride(),
             destinationChanged: $this->destinationFacts($order) !== $before['destination'],
         );
 
@@ -524,7 +582,7 @@ final class OrderDeliveryChanger
     }
 
     /** @param array<string, mixed> $before */
-    private function historyLine(Order $order, array $before, ?string $note): string
+    private function historyLine(Order $order, array $before, DeliveryChangeRequest $request, DeliveryChangePlan $plan): string
     {
         $money = fn (Money $amount): string => $this->formatter->format($amount->decimalValue(), $amount->currency());
         $lines = ['Доставка: '.$before['line'].' → '.$this->describe($order).'.'];
@@ -537,10 +595,11 @@ final class OrderDeliveryChanger
             $lines[] = 'Телефон: '.$before['phone'].' → '.$order->phone().'.';
         }
 
-        $lines[] = 'Цена: '.$money($before['shipping']).' → '.$money($order->shipping()).'. Общо: '.$money($before['total']).' → '.$money($order->total()).'.';
+        $manual = $plan->computed === null ? '' : ' (ръчно, изчислена '.$money($plan->computed).'; причина: '.$this->blank($request->overrideReason).')';
+        $lines[] = 'Цена: '.$money($before['shipping']).' → '.$money($order->shipping()).$manual.'. Общо: '.$money($before['total']).' → '.$money($order->total()).'.';
 
-        if ($this->blank($note) !== null) {
-            $lines[] = 'Бележка: '.$this->blank($note);
+        if ($this->blank($request->note) !== null) {
+            $lines[] = 'Бележка: '.$this->blank($request->note);
         }
 
         return implode("\n", $lines);
