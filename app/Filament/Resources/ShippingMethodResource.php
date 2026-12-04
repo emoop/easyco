@@ -31,6 +31,7 @@ use EasyCo\Shipping\Contracts\ShippingZoneRepository;
 use EasyCo\Shipping\Enums\ShippingDeliveryType;
 use EasyCo\Shipping\Enums\ShippingDestinationScope;
 use EasyCo\Shipping\Enums\ShippingMethodKind;
+use EasyCo\Shipping\Exceptions\InvalidShippingMethodException;
 use EasyCo\Shipping\Persistence\Eloquent\ShippingMethodModel;
 use EasyCo\Shipping\Persistence\Eloquent\ShippingZoneModel;
 use EasyCo\Shipping\ShippingCourier;
@@ -45,6 +46,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
@@ -169,6 +171,11 @@ class ShippingMethodResource extends Resource
     {
         $currency = DefaultCurrency::get()->code();
         $classes = app(ShippingClassRepository::class)->all();
+        // The stored courier names: read at most once per built form, and only when the courier list is asked for.
+        $stored = null;
+        $couriers = static function (?string $current) use (&$stored): array {
+            return static::courierOptions($current, $stored ??= static::storedCouriers());
+        };
         $isMoney = static fn (string $kind): Closure => static fn (Get $get): bool => in_array($get('kind'), [ShippingMethodKind::FLAT->value, ShippingMethodKind::PER_CLASS->value], true);
         $isPerClass = static fn (Get $get): bool => $get('kind') === ShippingMethodKind::PER_CLASS->value;
         // The free-destination box follows the threshold exactly: FLAT / PER_CLASS with a POSITIVE "Free above"
@@ -201,14 +208,31 @@ class ShippingMethodResource extends Resource
             Text::make(__('shipping.methods.facts.zone_fixed'))
                 ->color('gray')->size('sm')
                 ->visible(fn (string $operation): bool => $operation === 'edit'),
-            TextInput::make('name')
-                ->label(__('shipping.methods.fields.name'))
-                ->required()
-                ->maxLength(255),
-            TextInput::make('courier')
-                ->label(__('shipping.methods.fields.courier'))
-                ->maxLength(ShippingCourier::MAX_LENGTH)
-                ->datalist(fn (): array => static::courierSuggestions()),
+            Grid::make(['default' => 1, 'sm' => 2])->schema([
+                TextInput::make('name')
+                    ->label(__('shipping.methods.fields.name'))
+                    ->required()
+                    ->maxLength(255),
+                // COUR-2c stage 2 (order-delivery-edit-design.md §F): a list instead of free typing. The stored value stays a plain name; the one the
+                // form holds is always an option, so no method loses its courier. The writer is still what judges the value.
+                Select::make('courier')
+                    ->label(__('shipping.methods.fields.courier'))
+                    ->options(fn (Get $get): array => $couriers(is_string($get('courier')) ? $get('courier') : null))
+                    ->searchable()
+                    // Filament shows only 50 options unless told otherwise.
+                    ->optionsLimit(10000)
+                    ->createOptionForm([
+                        TextInput::make('name')
+                            ->label(__('shipping.methods.courier_new.name'))
+                            ->required()
+                            ->validationMessages(['required' => __('shipping.methods.courier_new.required')])
+                            ->rules([fn (): Closure => static::courierNameRule()]),
+                    ])
+                    ->createOptionAction(fn (Action $action): Action => $action
+                        ->label(__('shipping.methods.courier_new.action'))
+                        ->modalHeading(__('shipping.methods.courier_new.action')))
+                    ->createOptionUsing(fn (array $data): string => static::newCourierName((string) $data['name'], $couriers(null))),
+            ]),
             Text::make(__('shipping.methods.facts.grouping'))->color('gray')->size('sm'),
             // ONE field for where the method delivers (owner decision, stage 6d2). `delivers_to` is a UI value only —
             // no column, no domain concept — and becomes the stored (delivery-type label, destination scope) pair in
@@ -308,22 +332,87 @@ class ShippingMethodResource extends Resource
         ]);
     }
 
-    /**
-     * The couriers already used in the store, for the form's datalist: ONE distinct read on the form page only, at
-     * most 50, in alphabetical order. A new name typed there simply starts a new group.
-     *
-     * @return list<string>
-     */
-    public static function courierSuggestions(): array
+    /** @return list<string> every courier name stored on a method, each distinct spelling once, in alphabetical order */
+    public static function storedCouriers(): array
     {
         return ShippingMethodModel::query()
             ->whereNotNull('courier')
             ->distinct()
             ->orderBy('courier')
-            ->limit(50)
             ->pluck('courier')
             ->map(static fn ($courier): string => (string) $courier)
             ->all();
+    }
+
+    /**
+     * The «Куриер» choices: the stored names and the installed couriers' names (in the store's language, which the admin runs in), ONE per courier.
+     * The first spelling met wins: the form's current value, then the stored ones, then the installed names.
+     *
+     * @param  list<string>  $stored
+     * @return array<string, string> name => name
+     */
+    public static function courierOptions(?string $current, array $stored): array
+    {
+        $installed = array_map(static fn ($descriptor): string => CourierDirectory::label($descriptor->code()), app(CourierDirectory::class)->installed());
+        $names = [];
+
+        foreach ([$current, ...$stored, ...$installed] as $name) {
+            $key = static::courierKey($name);
+
+            if ($key !== null) {
+                $names[$key] ??= $name;
+            }
+        }
+
+        $names = array_values($names);
+        natcasesort($names);
+
+        return array_combine($names, $names);
+    }
+
+    /** When two names are the same courier: an installed one in any spelling canonicalCode() knows, else ShippingCourier's group key. */
+    private static function courierKey(?string $name): ?string
+    {
+        $key = ShippingCourier::key($name);
+
+        if ($key === null) {
+            return null;
+        }
+
+        $directory = app(CourierDirectory::class);
+        $code = (string) $directory->canonicalCode($name);
+
+        return $directory->descriptor($code) === null ? 'name:'.$key : 'code:'.$code;
+    }
+
+    /**
+     * What «Добави нов куриер» puts in the field: the typed name, trimmed — or the listed spelling when the list already has that courier.
+     *
+     * @param  array<string, string>  $options
+     */
+    private static function newCourierName(string $typed, array $options): string
+    {
+        $name = (string) ShippingCourier::normalize($typed);
+
+        foreach ($options as $listed) {
+            if (static::courierKey($listed) === static::courierKey($name)) {
+                return $listed;
+            }
+        }
+
+        return $name;
+    }
+
+    /** A new name must be one ShippingCourier::normalize() takes (an empty one is the field's `required`). */
+    private static function courierNameRule(): Closure
+    {
+        return static function (string $attribute, mixed $value, Closure $fail): void {
+            try {
+                ShippingCourier::normalize((string) $value);
+            } catch (InvalidShippingMethodException) {
+                $fail(__('shipping.methods.courier_new.invalid', ['max' => ShippingCourier::MAX_LENGTH]));
+            }
+        };
     }
 
     /** @return array<string, string> the ONE "Delivers to" Select's five options (owner decision, stage 6d2). */

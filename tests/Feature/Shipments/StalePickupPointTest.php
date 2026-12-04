@@ -6,6 +6,7 @@ use App\Orders\OrderAttention;
 use App\Services\OrderDeliveryChange;
 use App\Services\OrderEditor;
 use App\Services\OrderPromotionCodeChange;
+use App\Services\OrderStatusChanger;
 use App\Shipments\ShipmentResult;
 use App\Shipments\ShipmentService;
 use DateTimeImmutable;
@@ -119,20 +120,48 @@ class StalePickupPointTest extends TestCase
     public function test_an_edit_committed_between_building_the_draft_and_writing_the_attempt_refuses_the_voucher(): void
     {
         $orderId = $this->order();
+        $inner = $this->raceAfterTheDraft(fn () => $this->editDelivery($orderId, ['recipientFirstName' => 'Maria']));
+
+        $this->assertRefusedWithoutACall($this->create($orderId), ShipmentResult::REFUSAL_ORDER_CHANGED);
+        $this->assertNull($inner->findLiveByOrderId($orderId));
+        $this->assertSame('Maria', app(OrderRepository::class)->findById($orderId)->recipientFirstName(), 'the edit stands');
+
+        // The next try reads the edited order and goes through, with the new name.
+        $this->gateway->answerCreate(FakeVoucherGateway::created());
+        $this->assertSame(ShipmentResult::CREATED, $this->create($orderId)->kind);
+        $this->assertStringStartsWith('Maria', $this->gateway->creates[0]->recipientName);
+    }
+
+    public function test_an_order_cancelled_between_building_the_draft_and_writing_the_attempt_gets_no_voucher(): void
+    {
+        $orderId = $this->order();
+        $inner = $this->raceAfterTheDraft(fn () => app(OrderStatusChanger::class)->cancel($orderId, new DateTimeImmutable));
+
+        $this->assertRefusedWithoutACall($this->create($orderId), ShipmentResult::REFUSAL_ORDER_NOT_CONFIRMED);
+        $this->assertSame(OrderStatus::CANCELLED, app(OrderRepository::class)->findById($orderId)->status(), 'the cancel stands');
+        $this->assertNull($inner->findLiveByOrderId($orderId), 'nothing for VoucherAutoCancel to cancel');
+        $this->assertSame([], $this->gateway->cancels);
+    }
+
+    /**
+     * create() asks for the next attempt number once AFTER the draft is built and BEFORE the attempt's transaction: `$meanwhile` lands exactly there.
+     * Returns the real repository.
+     */
+    private function raceAfterTheDraft(\Closure $meanwhile): ShipmentRepository
+    {
         $inner = app(ShipmentRepository::class);
 
-        // create() asks for the next attempt number once AFTER the draft is built and BEFORE the attempt's transaction: the edit lands exactly there.
-        $racing = new class($inner, fn () => $this->editDelivery($orderId, ['recipientFirstName' => 'Maria'])) implements ShipmentRepository
+        $racing = new class($inner, $meanwhile) implements ShipmentRepository
         {
-            private bool $edited = false;
+            private bool $raced = false;
 
-            public function __construct(private readonly ShipmentRepository $inner, private readonly \Closure $edit) {}
+            public function __construct(private readonly ShipmentRepository $inner, private readonly \Closure $meanwhile) {}
 
             public function nextAttemptFor(string $orderId): int
             {
-                if (! $this->edited) {
-                    $this->edited = true;
-                    ($this->edit)();
+                if (! $this->raced) {
+                    $this->raced = true;
+                    ($this->meanwhile)();
                 }
 
                 return $this->inner->nextAttemptFor($orderId);
@@ -160,14 +189,7 @@ class StalePickupPointTest extends TestCase
         };
         $this->app->instance(ShipmentRepository::class, $racing);
 
-        $this->assertRefusedWithoutACall($this->create($orderId), ShipmentResult::REFUSAL_ORDER_CHANGED);
-        $this->assertNull($inner->findLiveByOrderId($orderId));
-        $this->assertSame('Maria', app(OrderRepository::class)->findById($orderId)->recipientFirstName(), 'the edit stands');
-
-        // The next try reads the edited order and goes through, with the new name.
-        $this->gateway->answerCreate(FakeVoucherGateway::created());
-        $this->assertSame(ShipmentResult::CREATED, $this->create($orderId)->kind);
-        $this->assertStringStartsWith('Maria', $this->gateway->creates[0]->recipientName);
+        return $inner;
     }
 
     public function test_the_refusal_has_its_sentence_in_both_languages(): void

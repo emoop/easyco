@@ -22,7 +22,7 @@ use Tests\Concerns\BuildsShippingZones;
 use Tests\TestCase;
 
 /**
- * Stage 5f: the courier and delivery type on the methods screens — the two form fields with the datalist of the
+ * Stage 5f: the courier and delivery type on the methods screens — the two form fields with the list of the
  * couriers already used, the list columns, the pickup-point convenience, the summary text ("Econt · to office") and
  * the "Try it" result grouped by courier. The existing 5d pins are untouched.
  */
@@ -145,29 +145,97 @@ class ShippingMethodGroupingResourceTest extends TestCase
         $this->assertStringContainsString('Методът доставя до адрес, офис и автомат.', html_entity_decode(Livewire::test(CreateShippingMethod::class)->html()));
     }
 
-    public function test_the_datalist_offers_the_couriers_in_use_once_escaped_and_capped_at_fifty(): void
+    public function test_the_courier_list_holds_the_installed_and_the_stored_names_once_each(): void
     {
         $zone = (string) $this->zone('Z', 0)->id();
-        $this->grouped($zone, 'A', 'Econt', ShippingDeliveryType::OFFICE, 0);
-        $this->grouped($zone, 'B', 'econt', ShippingDeliveryType::ADDRESS, 1);
-        $this->grouped($zone, 'C', '"><script>alert(1)</script>', null, 2);
+        $this->grouped($zone, 'A', 'Acme', ShippingDeliveryType::OFFICE, 0);
+        $this->grouped($zone, 'B', 'acme', ShippingDeliveryType::ADDRESS, 1);
+        $this->grouped($zone, 'C', 'Спиди', null, 2);
         $this->grouped($zone, 'D', null, null, 3);
-        $this->actingAsStaff('Administrator');
 
-        $html = Livewire::test(CreateShippingMethod::class)->html();
+        $options = array_keys(ShippingMethodResource::courierOptions(null, ShippingMethodResource::storedCouriers()));
 
-        $this->assertStringNotContainsString('<script>alert(1)</script>', $html);
-        $this->assertStringContainsString('&lt;script&gt;alert(1)&lt;/script&gt;', $html);
-        $this->assertSame(['"><script>alert(1)</script>', 'Econt'], ShippingMethodResource::courierSuggestions(), 'distinct (case-insensitively), alphabetical, no empty');
+        $this->assertEqualsCanonicalizing(['Acme', 'Спиди', 'Econt', 'BOX NOW'], array_map(static fn (string $name): string => $name === 'acme' ? 'Acme' : $name, $options));
+        $this->assertNotContains('Speedy', $options, 'an installed courier stored under another spelling is listed once, as stored');
 
-        for ($i = 1; $i <= 70; $i++) {
+        // the method's own spelling is the one offered while it is the current value, even one nobody else stores
+        $current = array_keys(ShippingMethodResource::courierOptions('speedy', ShippingMethodResource::storedCouriers()));
+        $this->assertContains('speedy', $current);
+        $this->assertNotContains('Спиди', $current);
+        $this->assertContains('Gone Courier', array_keys(ShippingMethodResource::courierOptions('Gone Courier', [])));
+    }
+
+    public function test_the_courier_list_is_not_capped_and_escapes_a_stored_name(): void
+    {
+        $zone = (string) $this->zone('Z', 0)->id();
+        $this->grouped($zone, 'A', '"><script>alert(1)</script>', null, 0);
+
+        for ($i = 1; $i <= 60; $i++) {
             $this->grouped($zone, "M{$i}", sprintf('Courier %03d', $i), null, 10 + $i);
         }
 
-        $this->assertCount(50, ShippingMethodResource::courierSuggestions());
+        $this->actingAsStaff('Administrator');
+
+        $page = Livewire::test(CreateShippingMethod::class);
+
+        $this->assertStringNotContainsString('<script>alert(1)</script>', $page->html());
+        $this->assertCount(61 + 3, ShippingMethodResource::courierOptions(null, ShippingMethodResource::storedCouriers()));
     }
 
-    public function test_the_datalist_is_one_distinct_read_on_the_form_page_only(): void
+    public function test_a_stored_free_text_courier_survives_opening_and_saving_the_form_unchanged(): void
+    {
+        $zone = (string) $this->zone('Z', 0)->id();
+        $method = $this->grouped($zone, 'A', 'My own van', ShippingDeliveryType::ADDRESS, 0);
+        $this->grouped($zone, 'B', 'speedy', ShippingDeliveryType::ADDRESS, 1);
+        $this->actingAsStaff('Administrator');
+
+        foreach (DB::table('shipping_methods')->orderBy('id')->pluck('courier', 'id') as $id => $courier) {
+            Livewire::test(EditShippingMethod::class, ['record' => $id])
+                ->assertFormSet(['courier' => $courier])
+                ->call('save')
+                ->assertHasNoFormErrors();
+
+            $this->assertSame($courier, DB::table('shipping_methods')->where('id', $id)->value('courier'));
+        }
+
+        $this->assertSame('My own van', DB::table('shipping_methods')->where('id', $method->id())->value('courier'));
+    }
+
+    public function test_a_new_courier_is_added_in_the_form_and_saved_and_a_listed_one_keeps_its_spelling(): void
+    {
+        $zone = (string) $this->zone('Z', 0)->id();
+        $this->actingAsStaff('Administrator');
+
+        Livewire::test(CreateShippingMethod::class)
+            ->fillForm(['zone_id' => $zone, 'name' => 'X', 'kind' => 'flat', 'price' => '1'])
+            ->callFormComponentAction('courier', 'createOption', data: ['name' => '  My own van '])
+            ->assertHasNoFormComponentActionErrors()
+            ->assertFormSet(['courier' => 'My own van'])
+            ->callFormComponentAction('courier', 'createOption', data: ['name' => 'spEEdy'])
+            ->assertFormSet(['courier' => 'Speedy'])
+            ->callFormComponentAction('courier', 'createOption', data: ['name' => 'Other van'])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame('Other van', DB::table('shipping_methods')->value('courier'));
+    }
+
+    public function test_an_empty_or_invalid_new_courier_name_is_refused(): void
+    {
+        $this->zone('Z', 0);
+        $this->actingAsStaff('Administrator');
+
+        foreach (['', '   ', str_repeat('x', 101), "Eco\x07nt", "Eco\u{202E}nt"] as $name) {
+            Livewire::test(CreateShippingMethod::class)
+                ->callFormComponentAction('courier', 'createOption', data: ['name' => $name])
+                ->assertHasFormComponentActionErrors(['name'])
+                ->assertFormSet(['courier' => null]);
+        }
+
+        $this->assertSame('Въведете име на куриера.', __('shipping.methods.courier_new.required', [], 'bg'));
+    }
+
+    public function test_the_stored_couriers_are_one_distinct_read_on_the_form_page_only(): void
     {
         $zone = (string) $this->zone('Z', 0)->id();
         $this->grouped($zone, 'A', 'Econt', ShippingDeliveryType::OFFICE, 0);
@@ -185,7 +253,7 @@ class ShippingMethodGroupingResourceTest extends TestCase
             return $reads;
         };
 
-        $this->assertSame(0, $count(ListShippingMethods::class), 'the list page never reads the suggestions');
+        $this->assertSame(0, $count(ListShippingMethods::class), 'the list page never reads the couriers');
         $this->assertSame(1, $count(CreateShippingMethod::class));
     }
 
