@@ -347,7 +347,8 @@ final class DesignPreviewController extends Controller
     /** The custom colours of these sections' / slots' containers, or null when they set none. @param list<array<string, mixed>> $list */
     private function containerStylesheet(array $list): ?string
     {
-        $rules = \App\Storefront\Home\ContainerBlock::rules(\App\Storefront\Home\ContainerBlock::settingsIn($list));
+        $overrides = \App\Storefront\Header\AppearanceRecompiler::overrides(app(\App\Settings\Contracts\SiteSettingsRepository::class));
+        $rules = app(AppearanceCompiler::class)->containerRules(\App\Storefront\Home\ContainerBlock::settingsIn($list), $overrides);
 
         return $rules === [] ? null : $this->write(app(AppearanceCompiler::class)->css([], containerRules: $rules));
     }

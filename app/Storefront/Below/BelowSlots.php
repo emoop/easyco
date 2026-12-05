@@ -6,7 +6,6 @@ use App\Storefront\Content\ContentTemplate;
 use App\Storefront\Design\FieldKinds;
 use App\Storefront\Home\ContainerBlock;
 use App\Storefront\Home\HomeCatalog;
-use Illuminate\Support\Facades\Log;
 
 /**
  * P4: the slots BELOW the main area of the product page («Дизайн» → «Под галерията»): ONE template for every product page, an ordered list of at most MAX slots.
@@ -105,7 +104,7 @@ final class BelowSlots
                 str_ends_with($at, '.heading') || $failed = true;
             });
             // DES-CONT: a container with anything wrong in it is left out WHOLE, and said so in the log
-            ($failed || $one === null) && is_array($slot) && ($slot['type'] ?? null) === ContainerBlock::TYPE && Log::warning('An invalid stored container was left out of the product page.');
+            ($failed || $one === null) && is_array($slot) && ($slot['type'] ?? null) === ContainerBlock::TYPE && \App\Storefront\Home\ContainerLog::once('below', $slot, 'An invalid stored container was left out of the product page.');
             $failed || $one === null || $clean[] = $one;
         }
 

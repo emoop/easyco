@@ -207,6 +207,7 @@ class DesignContainerTest extends TestCase
             trim((string) preg_replace('/\s+/', ' ', $m[0] ?? '')),
         );
         $this->assertStringNotContainsString('sf-ct', $html);
+        $this->assertStringContainsString('<main class="sf-main">', $html);
     }
 
     public function test_a_published_container_is_printed_with_classes_and_its_colour_in_the_stylesheet(): void
@@ -214,7 +215,7 @@ class DesignContainerTest extends TestCase
         $this->publish(self::layout(self::container([self::heading('Inside')], ['bg' => 'custom', 'bg_custom' => '#AABBCC', 'bg_dark' => '#112233', 'line_bottom' => true, 'line_bottom_size' => '3'])));
 
         $html = $this->get('/')->assertOk()->getContent();
-        $this->assertStringContainsString('sf-hp-container sf-ct sf-ct-has-bg sf-ct-bg-aabbcc sf-ct-bgd-112233 sf-ct-py-s sf-ct-px-default sf-ct-lb sf-ct-lbw-3 sf-ct-lbc-p-border', $html);
+        $this->assertStringContainsString('sf-hp-container sf-ct sf-ct-has-bg sf-ct-bg-aabbcc sf-ct-bgd-112233 sf-ct-ink sf-ct-tx-dark sf-ct-txd-light sf-ct-py-s sf-ct-px-default sf-ct-lb sf-ct-lbw-3 sf-ct-lbc-p-border', $html);
         $this->assertStringContainsString('Inside', $html);
         $this->assertDoesNotMatchRegularExpression('/<main.*\sstyle=.*<\/main>/s', $html);
 
@@ -250,7 +251,110 @@ class DesignContainerTest extends TestCase
         $this->assertStringContainsString('Kept', $html);
         $this->assertStringNotContainsString('Broken', $html);
         $this->assertStringNotContainsString('sf-hp-container', $html);
-        Log::shouldHaveReceived('warning');
+        // DES-CONT.1: the second view says nothing new
+        $this->get('/')->assertOk();
+        Log::shouldHaveReceived('warning')->once();
+    }
+
+    /** @return list<string> the text classes of a container with these settings */
+    private static function textClasses(array $settings): array
+    {
+        return array_values(array_filter(explode(' ', ContainerBlock::classes($settings)), static fn (string $c): bool => $c === 'sf-ct-ink' || str_starts_with($c, 'sf-ct-tx')));
+    }
+
+    public function test_the_text_colour_of_every_choice(): void
+    {
+        $light = ['bg' => 'custom', 'bg_custom' => '#f0f0f0'];
+        $dark = ['bg' => 'custom', 'bg_custom' => '#102040'];
+
+        $this->assertSame([], self::textClasses([]));
+        $this->assertSame(['sf-ct-ink', 'sf-ct-tx-dark'], self::textClasses($light));
+        $this->assertSame(['sf-ct-ink', 'sf-ct-tx-light'], self::textClasses($dark));
+        $this->assertSame(['sf-ct-ink', 'sf-ct-tx-dark', 'sf-ct-txd-light'], self::textClasses($light + ['bg_dark' => '#000000']));
+        $this->assertSame(['sf-ct-ink', 'sf-ct-tx-light', 'sf-ct-txd-dark'], self::textClasses($dark + ['bg_dark' => '#ffffff']));
+        $this->assertSame(['sf-ct-ink', 'sf-ct-tx-p-accent'], self::textClasses(['bg' => 'accent']));
+        // an explicit choice stays, in both themes, with or without a background
+        $this->assertSame(['sf-ct-ink', 'sf-ct-tx-light'], self::textClasses($light + ['text_color' => 'light', 'bg_dark' => '#ffffff']));
+        $this->assertSame(['sf-ct-ink', 'sf-ct-tx-dark'], self::textClasses(['text_color' => 'dark']));
+
+        foreach (['red', '#ffffff'] as $bad) {
+            $box = self::container([], ['text_color' => $bad]);
+            $this->assertNotSame([], HomeValidator::validate(self::layout($box))[1]);
+            $this->assertNotSame([], BelowSlots::validate(['slots' => [$box + ['heading' => '']]])[1]);
+        }
+    }
+
+    public function test_a_theme_colour_gets_its_text_rule_when_the_stylesheet_is_compiled(): void
+    {
+        $compiler = app(AppearanceCompiler::class);
+        $boxes = [['bg' => 'accent']];
+
+        $this->assertSame([], $compiler->containerRules($boxes, []), 'the default colours are in storefront.css');
+        $this->assertSame(['.sf-ct-tx-p-accent{--sf-ct-ink:var(--sf-ct-dark-ink,#171717)}'], $compiler->containerRules($boxes, ['appearance.color.accent' => '#ffee00']));
+        $rules = $compiler->containerRules($boxes, ['appearance.color.accent' => '#220000', 'appearance.color.text' => '#223344']);
+        $this->assertSame(['.sf-ct{--sf-ct-dark-ink:#223344}', '.sf-ct-tx-p-accent{--sf-ct-ink:#ffffff}'], $rules);
+
+        foreach ($rules as $rule) {
+            $this->assertTrue(ContainerBlock::isValidRule($rule), $rule);
+            $this->assertFalse(ContainerBlock::isValidRule($rule.'body{display:none}'));
+            $this->assertFalse(ContainerBlock::isValidRule($rule."\n"));
+        }
+
+        $this->assertFalse(ContainerBlock::isValidRule('.sf-ct-tx-p-accent{--sf-ct-ink:red}'));
+
+        // a theme save recompiles it for the PUBLISHED containers
+        $this->publish(self::layout(self::container([self::heading('A')], ['bg' => 'accent'])));
+        $settings = app(SiteSettingsRepository::class);
+        $settings->set('appearance.color.accent', '#ffee00');
+        app(\App\Storefront\Header\AppearanceRecompiler::class)->run($settings);
+        $css = implode('', array_map(static fn (string $f): string => (string) Storage::disk('public')->get($f), Storage::disk('public')->files(AppearanceCompiler::DIRECTORY)));
+        $this->assertStringContainsString('.sf-ct-tx-p-accent{--sf-ct-ink:var(--sf-ct-dark-ink,#171717)}', $css);
+    }
+
+    public function test_the_phone_side_padding_is_never_less_than_the_pages(): void
+    {
+        $css = str_replace("\r\n", "\n", (string) file_get_contents(resource_path('css/storefront.css')));
+        [$base, $desktop] = explode('@media (min-width: 48rem)', substr($css, strpos($css, '.sf-ct-px-0 {')), 2);
+
+        foreach (['2', '4', '6', '8'] as $n) {
+            $this->assertStringContainsString(".sf-ct-px-{$n} { --sf-ct-px: max(var(--sf-page-pad), {$n}%); }", $base);
+            $this->assertStringContainsString(".sf-ct-px-{$n} { --sf-ct-px: {$n}%; }", $desktop);
+        }
+
+        $this->assertStringContainsString('.sf-ct-px-0 { --sf-ct-px: 0%; }', $base);
+    }
+
+    public function test_a_first_or_last_container_takes_the_pages_padding_away(): void
+    {
+        $box = static fn (array $settings = []): array => self::container([self::heading('In')], $settings + ['bg' => 'primary']);
+        $main = function (array ...$sections): string {
+            $this->publish(self::layout(...$sections));
+            preg_match('/<main class="([^"]*)">/', $this->get('/')->assertOk()->getContent(), $m);
+
+            return $m[1];
+        };
+
+        $this->assertSame('sf-main sf-flush-t-d sf-flush-t-m', $main($box(), self::heading('B')));
+        $this->assertSame('sf-main sf-flush-b-d sf-flush-b-m', $main(self::heading('A'), $box()));
+        $this->assertSame('sf-main sf-flush-t-d sf-flush-b-d sf-flush-t-m sf-flush-b-m', $main($box()));
+        $this->assertSame('sf-main', $main(self::heading('A'), $box(), self::heading('B')));
+        // neither a background nor a line on that side
+        $this->assertSame('sf-main', $main($box(['bg' => 'none']), self::heading('B')));
+        $this->assertSame('sf-main sf-flush-t-d sf-flush-t-m', $main($box(['bg' => 'none', 'line_top' => true]), self::heading('B')));
+        // hidden on a phone: the phone's page keeps its padding
+        $this->assertSame('sf-main sf-flush-t-d', $main($box(['phone' => false]), self::heading('B')));
+        // hidden on a phone, and the next container is the first one there: it loses its top margin there too
+        $this->assertSame('sf-main sf-flush-t-d sf-flush-b-d sf-flush-t-m sf-flush-b-m', $main($box(['phone' => false]), $box()));
+        $this->assertMatchesRegularExpression('/sf-hp-container [^"]* sf-ct-top-m"/', $this->get('/')->getContent());
+    }
+
+    public function test_the_publish_notices_exist_for_every_zone(): void
+    {
+        foreach (['bg', 'en'] as $locale) {
+            foreach (array_keys(DesignScreen::ZONES) as $zone) {
+                $this->assertTrue(\Illuminate\Support\Facades\Lang::hasForLocale('design.notices.published_'.$zone, $locale), "{$locale} {$zone}");
+            }
+        }
     }
 
     public function test_a_container_costs_no_query_of_its_own_and_its_blocks_are_compiled(): void

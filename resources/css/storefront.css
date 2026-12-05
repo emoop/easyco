@@ -7828,12 +7828,12 @@ html[data-theme='dark'] .sf-cc-switch[aria-checked='true']::after {
 .sf-ct-py-s { padding-block: 1rem; }
 .sf-ct-py-m { padding-block: 2rem; }
 .sf-ct-py-l { padding-block: 3rem; }
-/* the side padding in % of the width: on a phone half of it, so the text does not get narrow */
+/* the side padding in % of the width: on a phone never less than the page's own padding; 0 % is edge to edge on purpose */
 .sf-ct-px-0 { --sf-ct-px: 0%; }
-.sf-ct-px-2 { --sf-ct-px: 1%; }
-.sf-ct-px-4 { --sf-ct-px: 2%; }
-.sf-ct-px-6 { --sf-ct-px: 3%; }
-.sf-ct-px-8 { --sf-ct-px: 4%; }
+.sf-ct-px-2 { --sf-ct-px: max(var(--sf-page-pad), 2%); }
+.sf-ct-px-4 { --sf-ct-px: max(var(--sf-page-pad), 4%); }
+.sf-ct-px-6 { --sf-ct-px: max(var(--sf-page-pad), 6%); }
+.sf-ct-px-8 { --sf-ct-px: max(var(--sf-page-pad), 8%); }
 @media (min-width: 48rem) {
     .sf-ct-px-2 { --sf-ct-px: 2%; }
     .sf-ct-px-4 { --sf-ct-px: 4%; }
@@ -7882,4 +7882,39 @@ html[data-theme='dark'] .sf-cc-switch[aria-checked='true']::after {
 }
 @media (min-width: 48rem) {
     .sf-hp-section.sf-ct-hide-d, .sf-below-container.sf-ct-hide-d { display: none; }
+}
+
+/* ===== DES-CONT.1: the container's text colour. «dark» is the theme's text colour of the LIGHT theme (it stays dark in the dark theme), «light» is white. A palette background with a text token of its own
+   uses it; the other four are the defaults here, a changed theme colour gets its rule in the token stylesheet. */
+.sf-ct-ink { color: var(--sf-ct-ink); }
+.sf-ct-tx-dark { --sf-ct-ink: var(--sf-ct-dark-ink, #171717); }
+.sf-ct-tx-light { --sf-ct-ink: #ffffff; }
+.sf-ct-tx-p-background { --sf-ct-ink: var(--sf-text, #171717); }
+.sf-ct-tx-p-primary { --sf-ct-ink: var(--sf-on-primary, #ffffff); }
+.sf-ct-tx-p-header-bg { --sf-ct-ink: var(--sf-header-text, #171717); }
+.sf-ct-tx-p-footer-bg { --sf-ct-ink: var(--sf-footer-text, #737373); }
+.sf-ct-tx-p-text, .sf-ct-tx-p-muted, .sf-ct-tx-p-accent { --sf-ct-ink: #ffffff; }
+.sf-ct-tx-p-border { --sf-ct-ink: var(--sf-ct-dark-ink, #171717); }
+/* the dark theme's palette is fixed, so its four are too; then a separate dark background decides again */
+html[data-theme='dark'] .sf-ct-tx-p-text, html[data-theme='dark'] .sf-ct-tx-p-muted, html[data-theme='dark'] .sf-ct-tx-p-accent { --sf-ct-ink: var(--sf-ct-dark-ink, #171717); }
+html[data-theme='dark'] .sf-ct-tx-p-border { --sf-ct-ink: #ffffff; }
+html[data-theme='dark'] .sf-ct-txd-dark { --sf-ct-ink: var(--sf-ct-dark-ink, #171717); }
+html[data-theme='dark'] .sf-ct-txd-light { --sf-ct-ink: #ffffff; }
+/* what has a colour of its own inside takes the container's; product cards keep their own look */
+.sf-ct-ink :is(.sf-hp-heading-text, .sf-hp-tile-link, .sf-ptab-label, .sf-ptab-panel) { color: inherit; }
+.sf-ct-ink :is(.sf-hp-html, .sf-hb, .sf-ptab-panel) :is(h2, h3, h4, a) { color: inherit; }
+.sf-ct-ink .sf-hp-line { border-color: currentcolor; }
+.sf-ct-ink .sf-card { color: var(--sf-text, #171717); }
+/* ===== DES-CONT.1: a first / last container reaches the header / footer (server-side classes on <main>, per device) */
+@media (max-width: 47.999rem) {
+    .sf-main.sf-flush-t-m { padding-top: 0; }
+    .sf-main.sf-flush-b-m { padding-bottom: 0; }
+    .sf-main.sf-flush-b-m + .sf-footer { margin-top: 0; }
+    .sf-hp-section.sf-ct-top-m { margin-top: 0; }
+}
+@media (min-width: 48rem) {
+    .sf-main.sf-flush-t-d { padding-top: 0; }
+    .sf-main.sf-flush-b-d { padding-bottom: 0; }
+    .sf-main.sf-flush-b-d + .sf-footer { margin-top: 0; }
+    .sf-hp-section.sf-ct-top-d { margin-top: 0; }
 }

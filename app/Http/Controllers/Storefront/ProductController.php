@@ -68,22 +68,26 @@ final class ProductController extends Controller
         $measurements = $usesSections && \App\Storefront\Sections\SectionMeasurements::isUsed($definitions, $rows['hidden']) ? app(\App\Storefront\Sections\SectionMeasurements::class)->html((string) $product->id, $product->name) : null;
         $sections = $usesSections ? \App\Storefront\Sections\SectionResolver::resolve($definitions, $rows['texts'], $description, $rows['hidden'], $meta, $context, $measurements) : [];
 
+        // P4: the slots below the main area («Под галерията»): null = nothing (no query, no markup)
+        $below = \App\Storefront\Below\BelowView::forProduct(
+            $belowCompiled,
+            $context,
+            static fn (string $source, ?int $entity, string $sort, int $count, string $sizes): array => $reader->homeProducts($source, $entity, $sort, $count, $sizes, null, (int) $product->id, (int) $product->id),
+            $appearance->catalogGapX(),
+            $appearance->catalogColumns()['phone'],
+            $sections,
+        );
+
         return view('storefront.product', [
+            // DES-CONT.1: a last container below the gallery reaches the footer
+            'sfMainClass' => \App\Storefront\Home\ContainerBlock::edges($below ?? [], false)[0],
             'product' => $product,
             'categories' => $reader->categoryTree(),
             'seo' => $seo->forProduct($product),
             'gallerySettings' => GallerySettings::fromRepository($settings),
             'summary' => $summary,
             'sections' => $sections,
-            // P4: the slots below the main area («Под галерията»): null = nothing (no query, no markup)
-            'below' => \App\Storefront\Below\BelowView::forProduct(
-                $belowCompiled,
-                $context,
-                static fn (string $source, ?int $entity, string $sort, int $count, string $sizes): array => $reader->homeProducts($source, $entity, $sort, $count, $sizes, null, (int) $product->id, (int) $product->id),
-                $appearance->catalogGapX(),
-                $appearance->catalogColumns()['phone'],
-                $sections,
-            ),
+            'below' => $below,
         ]);
     }
 }

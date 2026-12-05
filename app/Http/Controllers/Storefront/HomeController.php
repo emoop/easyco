@@ -38,8 +38,16 @@ final class HomeController extends Controller
             // HP-4: the product grids are read NOW (prices, stock and visibility change): one card read each, no count
             $sections = HomeView::fill($sections, static fn (string $source, ?int $entity, string $sort, int $count, string $sizes): array => $reader->homeProducts($source, $entity, $sort, $count, $sizes), $appearance->catalogGapX(), $appearance->catalogColumns()['phone']);
 
+            // DES-CONT.1: a first / last container reaches the header / footer
+            [$mainClass, $first] = \App\Storefront\Home\ContainerBlock::edges($sections['items']);
+
+            foreach ($first as $device => $index) {
+                $sections['items'][$index]['class'] .= ' sf-ct-top-'.$device;
+            }
+
             return view('storefront.home_sections', [
                 'sections' => $sections,
+                'sfMainClass' => $mainClass,
                 'seo' => $seo->forHome(route('storefront.home', [], false)),
             ]);
         }

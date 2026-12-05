@@ -14,10 +14,11 @@ use App\Storefront\Appearance\StorefrontAppearance;
  */
 final class AppearanceRecompiler
 {
-    public function run(SiteSettingsRepository $settings): void
+    /** The stored appearance values that differ from their defaults (valid ones only). @return array<string, string> */
+    public static function overrides(SiteSettingsRepository $settings): array
     {
         $defaults = AppearanceSettings::defaults();
-        $stored = $settings->getMany([...array_keys($defaults), AppearanceSettings::COMPILED_KEY]);
+        $stored = $settings->getMany(array_keys($defaults));
         $overrides = [];
 
         foreach ($defaults as $key => $default) {
@@ -27,6 +28,14 @@ final class AppearanceRecompiler
                 $overrides[$key] = strtolower($value);
             }
         }
+
+        return $overrides;
+    }
+
+    public function run(SiteSettingsRepository $settings): void
+    {
+        $stored = $settings->getMany([AppearanceSettings::COMPILED_KEY]);
+        $overrides = self::overrides($settings);
 
         $previous = StorefrontAppearance::build([AppearanceSettings::COMPILED_KEY => $stored[AppearanceSettings::COMPILED_KEY] ?? null])['compiled']['hash'] ?? null;
         $compiled = app(AppearanceCompiler::class)->compile($overrides, $previous);

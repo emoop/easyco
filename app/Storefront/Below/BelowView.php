@@ -54,7 +54,7 @@ final class BelowView
             if ($slot['type'] === ContainerBlock::TYPE) {
                 $inside = self::slots($slot['children'] ?? [], $compiled, $context, $read, $gapX, $phoneColumns, $sections);
 
-                $inside === [] || $out[] = ['container' => ContainerBlock::classes($slot['settings'] ?? []), 'slots' => $inside, 'heading' => ($slot['heading'] ?? '') === '' ? null : $slot['heading']];
+                $inside === [] || $out[] = ['type' => ContainerBlock::TYPE, 'settings' => $slot['settings'] ?? [], 'container' => ContainerBlock::classes($slot['settings'] ?? []), 'slots' => $inside, 'heading' => ($slot['heading'] ?? '') === '' ? null : $slot['heading']];
 
                 continue;
             }
