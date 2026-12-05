@@ -835,3 +835,15 @@
 .dark .ds-pick-tile small {
     color: var(--gray-400);
 }
+
+/* DES-CONT: a container's own list, indented under it */
+.ds-children {
+    list-style: none;
+    margin-inline-start: 1rem;
+    padding-inline-start: 0.6rem;
+    border-inline-start: 2px solid var(--gray-300);
+}
+
+.dark .ds-children {
+    border-inline-start-color: var(--gray-700);
+}

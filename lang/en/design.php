@@ -74,6 +74,22 @@ return [
     'devices' => ['desktop' => 'Desktop', 'mobile' => 'Phone'],
     'device_label' => 'View',
 
+    // DES-CONT: «Контейнер»
+    'container' => [
+        'children' => 'Components in the container',
+        'summary' => '{0} empty|{1} 1 component|[2,*] :count components',
+        'remove_title' => 'Remove the container?',
+        'remove_body' => '{1} The component inside it will be removed too (1).|[0,*] The components inside it will be removed too (:count).',
+        'settings' => ['bg' => 'Background', 'bg_custom' => 'Custom colour', 'bg_dark' => 'Colour in the dark theme (optional)', 'pad_y' => 'Space above and below, inside', 'pad_x' => 'Space left and right', 'line_top' => 'Top line', 'line_top_size' => 'Top line thickness', 'line_top_color' => 'Top line colour', 'line_top_custom' => 'Top line custom colour', 'line_bottom' => 'Bottom line', 'line_bottom_size' => 'Bottom line thickness', 'line_bottom_color' => 'Bottom line colour', 'line_bottom_custom' => 'Bottom line custom colour', 'align' => 'Alignment', 'desktop' => 'Show on desktop', 'phone' => 'Show on a phone'],
+        'options' => [
+            'color' => ['none' => 'None', 'background' => 'Theme: background', 'text' => 'Theme: text', 'muted' => 'Theme: muted text', 'primary' => 'Theme: primary', 'accent' => 'Theme: accent', 'border' => 'Theme: border', 'header_bg' => 'Theme: header background', 'footer_bg' => 'Theme: footer background', 'custom' => 'Custom colour'],
+            'pad_y' => ['0' => 'None', 's' => 'S', 'm' => 'M', 'l' => 'L'],
+            'pad_x' => ['default' => 'Default (the page)', '0' => '0 %', '2' => '2 %', '4' => '4 %', '6' => '6 %', '8' => '8 %'],
+            'size' => ['1' => '1 px', '2' => '2 px', '3' => '3 px', '4' => '4 px'],
+            'align' => ['start' => 'Left', 'center' => 'Centre', 'end' => 'Right'],
+        ],
+    ],
+
     'picker' => [
         'add' => 'Add a component',
         'title' => 'Add a component',
@@ -89,6 +105,7 @@ return [
                 'product_grid' => 'Products of a chosen source in a grid.',
                 'carousel' => 'A sideways row: products, blocks, pictures or brands.',
                 'hero' => 'A large banner with changing slides.',
+                'container' => 'A box with a background, spacing and lines around other components.',
             ],
             'summary' => [
                 'brand' => 'The brand of the product.',
@@ -102,6 +119,7 @@ return [
                 'html_block' => 'A ready HTML block with your own content.',
             ],
             'below' => [
+                'container' => 'A box with a background, spacing and lines around other components.',
                 'carousel' => 'A sideways row: products or HTML blocks.',
                 'similar' => 'Products of the same category.',
                 'html_block' => 'A ready HTML block with your own content.',
@@ -386,7 +404,7 @@ return [
         'remove' => 'Remove',
         'none' => 'None',
         'type' => 'Type',
-        'types' => ['carousel' => 'Carousel', 'similar' => 'Similar products', 'html_block' => 'HTML block', 'tabs' => 'Tabs'],
+        'types' => ['carousel' => 'Carousel', 'similar' => 'Similar products', 'container' => 'Container', 'html_block' => 'HTML block', 'tabs' => 'Tabs'],
         'sections' => 'Sections in the tabs',
         'heading' => 'Heading above the slot',
         'block' => 'HTML block',
@@ -406,6 +424,9 @@ return [
             'bad_choice' => 'Invalid choice.',
             'heading_too_long' => 'The heading is at most :max characters.',
             'bad_block' => 'Choose an HTML block.',
+            'nested_container' => 'A container cannot be inside another container.',
+            'required' => 'Choose a colour.',
+            'bad_color' => 'The colour must look like #rrggbb.',
             'bad_tabs' => 'Choose at least one section.',
         ],
     ],
@@ -653,13 +674,14 @@ return [
 
     // HP-1: «Home» — the home page as an ordered list of sections, each holding ONE component
     'home' => [
-        'types' => ['heading' => 'Heading with lines', 'html_block' => 'Free HTML block', 'image_grid' => 'Image grid', 'tiles' => 'Tiles', 'product_grid' => 'Product grid', 'carousel' => 'Carousel', 'hero' => 'Hero slider'],
+        'types' => ['heading' => 'Heading with lines', 'html_block' => 'Free HTML block', 'image_grid' => 'Image grid', 'tiles' => 'Tiles', 'product_grid' => 'Product grid', 'carousel' => 'Carousel', 'hero' => 'Hero slider', 'container' => 'Container'],
         'hidden' => 'hidden',
         'general' => 'General settings',
         'gap_now' => 'spacing :px px',
         'order_hint' => 'The home page is a list of sections; each holds one component and is the full width of the content. The order here is the order in the shop: select a section to move it with the arrows or to remove it. Until you publish a section, the shop shows the current home page.',
         'pick' => 'Select a section of the list or «General settings».',
         'errors' => [
+            'nested_container' => 'A container cannot be inside another container.',
             'unknown_key' => 'Unknown field: :key.',
             'unknown_setting' => 'Unknown setting: :key.',
             'unknown_type' => 'Unknown component.',

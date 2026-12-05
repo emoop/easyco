@@ -4,6 +4,7 @@ namespace App\Storefront\Below;
 
 use App\Storefront\Conditions\ProductConditions;
 use App\Storefront\Conditions\ProductContext;
+use App\Storefront\Home\ContainerBlock;
 use App\Storefront\Home\HomeCatalog;
 use App\Storefront\Home\HomeView;
 
@@ -31,9 +32,33 @@ final class BelowView
             return null;
         }
 
+        $out = self::slots($compiled['slots'], $compiled, $context, $read, $gapX, $phoneColumns, $sections);
+
+        return $out === [] ? null : $out;
+    }
+
+    /**
+     * The slots that have something to show: the page's own, or (DES-CONT) one container's.
+     *
+     * @param  list<array<string, mixed>>  $slots
+     * @param  array<string, mixed>  $compiled
+     * @param  list<array{key: string, title: string, html: string}>  $sections
+     * @return list<array<string, mixed>>
+     */
+    private static function slots(array $slots, array $compiled, ProductContext $context, \Closure $read, int $gapX, int $phoneColumns, array $sections): array
+    {
         $out = [];
 
-        foreach ($compiled['slots'] as $slot) {
+        foreach ($slots as $slot) {
+            // DES-CONT: a container with nothing to show is dropped with its heading
+            if ($slot['type'] === ContainerBlock::TYPE) {
+                $inside = self::slots($slot['children'] ?? [], $compiled, $context, $read, $gapX, $phoneColumns, $sections);
+
+                $inside === [] || $out[] = ['container' => ContainerBlock::classes($slot['settings'] ?? []), 'slots' => $inside, 'heading' => ($slot['heading'] ?? '') === '' ? null : $slot['heading']];
+
+                continue;
+            }
+
             // P4b: tabs of the product's sections: the chosen ones that have a text for THIS product, in the sections' order; none left = no slot (and no heading)
             if ($slot['type'] === 'tabs') {
                 $tabs = array_values(array_filter($sections, static fn (array $section): bool => in_array($section['key'], $slot['sections'] ?? [], true)));
@@ -73,6 +98,6 @@ final class BelowView
             $out[] = $prepared + ['heading' => ($slot['heading'] ?? '') === '' ? null : $slot['heading']];
         }
 
-        return $out === [] ? null : $out;
+        return $out;
     }
 }

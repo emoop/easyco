@@ -3,6 +3,7 @@
 namespace App\Storefront\Appearance;
 
 use App\Content\HtmlBlocks\HtmlBlockStyle;
+use App\Storefront\Home\ContainerBlock;
 use App\Settings\AppearanceSettings;
 use App\Settings\Contracts\SiteSettingsRepository;
 use App\Storefront\Footer\FooterLayout;
@@ -51,7 +52,7 @@ final class AppearanceCompiler
      * @param  list<string>  $blockRules  HB-1: the rules of the styled HTML blocks (`.sf-hb-{id}{...}`, HtmlBlockStyle::css), each checked again here against the closed template
      * @throws InvalidArgumentException a value that is not valid for its key
      */
-    public function css(array $overrides, array $metrics = [], array $badgeColors = [], array $footerVars = [], array $headerColors = [], array $checkoutVars = [], array $pageVars = [], array $blockRules = [], array $buyVars = [], array $cloudVars = [], array $cookieVars = []): ?string
+    public function css(array $overrides, array $metrics = [], array $badgeColors = [], array $footerVars = [], array $headerColors = [], array $checkoutVars = [], array $pageVars = [], array $blockRules = [], array $buyVars = [], array $cloudVars = [], array $cookieVars = [], array $containerRules = []): ?string
     {
         $effective = $this->effective($overrides);
         $defaults = AppearanceSettings::defaults();
@@ -203,6 +204,15 @@ final class AppearanceCompiler
 
         $blocks = $blockRules === [] ? '' : implode("\n", $blockRules)."\n";
 
+        // DES-CONT: the custom colours of the containers, one class per colour, each rule a CLOSED template checked again
+        foreach ($containerRules as $rule) {
+            if (! is_string($rule) || ! ContainerBlock::isValidRule($rule)) {
+                throw new InvalidArgumentException('A container colour rule is not valid.');
+            }
+        }
+
+        $blocks .= $containerRules === [] ? '' : implode("\n", $containerRules)."\n";
+
         $faces = $this->fontFaces($this->fontKeys($effective));
         $badges = $this->badgeClasses($badgeColors);
 
@@ -267,7 +277,7 @@ final class AppearanceCompiler
      */
     public function compile(array $overrides, ?string $previousHash = null, ?array $metrics = null): ?array
     {
-        $css = $this->css($overrides, $metrics ?? $this->publishedMetrics(), $this->storedBadgeColors(), $this->publishedFooterVars(), $this->publishedHeaderColors(), $this->publishedCheckoutVars(), PageDesign::storedVars(app(SiteSettingsRepository::class)), HtmlBlockStyle::storedRules(), PurchaseStyle::storedVars(app(SiteSettingsRepository::class)), ContentSet::storedVars(app(SiteSettingsRepository::class)), \App\Settings\CookieSettings::vars(app(SiteSettingsRepository::class)->getMany([\App\Settings\CookieSettings::ENABLED, \App\Settings\CookieSettings::COLOR])));
+        $css = $this->css($overrides, $metrics ?? $this->publishedMetrics(), $this->storedBadgeColors(), $this->publishedFooterVars(), $this->publishedHeaderColors(), $this->publishedCheckoutVars(), PageDesign::storedVars(app(SiteSettingsRepository::class)), HtmlBlockStyle::storedRules(), PurchaseStyle::storedVars(app(SiteSettingsRepository::class)), ContentSet::storedVars(app(SiteSettingsRepository::class)), \App\Settings\CookieSettings::vars(app(SiteSettingsRepository::class)->getMany([\App\Settings\CookieSettings::ENABLED, \App\Settings\CookieSettings::COLOR])), $this->publishedContainerRules());
 
         if ($css === null) {
             $this->prune(null, $previousHash);
@@ -307,6 +317,21 @@ final class AppearanceCompiler
         }
 
         return null;
+    }
+
+    /**
+     * DES-CONT: the colour rules of the PUBLISHED containers («Начална» and «Под галерията», in `design.compiled`), kept on every later save like the other published colours. A draft's colours are never here.
+     *
+     * @return list<string>
+     */
+    private function publishedContainerRules(): array
+    {
+        $zones = \App\Storefront\CheckoutHeader\CheckoutHeaderCompiler::document(app(SiteSettingsRepository::class)->get(AppearanceSettings::DESIGN_COMPILED_KEY))['zones'];
+
+        return ContainerBlock::rules([
+            ...ContainerBlock::settingsIn($zones[\App\Storefront\Home\HomeCatalog::ZONE][\App\Storefront\Home\HomeCatalog::SCOPE]['layout']['sections'] ?? []),
+            ...ContainerBlock::settingsIn($zones[\App\Storefront\Below\BelowCompiler::ZONE]['slots'] ?? []),
+        ]);
     }
 
     /**

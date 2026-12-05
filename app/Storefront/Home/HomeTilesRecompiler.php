@@ -90,7 +90,7 @@ final class HomeTilesRecompiler
         $layout = json_decode($json, true);
         $shown = [];
 
-        foreach (is_array($layout['sections'] ?? null) ? $layout['sections'] : [] as $section) {
+        foreach (is_array($layout['sections'] ?? null) ? ContainerBlock::flat($layout['sections']) : [] as $section) {
             // HP-5: a brands carousel (the flag `brands` is no source name: it is read by entity())
             if (is_array($section) && ($section['type'] ?? null) === 'carousel' && ($section['settings']['kind'] ?? null) === 'brands') {
                 $shown['brands'] = true;

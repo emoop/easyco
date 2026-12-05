@@ -20,6 +20,7 @@ use App\Filament\Design\Zones\TopbarZone;
 use App\Filament\NavigationGroup;
 use App\Storefront\Design\Tree;
 use App\Storefront\Design\TreeEditor;
+use App\Storefront\Home\ContainerBlock;
 use BackedEnum;
 use EasyCo\Staff\Enums\Permission;
 use Filament\Actions\Action;
@@ -434,7 +435,7 @@ class DesignScreen extends Page
 
     // ---- the tree actions --------------------------------------------------------------------------------------------------------------
 
-    public function addNode(string $type): void
+    public function addNode(string $type, ?string $containerId = null): void
     {
         $this->guard();
         $this->commitProps();
@@ -446,7 +447,14 @@ class DesignScreen extends Page
             return;
         }
 
-        $entry = collect($this->palette())->firstWhere('type', $type);
+        // DES-CONT: into a container's own list: only the zone's container, only what it may hold
+        if ($containerId !== null && ! $this->isContainer($containerId)) {
+            $this->refuse('unknown');
+
+            return;
+        }
+
+        $entry = collect($containerId === null ? $this->palette() : $this->pickerEntries($containerId))->firstWhere('type', $type);
 
         if ($entry === null) {
             // SC-1: a component at its most (a second `title`, a sixth HTML block) is not offered: the refusal says why
@@ -464,7 +472,9 @@ class DesignScreen extends Page
 
         $id = 'n'.Str::lower(Str::random(8));
 
-        if ($this->commitStructure(TreeEditor::add($this->layoutTree(), $cell, $this->zoneObject()->newNode($type, $this->device, $id)))) {
+        $node = $this->zoneObject()->newNode($type, $this->device, $id);
+
+        if ($this->commitStructure($containerId === null ? TreeEditor::add($this->layoutTree(), $cell, $node) : TreeEditor::addChild($this->layoutTree(), $containerId, $node))) {
             $this->select('node', $id);
         }
     }
@@ -472,7 +482,7 @@ class DesignScreen extends Page
     /** DES-PICK: «+ Добави компонент» at the end of a zone's list. A chosen tile goes through addNode(): the same checks, at the end of the list, selected (its settings open). */
     public function addComponentAction(): Action
     {
-        return ComponentPicker::configure(Action::make('addComponent'), fn (): array => $this->pickerEntries())
+        return ComponentPicker::configure(Action::make('addComponent'), fn (array $arguments): array => $this->pickerEntries(is_string($arguments['container'] ?? null) ? $arguments['container'] : null))
             ->action(function (array $arguments): void {
                 $this->guard();
                 $zone = $this->zoneObject();
@@ -485,13 +495,13 @@ class DesignScreen extends Page
                 $this->commitProps();
                 $this->selected = ['kind' => 'cell', 'id' => $zone->onlyCell()];
                 $this->refreshProps();
-                $this->addNode($arguments['type']);
+                $this->addNode($arguments['type'], is_string($arguments['container'] ?? null) ? $arguments['container'] : null);
                 $this->dispatch('ds-component-added');
             });
     }
 
     /** What the zone's palette offers, with each component's tile metadata. @return list<array<string, mixed>> */
-    public function pickerEntries(): array
+    public function pickerEntries(?string $containerId = null): array
     {
         $zone = $this->zoneObject();
 
@@ -499,7 +509,26 @@ class DesignScreen extends Page
             return [];
         }
 
-        return array_map(static fn (array $item): array => $item + ['picker' => $zone->pickerMeta($item['type'])], $zone->palette($this->tree, $this->device, $zone->onlyCell()));
+        $offered = $containerId === null ? $zone->palette($this->tree, $this->device, $zone->onlyCell()) : ($zone instanceof HomeZone && $this->isContainer($containerId) ? $zone->containerPalette($this->tree, $containerId) : []);
+
+        return array_map(static fn (array $item): array => $item + ['picker' => $zone->pickerMeta($item['type'])], $offered);
+    }
+
+    /** DES-CONT: is this id a container of the current layout? */
+    private function isContainer(string $id): bool
+    {
+        return $this->zoneObject() instanceof HomeZone && (TreeEditor::node($this->layoutTree(), $id)['type'] ?? null) === ContainerBlock::TYPE;
+    }
+
+    /** DES-CONT: «Премахни» of a container that still holds components asks first and says how many go with it (an empty one goes at once). */
+    public function removeContainerAction(): Action
+    {
+        return Action::make('removeContainer')
+            ->label(__('design.actions.remove'))
+            ->requiresConfirmation()
+            ->modalHeading(__('design.container.remove_title'))
+            ->modalDescription(fn (array $arguments): string => trans_choice('design.container.remove_body', $count = count(TreeEditor::node($this->layoutTree(), (string) ($arguments['id'] ?? ''))['children'] ?? []), ['count' => $count]))
+            ->action(fn (array $arguments) => $this->removeNode((string) ($arguments['id'] ?? '')));
     }
 
     public function moveNode(string $id, string $direction): void

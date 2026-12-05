@@ -2,6 +2,7 @@
 
 namespace App\Filament\Design\Zones;
 
+use App\Filament\Design\ContainerFields;
 use App\Filament\Design\FieldForms;
 use App\Filament\Forms\Components\MediaPicker;
 use App\Http\Controllers\Storefront\DesignPreviewController;
@@ -11,6 +12,7 @@ use App\Storefront\Design\TreeEditor;
 use App\Storefront\Design\ZoneStore\HomeAdapter;
 use App\Content\HtmlBlocks\HtmlBlockModel;
 use App\Storefront\Home\CarouselGeometry;
+use App\Storefront\Home\ContainerBlock;
 use App\Storefront\Home\HeroGeometry;
 use App\Storefront\Home\HomeCatalog;
 use App\Storefront\Home\HomeDrafts;
@@ -145,6 +147,12 @@ final class HomeZone implements DesignZone, HasComponentPicker
             return (string) __('design.home.hidden');
         }
 
+        if ($node['type'] === ContainerBlock::TYPE) {
+            $count = count($node['children'] ?? []);
+
+            return trans_choice('design.container.summary', $count, ['count' => $count]);
+        }
+
         if ($node['type'] === 'image_grid') {
             $scheme = is_string($settings['scheme'] ?? null) && isset(ImageGridGeometry::SCHEMES[$settings['scheme']]) ? $settings['scheme'] : ImageGridGeometry::DEFAULT_SCHEME;
 
@@ -204,21 +212,44 @@ final class HomeZone implements DesignZone, HasComponentPicker
     public function palette(array $tree, string $layout, ?string $cellId): array
     {
         $items = $tree['main']['rows'][0]['cells'][0]['items'] ?? [];
+
+        return $this->offered($items, $items, $cellId === null ? (string) __('design.palette.no_cell') : null);
+    }
+
+    /** DES-CONT: what one container's «+ Добави компонент» offers: everything but a container; its own list has the page's size limit, the limits of a type are the whole page's. @return list<array<string, mixed>> */
+    public function containerPalette(array $tree, string $containerId): array
+    {
+        $items = $tree['main']['rows'][0]['cells'][0]['items'] ?? [];
+        $own = TreeEditor::node($tree['main'] ?? [], $containerId)['children'] ?? [];
+
+        return array_values(array_filter($this->offered($items, $own, null), static fn (array $entry): bool => $entry['type'] !== ContainerBlock::TYPE));
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $page  the page's list (its containers hold more)
+     * @param  list<array<string, mixed>>  $list  the list the component would go to
+     * @return list<array<string, mixed>>
+     */
+    private function offered(array $page, array $list, ?string $blocked): array
+    {
+        $types = [];
+
+        foreach ($page as $node) {
+            array_push($types, $node['type'] ?? '', ...array_column($node['children'] ?? [], 'type'));
+        }
+
+        $count = array_count_values($types);
         $out = [];
 
-        $grids = count(array_filter($items, static fn (array $node): bool => ($node['type'] ?? null) === 'product_grid'));
-        $carousels = count(array_filter($items, static fn (array $node): bool => ($node['type'] ?? null) === 'carousel'));
-        $heroes = count(array_filter($items, static fn (array $node): bool => ($node['type'] ?? null) === 'hero'));
-
         foreach (HomeCatalog::all() as $type => $descriptor) {
-            $reason = $cellId === null ? (string) __('design.palette.no_cell') : (count($items) >= HomeCatalog::MAX_SECTIONS ? (string) __('design.home.errors.too_many', ['max' => HomeCatalog::MAX_SECTIONS]) : null);
+            $reason = $blocked ?? (count($list) >= HomeCatalog::MAX_SECTIONS ? (string) __('design.home.errors.too_many', ['max' => HomeCatalog::MAX_SECTIONS]) : null);
 
             // HP-4: at most 2 product grids
-            $reason === null && $type === 'product_grid' && $grids >= HomeCatalog::MAX_PRODUCT_GRIDS && $reason = (string) __('design.home.errors.too_many_product_grids', ['max' => HomeCatalog::MAX_PRODUCT_GRIDS]);
+            $reason === null && $type === 'product_grid' && ($count[$type] ?? 0) >= HomeCatalog::MAX_PRODUCT_GRIDS && $reason = (string) __('design.home.errors.too_many_product_grids', ['max' => HomeCatalog::MAX_PRODUCT_GRIDS]);
             // HP-5: at most 2 carousels
-            $reason === null && $type === 'carousel' && $carousels >= HomeCatalog::MAX_CAROUSELS && $reason = (string) __('design.home.errors.too_many_carousels', ['max' => HomeCatalog::MAX_CAROUSELS]);
+            $reason === null && $type === 'carousel' && ($count[$type] ?? 0) >= HomeCatalog::MAX_CAROUSELS && $reason = (string) __('design.home.errors.too_many_carousels', ['max' => HomeCatalog::MAX_CAROUSELS]);
             // HP-6: at most 1 hero slider
-            $reason === null && $type === 'hero' && $heroes >= HomeCatalog::MAX_HEROES && $reason = (string) __('design.home.errors.too_many_heroes', ['max' => HomeCatalog::MAX_HEROES]);
+            $reason === null && $type === 'hero' && ($count[$type] ?? 0) >= HomeCatalog::MAX_HEROES && $reason = (string) __('design.home.errors.too_many_heroes', ['max' => HomeCatalog::MAX_HEROES]);
             $out[] = ['type' => $type, 'label' => $this->typeLabel($type), 'reason' => $reason, 'hint' => null];
         }
 
@@ -245,7 +276,7 @@ final class HomeZone implements DesignZone, HasComponentPicker
             $settings['ratio'] = self::NEW_GRID_RATIO;
         }
 
-        return Tree::node($id, $type, $settings);
+        return Tree::node($id, $type, $settings) + ($type === ContainerBlock::TYPE ? ['children' => []] : []);
     }
 
     /** The first rule about the LIST as a whole that the tree breaks (too many sections), or null. */
@@ -254,7 +285,7 @@ final class HomeZone implements DesignZone, HasComponentPicker
         [, $errors] = HomeValidator::validate(HomeAdapter::fromTree($tree));
 
         foreach ($errors as $path => $message) {
-            if (preg_match('/^sections(\.\d+)?$/', $path) === 1) {
+            if (preg_match('/^sections(\.\d+)?(\.children(\.\d+)?)?$/', $path) === 1) {
                 return $message;
             }
         }
@@ -282,6 +313,17 @@ final class HomeZone implements DesignZone, HasComponentPicker
 
         if ($selected['kind'] === 'node') {
             $node = TreeEditor::node($current, $selected['id']);
+
+            if ($node !== null && $node['type'] === ContainerBlock::TYPE) {
+                $fields = HomeCatalog::common();
+
+                return [Section::make($this->typeLabel($node['type']))->schema([
+                    Group::make([
+                        ...array_map(fn (string $name, array $field): Component => $this->hinted(FieldForms::make($name, $field + ['label' => 'design.home.settings.'.$name]), $name), array_keys($fields), array_values($fields)),
+                        ...ContainerFields::make(),
+                    ])->statePath('settings'),
+                ])];
+            }
 
             if ($node !== null && $node['type'] === 'image_grid') {
                 return $this->gridPanel();
@@ -979,6 +1021,13 @@ final class HomeZone implements DesignZone, HasComponentPicker
         }
 
         $in = is_array($raw['settings'] ?? null) ? $raw['settings'] : [];
+
+        if ($node['type'] === ContainerBlock::TYPE) {
+            $settings = ContainerFields::settings($in) + FieldValues::settings(array_intersect_key(HomeCatalog::common(), $in), $in) + $node['settings'];
+            $tree['main'] = TreeEditor::setSettings($current, $selected['id'], $settings);
+
+            return $tree;
+        }
 
         if ($node['type'] === 'product_grid') {
             $settings = $this->productsSettings($in) + $node['settings'];

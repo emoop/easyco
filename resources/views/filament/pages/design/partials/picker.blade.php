@@ -13,7 +13,7 @@
             <div class="ds-pick-tiles">
                 @foreach ($tiles as $tile)
                     <button type="button" class="ds-pick-tile" data-ds-pick="{{ $tile['type'] }}" data-search="{{ $text([$tile]) }}" x-show="has($el.dataset.search)"
-                        wire:click="callMountedAction({ type: '{{ $tile['type'] }}' })" @disabled($tile['reason'] !== null)>
+                        wire:click="callMountedAction({ type: @js($tile['type']) })" @disabled($tile['reason'] !== null)>
                         <x-filament::icon :icon="$tile['icon']" class="ds-pick-icon" />
                         <span>
                             <strong>{{ $tile['label'] }}</strong>

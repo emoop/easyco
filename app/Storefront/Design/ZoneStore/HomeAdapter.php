@@ -3,6 +3,7 @@
 namespace App\Storefront\Design\ZoneStore;
 
 use App\Storefront\Design\Tree;
+use App\Storefront\Home\ContainerBlock;
 use App\Storefront\Home\HomeCatalog;
 use InvalidArgumentException;
 
@@ -26,7 +27,19 @@ final class HomeAdapter
         $nodes = [];
 
         foreach (array_values($stored['sections']) as $k => $section) {
-            $nodes[] = Tree::node(self::CELL.'-'.$k, $section['type'], $section['settings']);
+            $id = self::CELL.'-'.$k;
+            $node = Tree::node($id, $section['type'], $section['settings']);
+
+            // DES-CONT: a container's sections are its node's `children` (ids `{container}-{position}`)
+            if ($section['type'] === ContainerBlock::TYPE) {
+                $node['children'] = [];
+
+                foreach (array_values($section['children'] ?? []) as $j => $child) {
+                    $node['children'][] = Tree::node($id.'-'.$j, $child['type'], $child['settings']);
+                }
+            }
+
+            $nodes[] = $node;
         }
 
         return ['main' => Tree::layout(['spacing' => $stored['spacing']], [Tree::row(self::ROW, [], [Tree::cell(self::CELL, [], $nodes)])], 'main')];
@@ -47,12 +60,15 @@ final class HomeAdapter
             throw new InvalidArgumentException('The home tree is not valid: '.implode(', ', $problems));
         }
 
+        $section = static function (array $node) use (&$section): array {
+            $one = ['type' => $node['type'], 'settings' => $node['settings']];
+
+            return $node['type'] === ContainerBlock::TYPE ? $one + ['children' => array_map($section, array_values($node['children'] ?? []))] : $one;
+        };
+
         return [
             'spacing' => $tree['main']['props']['spacing'] ?? HomeCatalog::DEFAULT_SPACING,
-            'sections' => array_map(
-                static fn (array $node): array => ['type' => $node['type'], 'settings' => $node['settings']],
-                array_values($cell['items']),
-            ),
+            'sections' => array_map($section, array_values($cell['items'])),
         ];
     }
 
@@ -83,6 +99,17 @@ final class HomeAdapter
 
         if ($node === null) {
             return ['kind' => 'cell', 'id' => self::CELL, 'field' => null];
+        }
+
+        // DES-CONT: `sections.{i}.children` is the container, `sections.{i}.children.{j}…` the section inside it
+        if (($parts[2] ?? '') === 'children') {
+            $child = ctype_digit($parts[3] ?? '') ? ($node['children'][(int) $parts[3]] ?? null) : null;
+
+            if ($child === null) {
+                return ['kind' => 'node', 'id' => $node['id'], 'field' => null];
+            }
+
+            [$node, $parts] = [$child, ['sections', '0', ...array_slice($parts, 4)]];
         }
 
         $field = ($parts[2] ?? '') === 'settings' && count($parts) > 3 ? implode('.', array_slice($parts, 3)) : null;

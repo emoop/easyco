@@ -22,16 +22,41 @@ final class HomeView
             return null;
         }
 
-        $catalog = HomeCatalog::all();
         $gap = in_array($stored['layout']['spacing'], HomeCatalog::SPACINGS, true) ? $stored['layout']['spacing'] : HomeCatalog::DEFAULT_SPACING;
+
+        // every section hidden or empty: nothing to show, but the layout is published (the page is NOT the old one)
+        return ['gap' => $gap, 'items' => self::items($stored['layout']['sections'], $stored, $content, $gap, '')];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $sections  the page's, or (DES-CONT) one container's
+     * @param  array<string, mixed>  $stored
+     * @param  string  $prefix  the container's place and a dot: the compiled pictures are kept by place
+     * @return list<array<string, mixed>>
+     */
+    private static function items(array $sections, array $stored, bool|string $content, string $gap, string $prefix): array
+    {
+        $catalog = HomeCatalog::all();
         $items = [];
 
-        foreach ($stored['layout']['sections'] as $index => $section) {
+        foreach ($sections as $index => $section) {
+            $index = $prefix.$index;
             $type = $section['type'];
             $settings = $section['settings'];
 
             if (! isset($catalog[$type]) || ($settings['show'] ?? true) === false) {
                 continue;
+            }
+
+            $children = null;
+
+            if ($type === ContainerBlock::TYPE) {
+                $children = $content === false && $prefix === '' ? self::items($section['children'] ?? [], $stored, $content, $gap, $index.'.') : [];
+
+                // nothing inside to show: nothing is printed, no empty box in the page
+                if ($children === []) {
+                    continue;
+                }
             }
 
             $html = '';
@@ -60,7 +85,7 @@ final class HomeView
             $tiles = null;
 
             if ($type === 'tiles') {
-                $tiles = self::tiles($settings, $stored['tiles'][(string) $index] ?? []);
+                $tiles = self::tiles($settings, $stored['tiles'][$index] ?? []);
 
                 // a row with no tile to show prints nothing: no empty box in the page
                 if ($tiles === null) {
@@ -82,7 +107,7 @@ final class HomeView
             $carousel = null;
 
             if ($type === 'carousel') {
-                $carousel = self::carousel($settings, $stored['blocks'], $stored['carousels'][(string) $index] ?? [], $content);
+                $carousel = self::carousel($settings, $stored['blocks'], $stored['carousels'][$index] ?? [], $content);
 
                 // nothing to show (no usable block, picture or source): nothing is printed, no empty box in the page
                 if ($carousel === null) {
@@ -108,11 +133,12 @@ final class HomeView
                 $class .= ' sf-hp-mt-'.$own;
             }
 
-            $items[] = ['type' => $type, 'class' => $class, 'view' => $catalog[$type]['view'], 'settings' => $settings, 'html' => $html, 'grid' => $grid, 'tiles' => $tiles, 'products' => $products, 'carousel' => $carousel, 'hero' => $hero];
+            $item = ['type' => $type, 'class' => $class, 'view' => $catalog[$type]['view'], 'settings' => $settings, 'html' => $html, 'grid' => $grid, 'tiles' => $tiles, 'products' => $products, 'carousel' => $carousel, 'hero' => $hero];
+            $children === null || $item = ['class' => $class.' '.ContainerBlock::classes($settings), 'children' => $children, 'gap' => $gap] + $item;
+            $items[] = $item;
         }
 
-        // every section hidden or empty: nothing to show, but the layout is published (the page is NOT the old one)
-        return ['gap' => $gap, 'items' => $items];
+        return $items;
     }
 
     /**
@@ -165,6 +191,17 @@ final class HomeView
         $dropped = false;
 
         foreach ($sections['items'] as $item) {
+            // DES-CONT: the cards inside a container are read the same way; one left with nothing is dropped
+            if ($item['type'] === ContainerBlock::TYPE) {
+                $item['children'] = self::fill(['gap' => $sections['gap'], 'items' => $item['children']], $read, $gapX, $phoneColumns)['items'];
+
+                if ($item['children'] === []) {
+                    $dropped = true;
+
+                    continue;
+                }
+            }
+
             if ($item['type'] === 'carousel' && ($item['carousel']['kind'] ?? null) === 'products') {
                 $carousel = $item['carousel'];
                 $carousel['sizes'] = \App\Storefront\Reader\ImageSetBuilder::cardSizes(CarouselGeometry::CARD_COLUMNS, $phoneColumns, $gapX);

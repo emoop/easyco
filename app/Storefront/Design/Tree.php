@@ -10,7 +10,7 @@ use InvalidArgumentException;
  *   Layout { v: 1, variant?: string, props: {...}, rows: [Row] }
  *   Row    { id, props: {...}, cells: [Cell] }
  *   Cell   { id, props: {...}, items: [Node] }
- *   Node   { id, type, settings: {...}, common: {...} }
+ *   Node   { id, type, settings: {...}, common: {...}, children?: [Node] }   (DES-CONT: a container's own list, one level)
  *
  * An id is `[a-z0-9-]{1,40}` and is unique in the tree. The helpers never mutate their argument: they return the changed tree (the screen keeps its state as an array).
  */
@@ -60,6 +60,10 @@ final class Tree
 
                 foreach ($cell['items'] ?? [] as $node) {
                     $ids[] = $node['id'];
+
+                    foreach ($node['children'] ?? [] as $child) {
+                        $ids[] = $child['id'];
+                    }
                 }
             }
         }
@@ -89,7 +93,9 @@ final class Tree
         foreach ($layout['rows'] ?? [] as $row) {
             foreach ($row['cells'] ?? [] as $cell) {
                 foreach ($cell['items'] ?? [] as $node) {
-                    is_string($node['type'] ?? null) && is_array($node['settings'] ?? null) && is_array($node['common'] ?? null) || $problems[] = 'bad node '.($node['id'] ?? '?');
+                    foreach ([$node, ...($node['children'] ?? [])] as $one) {
+                        is_string($one['type'] ?? null) && is_array($one['settings'] ?? null) && is_array($one['common'] ?? null) || $problems[] = 'bad node '.($one['id'] ?? '?');
+                    }
                 }
             }
         }
@@ -105,6 +111,12 @@ final class Tree
                 foreach ($cell['items'] ?? [] as $node) {
                     if ($node['id'] === $nodeId) {
                         return $node;
+                    }
+
+                    foreach ($node['children'] ?? [] as $child) {
+                        if ($child['id'] === $nodeId) {
+                            return $child;
+                        }
                     }
                 }
             }
@@ -149,7 +161,14 @@ final class Tree
     {
         foreach ($layout['rows'] as $r => $row) {
             foreach ($row['cells'] as $c => $cell) {
-                $layout['rows'][$r]['cells'][$c]['items'] = array_values(array_filter($cell['items'], static fn (array $node): bool => $node['id'] !== $nodeId));
+                $keep = static fn (array $node): bool => $node['id'] !== $nodeId;
+                $items = array_values(array_filter($cell['items'], $keep));
+
+                foreach ($items as $i => $node) {
+                    isset($node['children']) && $items[$i]['children'] = array_values(array_filter($node['children'], $keep));
+                }
+
+                $layout['rows'][$r]['cells'][$c]['items'] = $items;
             }
         }
 

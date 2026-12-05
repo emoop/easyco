@@ -396,4 +396,21 @@ class ProductBelowTest extends TestCase
         $this->assertNull(BelowCompiler::published((string) app(\App\Settings\Contracts\SiteSettingsRepository::class)->get(\App\Settings\AppearanceSettings::DESIGN_COMPILED_KEY)));
         $this->assertNull(app(\App\Settings\Contracts\SiteSettingsRepository::class)->get(\App\Settings\AppearanceSettings::BELOW_PUBLISHED_KEY));
     }
+
+    /** DES-CONT: a container slot prints its slots inside its classes, with no style attribute. */
+    public function test_a_container_slot_prints_its_slots_inside_its_classes(): void
+    {
+        $block = $this->block('INSIDE-THE-BOX');
+        [$set, $errors] = BelowSlots::validate(['slots' => [['type' => 'container', 'heading' => 'Box', 'settings' => ['bg' => 'primary', 'pad_x' => '4'], 'children' => [$this->htmlSlot($block), $this->similar()]]]]);
+        $this->assertSame([], $errors);
+        BelowStore::publish($set);
+
+        $html = $this->visit('/product/p1')->assertOk()->getContent();
+
+        $this->assertStringContainsString('<div class="sf-below-container sf-ct sf-ct-has-bg sf-ct-bg-p-primary sf-ct-py-s sf-ct-px-4 sf-ct-al-start">', $html);
+        $this->assertStringContainsString('INSIDE-THE-BOX', $html);
+        $this->assertStringContainsString('Box', $html);
+        preg_match('/<div class="sf-below">.*?<\/main>/s', $html, $m);
+        $this->assertStringNotContainsString('style=', $m[0]);
+    }
 }

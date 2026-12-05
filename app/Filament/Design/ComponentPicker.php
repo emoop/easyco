@@ -19,7 +19,7 @@ final class ComponentPicker
 
     public const DEFAULT_ICON = 'heroicon-o-puzzle-piece';
 
-    /** @param  Closure(): list<array{type: string, label: string, picker?: array{group?: string, icon?: string, description?: string}, reason?: ?string}>  $entries */
+    /** @param  Closure(array<string, mixed>): list<array{type: string, label: string, picker?: array{group?: string, icon?: string, description?: string}, reason?: ?string}>  $entries  given the mounted action's arguments */
     public static function configure(Action $action, Closure $entries): Action
     {
         return $action
@@ -32,7 +32,7 @@ final class ComponentPicker
             ->modalHeading(static fn (): string => (string) __('design.picker.title'))
             ->modalSubmitAction(false)
             ->modalCancelAction(false)
-            ->modalContent(static fn () => view('filament.pages.design.partials.picker', ['groups' => self::groups($entries())]));
+            ->modalContent(static fn (array $arguments) => view('filament.pages.design.partials.picker', ['groups' => self::groups($entries($arguments))]));
     }
 
     /**
