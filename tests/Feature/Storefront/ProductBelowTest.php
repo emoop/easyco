@@ -407,7 +407,7 @@ class ProductBelowTest extends TestCase
 
         $html = $this->visit('/product/p1')->assertOk()->getContent();
 
-        $this->assertStringContainsString('<div class="sf-below-container sf-ct sf-ct-has-bg sf-ct-bg-p-primary sf-ct-ink sf-ct-tx-p-primary sf-ct-py-s sf-ct-px-4 sf-ct-al-start">', $html);
+        $this->assertStringContainsString('<div class="sf-below-container sf-ct sf-ct-has-bg sf-ct-bg-p-primary sf-ct-ink sf-ct-tx-p-primary sf-ct-pt-s sf-ct-pb-s sf-ct-px-4 sf-ct-al-start">', $html);
         $this->assertStringContainsString('INSIDE-THE-BOX', $html);
         $this->assertStringContainsString('Box', $html);
         preg_match('/<div class="sf-below">.*?<\/main>/s', $html, $m);

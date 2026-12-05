@@ -204,6 +204,8 @@ final class HomeCatalog
             ],
             // DES-CONT: holds other sections (`children`, one level) and gives them a background, padding and lines
             ContainerBlock::TYPE => ContainerBlock::schema(),
+            // DES-CONT.2: empty space of a chosen height
+            SpacerBlock::TYPE => SpacerBlock::schema(),
         ];
         $out = [];
 
@@ -217,6 +219,7 @@ final class HomeCatalog
             'carousel' => ['products', 'heroicon-o-view-columns'],
             'hero' => ['content', 'heroicon-o-photo'],
             ContainerBlock::TYPE => ['layout', 'heroicon-o-rectangle-stack'],
+            SpacerBlock::TYPE => ['layout', 'heroicon-o-arrows-up-down'],
         ];
 
         foreach ($types as $type => $schema) {

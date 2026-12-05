@@ -7821,13 +7821,31 @@ html[data-theme='dark'] .sf-cc-switch[aria-checked='true']::after {
     --sf-ct-px: var(--sf-page-pad);
     padding-inline: var(--sf-ct-px);
 }
-.sf-below-container.sf-ct { margin-block-start: 2.5rem; }
 .sf-below-container > :first-child.sf-lp-slot, .sf-below-container > :first-child { margin-block-start: 0; }
 .sf-ct-has-bg { background-color: var(--sf-ct-bg); }
-.sf-ct-py-0 { padding-block: 0; }
-.sf-ct-py-s { padding-block: 1rem; }
-.sf-ct-py-m { padding-block: 2rem; }
-.sf-ct-py-l { padding-block: 3rem; }
+/* DES-CONT.2: the space inside, above and below (phone first; the larger steps grow from 48rem) */
+.sf-ct-pt-0 { padding-top: 0; }
+.sf-ct-pt-xs { padding-top: 0.5rem; }
+.sf-ct-pt-s { padding-top: 1rem; }
+.sf-ct-pt-m { padding-top: 2rem; }
+.sf-ct-pt-l { padding-top: 2.5rem; }
+.sf-ct-pt-xl { padding-top: 3rem; }
+.sf-ct-pt-2xl { padding-top: 4rem; }
+.sf-ct-pb-0 { padding-bottom: 0; }
+.sf-ct-pb-xs { padding-bottom: 0.5rem; }
+.sf-ct-pb-s { padding-bottom: 1rem; }
+.sf-ct-pb-m { padding-bottom: 2rem; }
+.sf-ct-pb-l { padding-bottom: 2.5rem; }
+.sf-ct-pb-xl { padding-bottom: 3rem; }
+.sf-ct-pb-2xl { padding-bottom: 4rem; }
+@media (min-width: 48rem) {
+    .sf-ct-pt-l { padding-top: 3rem; }
+    .sf-ct-pt-xl { padding-top: 4.5rem; }
+    .sf-ct-pt-2xl { padding-top: 6rem; }
+    .sf-ct-pb-l { padding-bottom: 3rem; }
+    .sf-ct-pb-xl { padding-bottom: 4.5rem; }
+    .sf-ct-pb-2xl { padding-bottom: 6rem; }
+}
 /* the side padding in % of the width: on a phone never less than the page's own padding; 0 % is edge to edge on purpose */
 .sf-ct-px-0 { --sf-ct-px: 0%; }
 .sf-ct-px-2 { --sf-ct-px: max(var(--sf-page-pad), 2%); }
@@ -7918,3 +7936,48 @@ html[data-theme='dark'] .sf-ct-txd-light { --sf-ct-ink: #ffffff; }
     .sf-main.sf-flush-b-d + .sf-footer { margin-top: 0; }
     .sf-hp-section.sf-ct-top-d { margin-top: 0; }
 }
+
+/* ===== DES-CONT.2: containers touch (no page gap, per device: the server marks the sections of the home page; below the gallery a container slot has no margin and neither has the slot after it) */
+@media (max-width: 47.999rem) {
+    .sf-hp-section.sf-hp-flush-m { margin-top: 0; }
+    .sf-below-container:not(.sf-ct-hide-m) + .sf-lp-slot-bottom { margin-block-start: 0; }
+}
+@media (min-width: 48rem) {
+    .sf-hp-section.sf-hp-flush-d { margin-top: 0; }
+    .sf-below-container:not(.sf-ct-hide-d) + .sf-lp-slot-bottom { margin-block-start: 0; }
+}
+/* «Разделител»: its height is its space; inside a container below the gallery there is no distance around it */
+.sf-spacer-h-8 { height: 8px; }
+.sf-spacer-h-16 { height: 16px; }
+.sf-spacer-h-24 { height: 24px; }
+.sf-spacer-h-32 { height: 32px; }
+.sf-spacer-h-48 { height: 48px; }
+.sf-spacer-h-64 { height: 64px; }
+.sf-spacer-h-96 { height: 96px; }
+.sf-spacer-h-128 { height: 128px; }
+@media (max-width: 47.999rem) {
+    .sf-spacer-m-8 { height: 8px; }
+    .sf-spacer-m-16 { height: 16px; }
+    .sf-spacer-m-24 { height: 24px; }
+    .sf-spacer-m-32 { height: 32px; }
+    .sf-spacer-m-48 { height: 48px; }
+    .sf-spacer-m-64 { height: 64px; }
+    .sf-spacer-m-96 { height: 96px; }
+    .sf-spacer-m-128 { height: 128px; }
+}
+.sf-below-container > .sf-spacer, .sf-below-container > .sf-spacer + .sf-lp-slot-bottom { margin-block-start: 0; }
+/* links in a coloured container are underlined (the container's text colour); not buttons, and not the links that are a whole card, tile or picture */
+.sf-ct:is(.sf-ct-has-bg, .sf-ct-ink) a:not(.sf-card a, .sf-pc-link, .sf-hp-tile-link, .sf-car-link, [class*='button'], [class*='btn']) { color: inherit; text-decoration: underline; }
+/* the «heading with lines» has margins of its own that fall outside its section: none towards a container, nor towards a spacer inside one */
+@media (max-width: 47.999rem) {
+    .sf-hp-container:not(.sf-ct-hide-m) + .sf-hp-heading .sf-hp-heading-row { margin-top: 0; }
+    .sf-hp-heading:has(+ .sf-hp-container:not(.sf-ct-hide-m)) .sf-hp-heading-row { margin-bottom: 0; }
+    .sf-below-container:not(.sf-ct-hide-m) + .sf-lp-slot-bottom > .sf-hp-heading:first-child .sf-hp-heading-row { margin-top: 0; }
+}
+@media (min-width: 48rem) {
+    .sf-hp-container:not(.sf-ct-hide-d) + .sf-hp-heading .sf-hp-heading-row { margin-top: 0; }
+    .sf-hp-heading:has(+ .sf-hp-container:not(.sf-ct-hide-d)) .sf-hp-heading-row { margin-bottom: 0; }
+    .sf-below-container:not(.sf-ct-hide-d) + .sf-lp-slot-bottom > .sf-hp-heading:first-child .sf-hp-heading-row { margin-top: 0; }
+}
+.sf-ct .sf-spacer + .sf-hp-heading .sf-hp-heading-row { margin-top: 0; }
+.sf-ct .sf-hp-heading:has(+ .sf-spacer) .sf-hp-heading-row { margin-bottom: 0; }

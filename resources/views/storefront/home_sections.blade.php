@@ -6,9 +6,13 @@
     <h1 class="sf-sr">{{ \App\Settings\ShopName::current() }}</h1>
     <div class="sf-hp sf-hp-gap-{{ $sections['gap'] }}">
         @foreach ($sections['items'] as $item)
+@if ($item['type'] === 'spacer')
+            @include($item['view'], ['item' => $item])
+@else
             <section class="{{ $item['class'] }}">
                 @include($item['view'], ['item' => $item])
             </section>
+@endif
         @endforeach
     </div>
 @endsection

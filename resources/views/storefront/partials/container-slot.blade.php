@@ -8,7 +8,9 @@
         </div>
     @endif
     @foreach ($slot['slots'] as $one)
-        @if (isset($one['tabs']))
+        @if (isset($one['spacer']))
+            @include('storefront.partials.spacer-slot', ['slot' => $one])
+        @elseif (isset($one['tabs']))
             @include('storefront.partials.product-tabs', ['slot' => $one, 'n' => $n.'-'.$loop->iteration])
         @else
             @include('storefront.partials.listing-slot', ['slot' => $one, 'where' => 'bottom', 'heading' => $one['heading']])

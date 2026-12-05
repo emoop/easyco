@@ -74,17 +74,23 @@ return [
     'devices' => ['desktop' => 'Desktop', 'mobile' => 'Phone'],
     'device_label' => 'View',
 
+    // DES-CONT.2: «Разделител»
+    'spacer' => [
+        'options' => ['same' => 'As on desktop', '8' => '8 px', '16' => '16 px', '24' => '24 px', '32' => '32 px', '48' => '48 px', '64' => '64 px', '96' => '96 px', '128' => '128 px'],
+    ],
+
     // DES-CONT: «Контейнер»
     'container' => [
+        'contrast_hint' => 'The text may be hard to read on this background.',
         'children' => 'Components in the container',
         'summary' => '{0} empty|{1} 1 component|[2,*] :count components',
         'remove_title' => 'Remove the container?',
         'remove_body' => '{1} The component inside it will be removed too (1).|[0,*] The components inside it will be removed too (:count).',
-        'settings' => ['bg' => 'Background', 'bg_custom' => 'Custom colour', 'bg_dark' => 'Colour in the dark theme (optional)', 'text_color' => 'Text colour', 'pad_y' => 'Space above and below, inside', 'pad_x' => 'Space left and right', 'line_top' => 'Top line', 'line_top_size' => 'Top line thickness', 'line_top_color' => 'Top line colour', 'line_top_custom' => 'Top line custom colour', 'line_bottom' => 'Bottom line', 'line_bottom_size' => 'Bottom line thickness', 'line_bottom_color' => 'Bottom line colour', 'line_bottom_custom' => 'Bottom line custom colour', 'align' => 'Alignment', 'desktop' => 'Show on desktop', 'phone' => 'Show on a phone'],
+        'settings' => ['bg' => 'Background', 'bg_custom' => 'Custom colour', 'bg_dark' => 'Colour in the dark theme (optional)', 'text_color' => 'Text colour', 'pad_top' => 'Space above, inside', 'pad_bottom' => 'Space below, inside', 'pad_x' => 'Space left and right', 'line_top' => 'Top line', 'line_top_size' => 'Top line thickness', 'line_top_color' => 'Top line colour', 'line_top_custom' => 'Top line custom colour', 'line_bottom' => 'Bottom line', 'line_bottom_size' => 'Bottom line thickness', 'line_bottom_color' => 'Bottom line colour', 'line_bottom_custom' => 'Bottom line custom colour', 'align' => 'Alignment', 'desktop' => 'Show on desktop', 'phone' => 'Show on a phone'],
         'options' => [
             'color' => ['none' => 'None', 'background' => 'Theme: background', 'text' => 'Theme: text', 'muted' => 'Theme: muted text', 'primary' => 'Theme: primary', 'accent' => 'Theme: accent', 'border' => 'Theme: border', 'header_bg' => 'Theme: header background', 'footer_bg' => 'Theme: footer background', 'custom' => 'Custom colour'],
             'text' => ['auto' => 'Automatic', 'dark' => 'Dark', 'light' => 'Light'],
-            'pad_y' => ['0' => 'None', 's' => 'S', 'm' => 'M', 'l' => 'L'],
+            'pad' => ['0' => 'None', 'xs' => 'XS', 's' => 'S', 'm' => 'M', 'l' => 'L', 'xl' => 'XL', '2xl' => '2XL'],
             'pad_x' => ['default' => 'Default (the page)', '0' => '0 %', '2' => '2 %', '4' => '4 %', '6' => '6 %', '8' => '8 %'],
             'size' => ['1' => '1 px', '2' => '2 px', '3' => '3 px', '4' => '4 px'],
             'align' => ['start' => 'Left', 'center' => 'Centre', 'end' => 'Right'],
@@ -107,6 +113,7 @@ return [
                 'carousel' => 'A sideways row: products, blocks, pictures or brands.',
                 'hero' => 'A large banner with changing slides.',
                 'container' => 'A box with a background, spacing and lines around other components.',
+                'spacer' => 'Empty space of a chosen height.',
             ],
             'summary' => [
                 'brand' => 'The brand of the product.',
@@ -121,6 +128,7 @@ return [
             ],
             'below' => [
                 'container' => 'A box with a background, spacing and lines around other components.',
+                'spacer' => 'Empty space of a chosen height.',
                 'carousel' => 'A sideways row: products or HTML blocks.',
                 'similar' => 'Products of the same category.',
                 'html_block' => 'A ready HTML block with your own content.',
@@ -407,7 +415,7 @@ return [
         'remove' => 'Remove',
         'none' => 'None',
         'type' => 'Type',
-        'types' => ['carousel' => 'Carousel', 'similar' => 'Similar products', 'container' => 'Container', 'html_block' => 'HTML block', 'tabs' => 'Tabs'],
+        'types' => ['carousel' => 'Carousel', 'similar' => 'Similar products', 'container' => 'Container', 'html_block' => 'HTML block', 'tabs' => 'Tabs', 'spacer' => 'Spacer'],
         'sections' => 'Sections in the tabs',
         'heading' => 'Heading above the slot',
         'block' => 'HTML block',
@@ -677,7 +685,7 @@ return [
 
     // HP-1: «Home» — the home page as an ordered list of sections, each holding ONE component
     'home' => [
-        'types' => ['heading' => 'Heading with lines', 'html_block' => 'Free HTML block', 'image_grid' => 'Image grid', 'tiles' => 'Tiles', 'product_grid' => 'Product grid', 'carousel' => 'Carousel', 'hero' => 'Hero slider', 'container' => 'Container'],
+        'types' => ['heading' => 'Heading with lines', 'html_block' => 'Free HTML block', 'image_grid' => 'Image grid', 'tiles' => 'Tiles', 'product_grid' => 'Product grid', 'carousel' => 'Carousel', 'hero' => 'Hero slider', 'container' => 'Container', 'spacer' => 'Spacer'],
         'hidden' => 'hidden',
         'general' => 'General settings',
         'gap_now' => 'spacing :px px',
@@ -719,6 +727,8 @@ return [
             'gap' => 'Space between sections',
             'show' => 'Show',
             'spacing' => 'Space above',
+            'height' => 'Height',
+            'height_phone' => 'Height on a phone',
             'text' => 'Text',
             'level' => 'Heading level',
             'lines' => 'Lines',

@@ -19,6 +19,7 @@ use App\Storefront\Home\HomeDrafts;
 use App\Storefront\Home\HomeLayout;
 use App\Storefront\Home\HomeValidator;
 use App\Storefront\Home\ImageGridGeometry;
+use App\Storefront\Home\SpacerBlock;
 use App\Storefront\Home\TileGeometry;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
@@ -151,6 +152,10 @@ final class HomeZone implements DesignZone, HasComponentPicker
             $count = count($node['children'] ?? []);
 
             return trans_choice('design.container.summary', $count, ['count' => $count]);
+        }
+
+        if ($node['type'] === SpacerBlock::TYPE) {
+            return (string) __('design.spacer.options.'.(in_array($settings['height'] ?? null, SpacerBlock::HEIGHTS, true) ? $settings['height'] : SpacerBlock::DEFAULT_HEIGHT));
         }
 
         if ($node['type'] === 'image_grid') {
@@ -315,7 +320,8 @@ final class HomeZone implements DesignZone, HasComponentPicker
             $node = TreeEditor::node($current, $selected['id']);
 
             if ($node !== null && $node['type'] === ContainerBlock::TYPE) {
-                $fields = HomeCatalog::common();
+                // DES-CONT.2: no «spacing above»: a container touches what is next to it
+                $fields = array_diff_key(HomeCatalog::common(), ['spacing' => true]);
 
                 return [Section::make($this->typeLabel($node['type']))->schema([
                     Group::make([
@@ -952,6 +958,11 @@ final class HomeZone implements DesignZone, HasComponentPicker
 
         foreach (HomeCatalog::common() + (HomeCatalog::all()[$type]['schema'] ?? []) as $name => $field) {
             $fields[$name] = $field + ['label' => 'design.home.settings.'.$name];
+        }
+
+        // DES-CONT.2: a spacer is its height; it has «Показвай» and nothing else of the common ones
+        if ($type === SpacerBlock::TYPE) {
+            unset($fields['spacing']);
         }
 
         return $fields;

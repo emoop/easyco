@@ -157,10 +157,10 @@ class DesignContainerTest extends TestCase
     public function test_the_containers_settings_are_applied(): void
     {
         $screen = $this->screen('home')->callAction('addComponent', arguments: ['type' => 'container']);
-        $screen->set('props.settings.bg', 'custom')->set('props.settings.bg_custom', '#aabbcc')->set('props.settings.pad_y', 'l')->call('apply')->assertHasNoErrors();
+        $screen->set('props.settings.bg', 'custom')->set('props.settings.bg_custom', '#aabbcc')->set('props.settings.pad_top', '2xl')->set('props.settings.pad_bottom', 'xs')->call('apply')->assertHasNoErrors();
 
         $stored = HomeDrafts::draft()['sections'][0]['settings'];
-        $this->assertSame(['custom', '#aabbcc', 'l'], [$stored['bg'], $stored['bg_custom'], $stored['pad_y']]);
+        $this->assertSame(['custom', '#aabbcc', '2xl', 'xs'], [$stored['bg'], $stored['bg_custom'], $stored['pad_top'], $stored['pad_bottom']]);
     }
 
     public function test_the_below_zone_holds_a_container_with_its_own_slots(): void
@@ -215,7 +215,7 @@ class DesignContainerTest extends TestCase
         $this->publish(self::layout(self::container([self::heading('Inside')], ['bg' => 'custom', 'bg_custom' => '#AABBCC', 'bg_dark' => '#112233', 'line_bottom' => true, 'line_bottom_size' => '3'])));
 
         $html = $this->get('/')->assertOk()->getContent();
-        $this->assertStringContainsString('sf-hp-container sf-ct sf-ct-has-bg sf-ct-bg-aabbcc sf-ct-bgd-112233 sf-ct-ink sf-ct-tx-dark sf-ct-txd-light sf-ct-py-s sf-ct-px-default sf-ct-lb sf-ct-lbw-3 sf-ct-lbc-p-border', $html);
+        $this->assertStringContainsString('sf-hp-container sf-ct sf-ct-has-bg sf-ct-bg-aabbcc sf-ct-bgd-112233 sf-ct-ink sf-ct-tx-dark sf-ct-txd-light sf-ct-pt-s sf-ct-pb-s sf-ct-px-default sf-ct-lb sf-ct-lbw-3 sf-ct-lbc-p-border', $html);
         $this->assertStringContainsString('Inside', $html);
         $this->assertDoesNotMatchRegularExpression('/<main.*\sstyle=.*<\/main>/s', $html);
 

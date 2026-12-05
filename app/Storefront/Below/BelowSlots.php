@@ -6,6 +6,7 @@ use App\Storefront\Content\ContentTemplate;
 use App\Storefront\Design\FieldKinds;
 use App\Storefront\Home\ContainerBlock;
 use App\Storefront\Home\HomeCatalog;
+use App\Storefront\Home\SpacerBlock;
 
 /**
  * P4: the slots BELOW the main area of the product page («Дизайн» → «Под галерията»): ONE template for every product page, an ordered list of at most MAX slots.
@@ -27,7 +28,7 @@ final class BelowSlots
     /** The most slots a product page holds. */
     public const MAX = 6;
 
-    public const TYPES = ['carousel', 'html_block', 'tabs', ContainerBlock::TYPE];
+    public const TYPES = ['carousel', 'html_block', 'tabs', ContainerBlock::TYPE, SpacerBlock::TYPE];
 
     /** @return Set no slot: the product page it always was */
     public static function blank(): array
@@ -129,7 +130,7 @@ final class BelowSlots
         $ids = [];
 
         foreach (self::flat($set) as $slot) {
-            if ($slot['type'] === 'tabs' || $slot['type'] === ContainerBlock::TYPE) {
+            if (in_array($slot['type'], ['tabs', ContainerBlock::TYPE, SpacerBlock::TYPE], true)) {
                 continue;
             }
 
@@ -185,6 +186,13 @@ final class BelowSlots
             return self::container($slot, $heading, $path, $fail);
         }
 
+        // DES-CONT.2: `{type: 'spacer', heading: '', settings: {show, height, height_phone}}`: empty space, so no heading
+        if (($slot['type'] ?? null) === SpacerBlock::TYPE) {
+            $heading === '' || $fail($path, 'unknown_key', ['key' => 'heading']);
+
+            return self::spacer($slot, $path, $fail);
+        }
+
         // P4b: tabs of the product's sections: a list of 1 to SectionSet::MAX section keys (that they still exist is the page's question: a key that is gone is dropped when printed)
         if (($slot['type'] ?? null) === 'tabs') {
             foreach (array_diff(array_keys($slot), ['type', 'sections']) as $key) {
@@ -215,6 +223,33 @@ final class BelowSlots
     }
 
     /**
+     * @param  array<string, mixed>  $slot  without its heading
+     * @param  callable(string, string, array<string, mixed>=): void  $fail
+     * @return Slot
+     */
+    private static function spacer(array $slot, string $path, callable $fail): array
+    {
+        foreach (array_diff(array_keys($slot), ['type', 'settings']) as $key) {
+            $fail($path, 'unknown_key', ['key' => mb_substr((string) $key, 0, 30)]);
+        }
+
+        $given = is_array($slot['settings'] ?? null) ? $slot['settings'] : [];
+        $schema = ['show' => HomeCatalog::common()['show']] + SpacerBlock::schema();
+
+        foreach (array_diff(array_keys($given), array_keys($schema)) as $key) {
+            $fail($path.'.settings', 'unknown_key', ['key' => mb_substr((string) $key, 0, 30)]);
+        }
+
+        $settings = [];
+
+        foreach ($schema as $name => $field) {
+            $settings[$name] = FieldKinds::validate($given[$name] ?? $field['default'], $field, "{$path}.settings.{$name}", static fn (string $at, string $code) => $fail($at, $code));
+        }
+
+        return ['type' => SpacerBlock::TYPE, 'heading' => '', 'settings' => $settings];
+    }
+
+    /**
      * DES-CONT: `{type: 'container', heading, settings: {…ContainerBlock}, children: [Slot]}`: the same slot types except a container, at most MAX of them (an empty one is allowed and prints nothing).
      *
      * @param  array<string, mixed>  $slot  without its heading
@@ -229,6 +264,7 @@ final class BelowSlots
 
         $given = is_array($slot['settings'] ?? null) ? $slot['settings'] : [];
         $schema = ContainerBlock::schema();
+        $given = ContainerBlock::upgrade($given, static fn (string $field, string $code) => $fail("{$path}.settings.{$field}", $code));
 
         foreach (array_diff(array_keys($given), array_keys($schema)) as $key) {
             $fail($path.'.settings', 'unknown_key', ['key' => mb_substr((string) $key, 0, 30)]);
