@@ -74,6 +74,46 @@ return [
     'devices' => ['desktop' => 'Desktop', 'mobile' => 'Phone'],
     'device_label' => 'View',
 
+    'picker' => [
+        'add' => 'Add a component',
+        'title' => 'Add a component',
+        'search' => 'Search components',
+        'empty' => 'No component has that name.',
+        'groups' => ['content' => 'Content', 'products' => 'Products', 'layout' => 'Layout', 'navigation' => 'Navigation', 'other' => 'Other'],
+        'descriptions' => [
+            'home' => [
+                'heading' => 'A heading with a line on each side.',
+                'html_block' => 'A ready HTML block with your own content.',
+                'image_grid' => 'Blocks arranged in a grid by a scheme.',
+                'tiles' => 'Captioned pictures that lead to categories, brands and more.',
+                'product_grid' => 'Products of a chosen source in a grid.',
+                'carousel' => 'A sideways row: products, blocks, pictures or brands.',
+                'hero' => 'A large banner with changing slides.',
+            ],
+            'summary' => [
+                'brand' => 'The brand of the product.',
+                'title' => 'The name of the product.',
+                'sku' => 'The article number.',
+                'short_description' => 'The short description of the product.',
+                'price' => 'The price of the product.',
+                'stock' => 'The availability of the product.',
+                'purchase' => 'The choice of a variant and the add to cart button.',
+                'accordion' => 'The product sections as rows that open.',
+                'html_block' => 'A ready HTML block with your own content.',
+            ],
+            'below' => [
+                'carousel' => 'A sideways row: products or HTML blocks.',
+                'similar' => 'Products of the same category.',
+                'html_block' => 'A ready HTML block with your own content.',
+                'tabs' => 'The product sections as tabs.',
+            ],
+            'content' => [
+                'html_block' => 'A ready HTML block below the list.',
+                'carousel' => 'A sideways row of products or blocks below the list.',
+            ],
+        ],
+    ],
+
     'palette' => [
         'title' => 'Components',
         'hint' => 'Select a cell, then press a component to add it.',

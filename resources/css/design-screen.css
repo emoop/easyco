@@ -753,3 +753,85 @@
 .ds-gd-note { margin-top: 0.375rem; font-size: 0.75rem; opacity: 0.8; }
 .ds-gs-warn { color: var(--warning-600, #b45309); font-size: 0.8125rem; }
 /* ===== end of HP-2 image grid ======================================================================================================================================================== */
+
+/* ---- DES-PICK: «+ Добави компонент» and the inside of its slide-over (the modal is Filament's; these classes are not under `.ds`) ------------ */
+.ds-add {
+    margin-top: 0.5rem;
+}
+
+.ds-pick-search {
+    width: 100%;
+    min-height: 2.75rem;
+    margin-bottom: 0.5rem;
+    padding: 0.35rem 0.7rem;
+    border: 1px solid var(--gray-300);
+    border-radius: 0.5rem;
+    background: transparent;
+    color: inherit;
+}
+
+.ds-pick h3 {
+    margin: 0.6rem 0 0.35rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    color: var(--gray-600);
+}
+
+.ds-pick-tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    gap: 0.5rem;
+}
+
+.ds-pick-tile {
+    display: flex;
+    gap: 0.6rem;
+    align-items: flex-start;
+    min-height: 44px;
+    padding: 0.6rem;
+    border: 1px solid var(--gray-300);
+    border-radius: 0.6rem;
+    text-align: start;
+    font-size: 0.875rem;
+    cursor: pointer;
+}
+
+.ds-pick-tile:hover:not([disabled]),
+.ds-pick-tile:focus-visible {
+    border-color: var(--primary-600);
+    outline: 2px solid var(--primary-600);
+    outline-offset: -1px;
+}
+
+.ds-pick-tile[disabled] {
+    border-style: dashed;
+    color: var(--gray-500);
+    cursor: not-allowed;
+}
+
+.ds-pick-icon {
+    flex: none;
+    width: 1.5rem;
+    height: 1.5rem;
+}
+
+.ds-pick-tile small {
+    display: block;
+    font-size: 0.75rem;
+    color: var(--gray-600);
+}
+
+.ds-pick-tile .ds-pick-reason {
+    font-style: italic;
+}
+
+.dark .ds-pick-search,
+.dark .ds-pick-tile {
+    border-color: var(--gray-700);
+}
+
+.dark .ds-pick h3,
+.dark .ds-pick-tile small {
+    color: var(--gray-400);
+}

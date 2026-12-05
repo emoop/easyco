@@ -46,7 +46,8 @@
             @include('filament.pages.design.partials.preview')
         </div>
 
-        <aside class="ds-props" aria-labelledby="ds-props-title">
+        {{-- DES-PICK: on a narrow screen the settings are below the preview: a newly added component scrolls them into view --}}
+        <aside class="ds-props" aria-labelledby="ds-props-title" x-on:ds-component-added.window="window.innerWidth < 1100 && setTimeout(() => $el.scrollIntoView({ block: 'start' }), 350)">
             <h2 class="ds-h" id="ds-props-title">{{ __('design.props.title') }}</h2>
             {{-- DS-5: the panel has ONE button, «Приложи» (it stores the working copy, it never publishes). Touching any field marks the panel as holding un-applied edits (client side, no request). --}}
             <form novalidate wire:submit="apply" x-on:input="$wire.panelDirty = true" x-on:change="$wire.panelDirty = true" x-on:click="if ($event.target.closest('[role=switch], [role=option]')) $wire.panelDirty = true">

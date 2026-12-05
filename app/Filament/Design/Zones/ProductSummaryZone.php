@@ -38,7 +38,7 @@ use Filament\Schemas\Components\Text;
  * The list is the generic tree with one row of one cell (ProductSummaryAdapter); the screen hides the row and the cell (HasOneCell). Every rule comes from ProductSummaryCatalog and
  * ProductSummaryValidator, which stay the single authority; the draft / publish life is ProductSummaryDrafts. The default layout is also the «Начални настройки».
  */
-final class ProductSummaryZone implements DesignZone, HasOneCell
+final class ProductSummaryZone implements DesignZone, HasComponentPicker
 {
     public function key(): string
     {
@@ -146,6 +146,11 @@ final class ProductSummaryZone implements DesignZone, HasOneCell
     }
 
     // ---- the palette -----------------------------------------------------------------------------------------------------------------
+
+    public function pickerMeta(string $type): array
+    {
+        return ProductSummaryCatalog::all()[$type]['picker'] ?? [];
+    }
 
     /** Only the components that can still be added are offered (a component at its most is not). */
     public function palette(array $tree, string $layout, ?string $cellId): array

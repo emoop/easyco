@@ -40,7 +40,7 @@ use Illuminate\Support\HtmlString;
  * HomeCatalog and HomeValidator, which stay the single authority; the draft / publish life is HomeDrafts. The default layout (no sections) is also the «Начални настройки»: the shop then prints the home page it
  * always printed.
  */
-final class HomeZone implements DesignZone, HasOneCell
+final class HomeZone implements DesignZone, HasComponentPicker
 {
     public function key(): string
     {
@@ -195,6 +195,11 @@ final class HomeZone implements DesignZone, HasOneCell
     }
 
     // ---- the palette -----------------------------------------------------------------------------------------------------------------
+
+    public function pickerMeta(string $type): array
+    {
+        return HomeCatalog::all()[$type]['picker'] ?? [];
+    }
 
     public function palette(array $tree, string $layout, ?string $cellId): array
     {

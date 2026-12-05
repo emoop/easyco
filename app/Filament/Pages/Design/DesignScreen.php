@@ -3,10 +3,12 @@
 namespace App\Filament\Pages\Design;
 
 use App\Filament\Concerns\AuthorizesViaStaffPermission;
+use App\Filament\Design\ComponentPicker;
 use App\Filament\Design\Zones\CatalogZone;
 use App\Filament\Design\Zones\CheckoutHeaderZone;
 use App\Filament\Design\Zones\DesignZone;
 use App\Filament\Design\Zones\FooterZone;
+use App\Filament\Design\Zones\HasComponentPicker;
 use App\Filament\Design\Zones\HasOneCell;
 use App\Filament\Design\Zones\HeaderZone;
 use App\Filament\Design\Zones\HomeZone;
@@ -465,6 +467,39 @@ class DesignScreen extends Page
         if ($this->commitStructure(TreeEditor::add($this->layoutTree(), $cell, $this->zoneObject()->newNode($type, $this->device, $id)))) {
             $this->select('node', $id);
         }
+    }
+
+    /** DES-PICK: «+ Добави компонент» at the end of a zone's list. A chosen tile goes through addNode(): the same checks, at the end of the list, selected (its settings open). */
+    public function addComponentAction(): Action
+    {
+        return ComponentPicker::configure(Action::make('addComponent'), fn (): array => $this->pickerEntries())
+            ->action(function (array $arguments): void {
+                $this->guard();
+                $zone = $this->zoneObject();
+
+                if (! $zone instanceof HasComponentPicker || ! is_string($arguments['type'] ?? null)) {
+                    return;
+                }
+
+                // the list is ONE cell: whatever is selected, the component goes to its end
+                $this->commitProps();
+                $this->selected = ['kind' => 'cell', 'id' => $zone->onlyCell()];
+                $this->refreshProps();
+                $this->addNode($arguments['type']);
+                $this->dispatch('ds-component-added');
+            });
+    }
+
+    /** What the zone's palette offers, with each component's tile metadata. @return list<array<string, mixed>> */
+    public function pickerEntries(): array
+    {
+        $zone = $this->zoneObject();
+
+        if (! $zone instanceof HasComponentPicker) {
+            return [];
+        }
+
+        return array_map(static fn (array $item): array => $item + ['picker' => $zone->pickerMeta($item['type'])], $zone->palette($this->tree, $this->device, $zone->onlyCell()));
     }
 
     public function moveNode(string $id, string $direction): void

@@ -25,7 +25,7 @@ final class ProductSummaryCatalog
     /**
      * type => {label (a lang key), max (the most times it may appear), schema (the settings), view}.
      *
-     * @return array<string, array{label: string, max: int, schema: array<string, array<string, mixed>>, view: string}>
+     * @return array<string, array{label: string, max: int, schema: array<string, array<string, mixed>>, view: string, picker?: array{group: string, icon: string, description: string}}>
      */
     public static function all(): array
     {
@@ -61,8 +61,22 @@ final class ProductSummaryCatalog
         ];
         $out = [];
 
+        // DES-PICK: how a component's tile looks in «+ Добави компонент»: group, icon (a type without a row is offered in «Други»)
+        $tiles = [
+            'brand' => ['products', 'heroicon-o-building-storefront'],
+            'title' => ['products', 'heroicon-o-h1'],
+            'sku' => ['products', 'heroicon-o-hashtag'],
+            'short_description' => ['products', 'heroicon-o-bars-3-bottom-left'],
+            'price' => ['products', 'heroicon-o-banknotes'],
+            'stock' => ['products', 'heroicon-o-archive-box'],
+            'purchase' => ['products', 'heroicon-o-shopping-cart'],
+            'accordion' => ['content', 'heroicon-o-queue-list'],
+            'html_block' => ['content', 'heroicon-o-code-bracket'],
+        ];
+
         foreach ($types as $type => [$max, $schema]) {
             $out[$type] = ['label' => 'design.summary.types.'.$type, 'max' => $max, 'schema' => $schema, 'view' => 'storefront.partials.summary.'.$type];
+            isset($tiles[$type]) && $out[$type]['picker'] = ['group' => $tiles[$type][0], 'icon' => $tiles[$type][1], 'description' => 'design.picker.descriptions.summary.'.$type];
         }
 
         return $out;
