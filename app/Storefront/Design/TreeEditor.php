@@ -16,14 +16,20 @@ final class TreeEditor
 {
     public const DIRECTIONS = ['up', 'down', 'left', 'right'];
 
-    /** @param  array<string, mixed>  $layout  @return array{row: int, cell: int, index: int}|null where a node is */
+    /** @param  array<string, mixed>  $layout  @return array{row: int, cell: int, index: int, child: int|null}|null where a node is (`child` = its place inside the container at `index`) */
     public static function position(array $layout, string $nodeId): ?array
     {
         foreach ($layout['rows'] ?? [] as $r => $row) {
             foreach ($row['cells'] ?? [] as $c => $cell) {
                 foreach ($cell['items'] ?? [] as $i => $node) {
                     if ($node['id'] === $nodeId) {
-                        return ['row' => $r, 'cell' => $c, 'index' => $i];
+                        return ['row' => $r, 'cell' => $c, 'index' => $i, 'child' => null];
+                    }
+
+                    foreach ($node['children'] ?? [] as $j => $child) {
+                        if ($child['id'] === $nodeId) {
+                            return ['row' => $r, 'cell' => $c, 'index' => $i, 'child' => $j];
+                        }
                     }
                 }
             }
@@ -111,7 +117,33 @@ final class TreeEditor
     public static function setSettings(array $layout, string $nodeId, array $settings): array
     {
         $at = self::position($layout, $nodeId) ?? throw new InvalidArgumentException('There is no such node.');
-        $layout['rows'][$at['row']]['cells'][$at['cell']]['items'][$at['index']]['settings'] = $settings;
+        if ($at['child'] === null) {
+            $layout['rows'][$at['row']]['cells'][$at['cell']]['items'][$at['index']]['settings'] = $settings;
+        } else {
+            $layout['rows'][$at['row']]['cells'][$at['cell']]['items'][$at['index']]['children'][$at['child']]['settings'] = $settings;
+        }
+
+        return $layout;
+    }
+
+    /**
+     * DES-CONT: appends a node to the end of a container's own list.
+     *
+     * @param  array<string, mixed>  $layout
+     * @param  array<string, mixed>  $node
+     * @return array<string, mixed>
+     *
+     * @throws InvalidArgumentException no such container, or the node's id is already in the tree
+     */
+    public static function addChild(array $layout, string $containerId, array $node): array
+    {
+        $at = self::position($layout, $containerId);
+
+        if ($at === null || $at['child'] !== null || ! isset($layout['rows'][$at['row']]['cells'][$at['cell']]['items'][$at['index']]['children']) || in_array($node['id'] ?? null, Tree::ids($layout), true)) {
+            throw new InvalidArgumentException('The node cannot be added there.');
+        }
+
+        $layout['rows'][$at['row']]['cells'][$at['cell']]['items'][$at['index']]['children'][] = $node;
 
         return $layout;
     }
@@ -178,10 +210,20 @@ final class TreeEditor
     {
         $target = self::target($layout, $nodeId, $direction) ?? throw new InvalidArgumentException('The node cannot move '.mb_substr($direction, 0, 10).'.');
 
+        // DES-CONT: inside a container the two neighbours change places
+        if (isset($target['child'])) {
+            $at = self::position($layout, $nodeId);
+            $list = $layout['rows'][$at['row']]['cells'][$at['cell']]['items'][$at['index']]['children'];
+            [$list[$at['child']], $list[$target['child']]] = [$list[$target['child']], $list[$at['child']]];
+            $layout['rows'][$at['row']]['cells'][$at['cell']]['items'][$at['index']]['children'] = $list;
+
+            return $layout;
+        }
+
         return Tree::moveNode($layout, $nodeId, $target['cell'], $target['position']);
     }
 
-    /** @param  array<string, mixed>  $layout  @return array{cell: string, position: int}|null */
+    /** @param  array<string, mixed>  $layout  @return array{cell: string, position: int}|array{child: int}|null */
     private static function target(array $layout, string $nodeId, string $direction): ?array
     {
         $at = self::position($layout, $nodeId);
@@ -192,6 +234,13 @@ final class TreeEditor
 
         $row = $layout['rows'][$at['row']];
         $cell = $row['cells'][$at['cell']];
+
+        // DES-CONT: a node inside a container only moves up and down inside it
+        if ($at['child'] !== null) {
+            $to = $at['child'] + ($direction === 'up' ? -1 : 1);
+
+            return ($direction !== 'up' && $direction !== 'down') || $to < 0 || $to >= count($cell['items'][$at['index']]['children']) ? null : ['child' => $to];
+        }
 
         if ($direction === 'up' || $direction === 'down') {
             $to = $at['index'] + ($direction === 'up' ? -1 : 1);

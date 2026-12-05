@@ -24,6 +24,9 @@ final class HomeValidator
     /** @var array<string, true> HP-2: the paths of an image grid's settings: a bad value there falls back to its own default (the other settings stay), so READING the layout does not refuse it for them */
     private array $soft = [];
 
+    /** @var array<string, int> DES-CONT: the product grids, carousels and heroes seen so far, in the list AND inside containers (their limits are the page's) */
+    private array $seen = ['product_grid' => 0, 'carousel' => 0, 'hero' => 0];
+
     /**
      * @param  array<string, mixed>  $layout
      * @return array{0: array{spacing: string, sections: list<array{type: string, settings: array<string, mixed>}>}, 1: array<string, string>} the normalised layout and the messages by path
@@ -89,35 +92,42 @@ final class HomeValidator
             $list = array_slice($list, 0, HomeCatalog::MAX_SECTIONS);
         }
 
+        return ['spacing' => $spacing, 'sections' => $this->sections($list, 'sections', false)];
+    }
+
+    /**
+     * The sections of the page, or (DES-CONT) of one container.
+     *
+     * @param  array<int, mixed>  $list
+     * @return list<array<string, mixed>>
+     */
+    private function sections(array $list, string $at, bool $inContainer): array
+    {
         $catalog = HomeCatalog::all();
         $clean = [];
-        $grids = 0;
-        $carousels = 0;
-        $heroes = 0;
+        // HP-4/5/6: at most 2 product grids, 2 carousels, 1 hero: saving refuses the layout, reading drops the extra ones (the path is soft)
+        $limits = [
+            'product_grid' => [HomeCatalog::MAX_PRODUCT_GRIDS, 'too_many_product_grids'],
+            'carousel' => [HomeCatalog::MAX_CAROUSELS, 'too_many_carousels'],
+            'hero' => [HomeCatalog::MAX_HEROES, 'too_many_heroes'],
+        ];
 
         foreach ($list as $i => $section) {
-            $one = $this->section($section, "sections.{$i}", $catalog);
+            $path = "{$at}.{$i}";
 
-            // HP-4: at most 2 product grids: saving refuses the layout, reading drops the extra ones (the path is soft)
-            if ($one !== null && $one['type'] === 'product_grid' && ++$grids > HomeCatalog::MAX_PRODUCT_GRIDS) {
-                $this->fail("sections.{$i}", 'too_many_product_grids', ['max' => HomeCatalog::MAX_PRODUCT_GRIDS]);
-                $this->soft["sections.{$i}"] = true;
-
-                continue;
-            }
-
-            // HP-5: at most 2 carousels, the same way
-            if ($one !== null && $one['type'] === 'carousel' && ++$carousels > HomeCatalog::MAX_CAROUSELS) {
-                $this->fail("sections.{$i}", 'too_many_carousels', ['max' => HomeCatalog::MAX_CAROUSELS]);
-                $this->soft["sections.{$i}"] = true;
+            // a container is a section of the PAGE's own list only: never inside another one, never in a listing page's or a product page's slot
+            if (is_array($section) && ($section['type'] ?? null) === ContainerBlock::TYPE && ($inContainer || $this->content)) {
+                $this->fail($path, $inContainer ? 'nested_container' : 'unknown_type');
 
                 continue;
             }
 
-            // HP-6: at most 1 hero, the same way
-            if ($one !== null && $one['type'] === 'hero' && ++$heroes > HomeCatalog::MAX_HEROES) {
-                $this->fail("sections.{$i}", 'too_many_heroes', ['max' => HomeCatalog::MAX_HEROES]);
-                $this->soft["sections.{$i}"] = true;
+            $one = $this->section($section, $path, $catalog);
+            [$max, $code] = $limits[$one['type'] ?? ''] ?? [null, null];
+
+            if ($max !== null && ++$this->seen[$one['type']] > $max) {
+                $this->fail($path, $code, ['max' => $max]);
+                $this->soft[$path] = true;
 
                 continue;
             }
@@ -125,7 +135,24 @@ final class HomeValidator
             $one === null || $clean[] = $one;
         }
 
-        return ['spacing' => $spacing, 'sections' => $clean];
+        return $clean;
+    }
+
+    /** DES-CONT: a container's `children`: a list of at most MAX_SECTIONS sections. @return list<array<string, mixed>> */
+    private function children(mixed $list, string $path): array
+    {
+        if (! is_array($list) || ! array_is_list($list)) {
+            $this->fail($path, 'bad_list');
+
+            return [];
+        }
+
+        if (count($list) > HomeCatalog::MAX_SECTIONS) {
+            $this->fail($path, 'too_many', ['max' => HomeCatalog::MAX_SECTIONS]);
+            $list = array_slice($list, 0, HomeCatalog::MAX_SECTIONS);
+        }
+
+        return $this->sections($list, $path, true);
     }
 
     /**
@@ -140,7 +167,9 @@ final class HomeValidator
             return null;
         }
 
-        foreach (array_diff(array_keys($section), ['type', 'settings']) as $key) {
+        $keys = ($section['type'] ?? null) === ContainerBlock::TYPE ? ['type', 'settings', 'children'] : ['type', 'settings'];
+
+        foreach (array_diff(array_keys($section), $keys) as $key) {
             $this->fail($path, 'unknown_key', ['key' => mb_substr((string) $key, 0, 30)]);
         }
 
@@ -251,6 +280,12 @@ final class HomeValidator
         if (isset($clean['label']) && is_string($clean['label']) && $clean['label'] !== strip_tags($clean['label'])) {
             $this->fail("{$path}.settings.label", 'not_plain');
             $clean['label'] = '';
+        }
+
+        if ($type === ContainerBlock::TYPE) {
+            ContainerBlock::check($clean, $settings, fn (string $field, string $code) => $this->fail("{$path}.settings.{$field}", $code));
+
+            return ['type' => $type, 'settings' => $clean, 'children' => $this->children($section['children'] ?? [], "{$path}.children")];
         }
 
         return ['type' => $type, 'settings' => $clean];

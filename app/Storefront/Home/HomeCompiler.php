@@ -8,6 +8,7 @@ use App\Settings\Contracts\SiteSettingsRepository;
 use App\Storefront\Appearance\StorefrontAppearance;
 use App\Storefront\CheckoutHeader\CheckoutHeaderCompiler;
 use App\Storefront\Header\AppearanceRecompiler;
+use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 
 /**
@@ -48,7 +49,7 @@ final class HomeCompiler
         $compiled = ['layout' => $layout, 'blocks' => $blocks];
 
         // HP-3: the tiles are resolved NOW (names, links, the renditions of the pictures): the page prints them with no query. `assets` are the pictures they depend on (a recompile follows when one is ready)
-        if (array_filter($layout['sections'], static fn (array $section): bool => $section['type'] === 'tiles') !== []) {
+        if (array_filter(ContainerBlock::flat($layout['sections']), static fn (array $section): bool => $section['type'] === 'tiles') !== []) {
             $resolved = HomeTiles::resolve($layout);
             $compiled['tiles'] = $resolved['tiles'];
             $compiled['assets'] = $resolved['assets'];
@@ -135,6 +136,7 @@ final class HomeCompiler
             return false;
         }
 
+        [$layout] = self::sound($layout);
         [$clean, $errors] = HomeValidator::validateForRead($layout);
 
         if ($errors !== []) {
@@ -155,6 +157,42 @@ final class HomeCompiler
     }
 
     /**
+     * DES-CONT: a stored container that does not validate (anything in it, its children included) is dropped WHOLE and logged: never printed half. Returns the layout without those and, when something was
+     * dropped, the places of the sections that stayed (old => new).
+     *
+     * @param  array<string, mixed>  $layout
+     * @return array{0: array<string, mixed>, 1: array<int, int>}
+     */
+    private static function sound(array $layout): array
+    {
+        $sections = $layout['sections'] ?? null;
+
+        if (! is_array($sections) || ! array_is_list($sections)) {
+            return [$layout, []];
+        }
+
+        $kept = [];
+        $moved = [];
+
+        foreach ($sections as $i => $section) {
+            if (is_array($section) && ($section['type'] ?? null) === ContainerBlock::TYPE) {
+                [, $errors] = HomeValidator::validate(['spacing' => HomeCatalog::DEFAULT_SPACING, 'sections' => [$section]]);
+
+                if ($errors !== []) {
+                    Log::warning('An invalid stored container was left out of the home page.', ['section' => $i, 'errors' => array_keys($errors)]);
+
+                    continue;
+                }
+            }
+
+            $moved[$i] = count($kept);
+            $kept[] = $section;
+        }
+
+        return count($kept) === count($sections) ? [$layout, []] : [['sections' => $kept] + $layout, $moved];
+    }
+
+    /**
      * The PUBLISHED layout and the sanitised HTML of its blocks, read from the compiled document and validated AGAIN (a layout that does not validate, or has no section, = null: the page prints the old home).
      *
      * @return array{layout: array{spacing: string, sections: list<array{type: string, settings: array<string, mixed>}>}, blocks: array<string, string>}|null
@@ -167,8 +205,26 @@ final class HomeCompiler
             return null;
         }
 
+        [$layout, $moved] = self::sound($entry['layout']);
+
+        // DES-CONT: the compiled pictures are kept by the section's place: they follow it when a container before it is dropped
+        foreach (['tiles', 'carousels'] as $kind) {
+            if ($moved === [] || ! is_array($entry[$kind] ?? null)) {
+                continue;
+            }
+
+            $kept = [];
+
+            foreach ($entry[$kind] as $key => $list) {
+                [$i, $rest] = [...explode('.', (string) $key, 2), null];
+                isset($moved[(int) $i]) && $kept[$moved[(int) $i].($rest === null ? '' : '.'.$rest)] = $list;
+            }
+
+            $entry[$kind] = $kept;
+        }
+
         // HP-2: an image grid's bad value is its default here (the other settings stay); any other error makes the layout unusable, as before
-        [$clean, $errors] = HomeValidator::validateForRead($entry['layout']);
+        [$clean, $errors] = HomeValidator::validateForRead($layout);
 
         if ($errors !== [] || $clean['sections'] === []) {
             return null;

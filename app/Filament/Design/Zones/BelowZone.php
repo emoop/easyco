@@ -4,12 +4,14 @@ namespace App\Filament\Design\Zones;
 
 use App\Content\HtmlBlocks\HtmlBlockModel;
 use App\Filament\Design\ComponentPicker;
+use App\Filament\Design\ContainerFields;
 use App\Filament\Design\FieldForms;
 use App\Filament\Design\InfoHint;
 use App\Http\Controllers\Storefront\DesignPreviewController;
 use App\Storefront\Below\BelowSlots;
 use App\Storefront\Below\BelowStore;
 use App\Storefront\Home\CarouselGeometry;
+use App\Storefront\Home\ContainerBlock;
 use App\Storefront\Home\HomeCatalog;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Repeater;
@@ -35,7 +37,7 @@ final class BelowZone implements DesignZone
     public const KEY = 'below';
 
     /** the slot types of the panel */
-    private const TYPES = ['carousel', 'similar', 'html_block', 'tabs'];
+    private const TYPES = ['carousel', 'similar', 'html_block', 'tabs', ContainerBlock::TYPE];
 
     /** DES-PICK: the tiles of the slot types: group, icon (a type without a row is offered in «Други») */
     private const TILES = [
@@ -43,27 +45,34 @@ final class BelowZone implements DesignZone
         'similar' => ['products', 'heroicon-o-square-2-stack'],
         'html_block' => ['content', 'heroicon-o-code-bracket'],
         'tabs' => ['content', 'heroicon-o-folder'],
+        ContainerBlock::TYPE => ['layout', 'heroicon-o-rectangle-stack'],
     ];
 
+    /** DES-CONT: the slot types of a list: a container's own list has no container. @return list<string> */
+    private static function typesOf(bool $inContainer): array
+    {
+        return $inContainer ? array_values(array_diff(self::TYPES, [ContainerBlock::TYPE])) : self::TYPES;
+    }
+
     /** @return list<array<string, mixed>> */
-    private static function pickerEntries(): array
+    private static function pickerEntries(bool $inContainer = false): array
     {
         return array_map(static fn (string $type): array => [
             'type' => $type,
             'label' => (string) __('design.below.types.'.$type),
             'picker' => isset(self::TILES[$type]) ? ['group' => self::TILES[$type][0], 'icon' => self::TILES[$type][1], 'description' => 'design.picker.descriptions.below.'.$type] : [],
-        ], self::TYPES);
+        ], self::typesOf($inContainer));
     }
 
     /** DES-PICK: the repeater's «add» as the picker: the chosen slot is appended, filled with its defaults and open (an un-applied edit of the panel, as before). */
-    private static function addSlot(Action $action): Action
+    private static function addSlot(Action $action, bool $inContainer = false): Action
     {
-        return ComponentPicker::configure($action, static fn (): array => self::pickerEntries())
-            ->action(static function (array $arguments, Repeater $component): void {
+        return ComponentPicker::configure($action, static fn (): array => self::pickerEntries($inContainer))
+            ->action(static function (array $arguments, Repeater $component) use ($inContainer): void {
                 $type = $arguments['type'] ?? null;
                 $items = $component->getRawState() ?? [];
 
-                if (! in_array($type, self::TYPES, true) || count($items) >= BelowSlots::MAX) {
+                if (! in_array($type, self::typesOf($inContainer), true) || count($items) >= BelowSlots::MAX) {
                     return;
                 }
 
@@ -185,12 +194,26 @@ final class BelowZone implements DesignZone
     public function propsComponents(array $tree, string $layout, ?array $selected): array
     {
         return [
-            Repeater::make('slots')->label((string) __('design.below.slots'))->afterLabel(InfoHint::make((string) __('design.below.hints.slots'), 'below-slots'))
-                ->addAction(static fn (Action $action): Action => self::addSlot($action))->maxItems(BelowSlots::MAX)->defaultItems(0)->reorderableWithButtons()->collapsible()->live()
-                ->deleteAction(static fn ($action) => $action->label((string) __('design.below.remove'))->tooltip((string) __('design.below.remove')))
-                ->itemLabel(static fn (array $state): string => trim((string) __('design.below.types.'.(in_array($state['type'] ?? null, self::TYPES, true) ? $state['type'] : 'carousel')).($state['heading'] ?? '' ? ' — '.mb_substr((string) $state['heading'], 0, 30) : '')))
-                ->schema($this->slotFields()),
+            $this->slotList('slots', (string) __('design.below.slots'), false),
         ];
+    }
+
+    /** The list of slots: the page's, or (DES-CONT) one container's own (the same types but a container, the same most). */
+    private function slotList(string $name, string $label, bool $inContainer): Repeater
+    {
+        // how many slots go with this item (a container's own)
+        $inside = static fn (array $arguments, Repeater $component): int => count(array_filter(
+            (array) ((($component->getRawState()[$arguments['item'] ?? ''] ?? [])['type'] ?? null) === ContainerBlock::TYPE ? ($component->getRawState()[$arguments['item']]['children'] ?? []) : []),
+        ));
+
+        return Repeater::make($name)->label($label)->afterLabel(InfoHint::make((string) __('design.below.hints.slots'), 'below-'.$name))
+            ->addAction(static fn (Action $action): Action => self::addSlot($action, $inContainer))->maxItems(BelowSlots::MAX)->defaultItems(0)->reorderableWithButtons()->collapsible()->live()
+            ->deleteAction(static fn (Action $action): Action => $action->label((string) __('design.below.remove'))->tooltip((string) __('design.below.remove'))
+                ->requiresConfirmation(static fn (array $arguments, Repeater $component): bool => $inside($arguments, $component) > 0)
+                ->modalHeading((string) __('design.container.remove_title'))
+                ->modalDescription(static fn (array $arguments, Repeater $component): string => trans_choice('design.container.remove_body', $count = $inside($arguments, $component), ['count' => $count])))
+            ->itemLabel(static fn (array $state): string => trim((string) __('design.below.types.'.(in_array($state['type'] ?? null, self::TYPES, true) ? $state['type'] : 'carousel')).($state['heading'] ?? '' ? ' — '.mb_substr((string) $state['heading'], 0, 30) : '')))
+            ->schema($this->slotFields($inContainer));
     }
 
     /**
@@ -199,7 +222,7 @@ final class BelowZone implements DesignZone
      *
      * @return list<Component>
      */
-    private function slotFields(): array
+    private function slotFields(bool $inContainer = false): array
     {
         $hint = static fn (string $name): \Illuminate\Support\HtmlString => InfoHint::make((string) __('design.below.hints.'.$name), 'below-'.$name);
         $carousel = HomeCatalog::all()['carousel']['schema'];
@@ -217,7 +240,7 @@ final class BelowZone implements DesignZone
 
         return [
             Select::make('type')->label((string) __('design.below.type'))->afterLabel($hint('type'))->native(false)->selectablePlaceholder(false)->live()->default('similar')
-                ->options(array_combine(self::TYPES, array_map(static fn (string $t): string => (string) __('design.below.types.'.$t), self::TYPES))),
+                ->options(array_combine(self::typesOf($inContainer), array_map(static fn (string $t): string => (string) __('design.below.types.'.$t), self::typesOf($inContainer)))),
             TextInput::make('heading')->label((string) __('design.below.heading'))->afterLabel($hint('heading'))->maxLength(\App\Storefront\Content\ContentTemplate::HEADING_MAX)->default(''),
             Select::make('sections')->label((string) __('design.below.sections'))->afterLabel($hint('sections'))->native(false)->multiple()->maxItems(\App\Storefront\Sections\SectionSet::MAX)->default([])
                 ->options(static fn (): array => array_column(\App\Storefront\Sections\SectionStore::startingValues()['sections'], 'title', 'key'))
@@ -244,6 +267,11 @@ final class BelowZone implements DesignZone
                     ->schema([Select::make('block')->label((string) __('design.home.carousel.settings.block'))->native(false)->options($blocks)->required()])
                     ->visible(static fn (Get $get): bool => ($get('../type') ?? 'carousel') === 'carousel' && $kind($get) === 'blocks'),
             ])->statePath('carousel')->visible(static fn (Get $get): bool => in_array($type($get), ['carousel', 'similar'], true)),
+            // DES-CONT: a container's settings and its own list
+            ...($inContainer ? [] : [
+                Group::make(ContainerFields::make())->statePath('container')->visible(static fn (Get $get): bool => $type($get) === ContainerBlock::TYPE),
+                $this->slotList('children', (string) __('design.container.children'), true)->visible(static fn (Get $get): bool => $type($get) === ContainerBlock::TYPE),
+            ]),
         ];
     }
 
@@ -285,6 +313,17 @@ final class BelowZone implements DesignZone
     private static function formOf(array $slot): array
     {
         $settings = is_array($slot['settings'] ?? null) ? $slot['settings'] : [];
+
+        if (($slot['type'] ?? '') === ContainerBlock::TYPE) {
+            $children = [];
+
+            foreach ($slot['children'] ?? [] as $child) {
+                $children[(string) \Illuminate\Support\Str::uuid()] = self::formOf($child);
+            }
+
+            return ['type' => ContainerBlock::TYPE, 'heading' => (string) ($slot['heading'] ?? ''), 'container' => $settings, 'children' => $children];
+        }
+
         $similar = ($slot['type'] ?? '') === 'carousel' && ($settings['source'] ?? null) === HomeCatalog::SIMILAR_SOURCE && ($settings['kind'] ?? 'products') === 'products';
 
         return [
@@ -320,6 +359,15 @@ final class BelowZone implements DesignZone
     {
         $type = $form['type'] ?? 'similar';
         $heading = is_string($form['heading'] ?? '') ? (string) ($form['heading'] ?? '') : '';
+
+        if ($type === ContainerBlock::TYPE) {
+            return [
+                'type' => ContainerBlock::TYPE,
+                'heading' => $heading,
+                'settings' => ContainerFields::settings(is_array($form['container'] ?? null) ? $form['container'] : []),
+                'children' => array_map(self::slotOf(...), array_values(array_filter(is_array($form['children'] ?? null) ? $form['children'] : [], 'is_array'))),
+            ];
+        }
 
         if ($type === 'html_block') {
             return ['type' => 'html_block', 'heading' => $heading, 'html_block' => FieldValues::id($form['block'] ?? null)];

@@ -72,6 +72,7 @@ class DesignComponentPickerTest extends TestCase
         $this->assertSame([
             'content' => ['heading', 'html_block', 'image_grid', 'hero'],
             'products' => ['product_grid', 'carousel'],
+            'layout' => ['container'],
             'navigation' => ['tiles'],
         ], $this->grouped($entries));
         $this->assertEqualsCanonicalizing(array_keys(HomeCatalog::all()), array_column($entries, 'type'));

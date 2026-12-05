@@ -39,7 +39,8 @@
                 @endif
             </div>
 
-            @unless ($this->isForm())
+            {{-- DES-CONT: a zone with «+ Добави компонент» has no component bar --}}
+            @unless ($this->isForm() || $zoneObject instanceof \App\Filament\Design\Zones\HasComponentPicker)
                 @include('filament.pages.design.partials.palette')
             @endunless
             @include($zoneObject->schemaView())

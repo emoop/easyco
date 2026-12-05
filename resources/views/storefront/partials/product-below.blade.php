@@ -5,6 +5,8 @@
         @foreach ($below as $one)
             @if (isset($one['tabs']))
                 @include('storefront.partials.product-tabs', ['slot' => $one, 'n' => $loop->iteration])
+            @elseif (isset($one['container']))
+                @include('storefront.partials.container-slot', ['slot' => $one, 'n' => $loop->iteration])
             @else
                 @include('storefront.partials.listing-slot', ['slot' => $one, 'where' => 'bottom', 'heading' => $one['heading']])
             @endif

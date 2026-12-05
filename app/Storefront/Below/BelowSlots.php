@@ -3,7 +3,10 @@
 namespace App\Storefront\Below;
 
 use App\Storefront\Content\ContentTemplate;
+use App\Storefront\Design\FieldKinds;
+use App\Storefront\Home\ContainerBlock;
 use App\Storefront\Home\HomeCatalog;
+use Illuminate\Support\Facades\Log;
 
 /**
  * P4: the slots BELOW the main area of the product page («Дизайн» → «Под галерията»): ONE template for every product page, an ordered list of at most MAX slots.
@@ -25,7 +28,7 @@ final class BelowSlots
     /** The most slots a product page holds. */
     public const MAX = 6;
 
-    public const TYPES = ['carousel', 'html_block', 'tabs'];
+    public const TYPES = ['carousel', 'html_block', 'tabs', ContainerBlock::TYPE];
 
     /** @return Set no slot: the product page it always was */
     public static function blank(): array
@@ -101,10 +104,24 @@ final class BelowSlots
             $one = self::slot($slot, 'slot', static function (string $at) use (&$failed): void {
                 str_ends_with($at, '.heading') || $failed = true;
             });
+            // DES-CONT: a container with anything wrong in it is left out WHOLE, and said so in the log
+            ($failed || $one === null) && is_array($slot) && ($slot['type'] ?? null) === ContainerBlock::TYPE && Log::warning('An invalid stored container was left out of the product page.');
             $failed || $one === null || $clean[] = $one;
         }
 
         return ['slots' => $clean];
+    }
+
+    /** The slots and (DES-CONT) the containers' own slots, in order. @param Set $set @return list<array<string, mixed>> */
+    public static function flat(array $set): array
+    {
+        $out = [];
+
+        foreach ($set['slots'] as $slot) {
+            $out = [...$out, $slot, ...($slot['type'] === ContainerBlock::TYPE ? ($slot['children'] ?? []) : [])];
+        }
+
+        return $out;
     }
 
     /** The ids of the HTML blocks the slots show (an HTML block slot's block, a block carousel's blocks), in order, each once. @param Set $set @return list<int> */
@@ -112,8 +129,8 @@ final class BelowSlots
     {
         $ids = [];
 
-        foreach ($set['slots'] as $slot) {
-            if ($slot['type'] === 'tabs') {
+        foreach (self::flat($set) as $slot) {
+            if ($slot['type'] === 'tabs' || $slot['type'] === ContainerBlock::TYPE) {
                 continue;
             }
 
@@ -126,7 +143,7 @@ final class BelowSlots
     /** The ids of the blocks of the `html_block` slots only (the ones that carry «Показвай, когато…» conditions). @param Set $set @return list<int> */
     public static function conditionalBlockIds(array $set): array
     {
-        return array_values(array_unique(array_filter(array_map(static fn (array $slot): mixed => $slot['type'] === 'html_block' ? ($slot['html_block'] ?? null) : null, $set['slots']), static fn (mixed $id): bool => is_int($id) && $id > 0)));
+        return array_values(array_unique(array_filter(array_map(static fn (array $slot): mixed => $slot['type'] === 'html_block' ? ($slot['html_block'] ?? null) : null, self::flat($set)), static fn (mixed $id): bool => is_int($id) && $id > 0)));
     }
 
     /**
@@ -148,7 +165,7 @@ final class BelowSlots
      * @param  callable(string, string, array<string, mixed>=): void  $fail
      * @return Slot|null
      */
-    private static function slot(mixed $slot, string $path, callable $fail): ?array
+    private static function slot(mixed $slot, string $path, callable $fail, bool $inContainer = false): ?array
     {
         if (! is_array($slot)) {
             $fail($path, 'bad_slot');
@@ -158,6 +175,16 @@ final class BelowSlots
 
         $heading = ContentTemplate::heading($slot['heading'] ?? '', $path.'.heading', $fail);
         unset($slot['heading']);
+
+        if (($slot['type'] ?? null) === ContainerBlock::TYPE) {
+            if ($inContainer) {
+                $fail($path, 'nested_container');
+
+                return null;
+            }
+
+            return self::container($slot, $heading, $path, $fail);
+        }
 
         // P4b: tabs of the product's sections: a list of 1 to SectionSet::MAX section keys (that they still exist is the page's question: a key that is gone is dropped when printed)
         if (($slot['type'] ?? null) === 'tabs') {
@@ -186,5 +213,56 @@ final class BelowSlots
         }
 
         return ['type' => $one['type'], 'heading' => $heading] + array_diff_key($one, ['type' => 1]);
+    }
+
+    /**
+     * DES-CONT: `{type: 'container', heading, settings: {…ContainerBlock}, children: [Slot]}`: the same slot types except a container, at most MAX of them (an empty one is allowed and prints nothing).
+     *
+     * @param  array<string, mixed>  $slot  without its heading
+     * @param  callable(string, string, array<string, mixed>=): void  $fail
+     * @return Slot
+     */
+    private static function container(array $slot, string $heading, string $path, callable $fail): array
+    {
+        foreach (array_diff(array_keys($slot), ['type', 'settings', 'children']) as $key) {
+            $fail($path, 'unknown_key', ['key' => mb_substr((string) $key, 0, 30)]);
+        }
+
+        $given = is_array($slot['settings'] ?? null) ? $slot['settings'] : [];
+        $schema = ContainerBlock::schema();
+
+        foreach (array_diff(array_keys($given), array_keys($schema)) as $key) {
+            $fail($path.'.settings', 'unknown_key', ['key' => mb_substr((string) $key, 0, 30)]);
+        }
+
+        $settings = [];
+
+        foreach ($schema as $name => $field) {
+            $settings[$name] = FieldKinds::validate($given[$name] ?? $field['default'], $field, "{$path}.settings.{$name}", static fn (string $at, string $code) => $fail($at, $code));
+        }
+
+        ContainerBlock::check($settings, $given, static fn (string $field, string $code) => $fail("{$path}.settings.{$field}", $code));
+        $list = $slot['children'] ?? [];
+
+        if (! is_array($list)) {
+            $fail($path.'.children', 'bad_set');
+            $list = [];
+        }
+
+        $list = array_values($list);
+
+        if (count($list) > self::MAX) {
+            $fail($path.'.children', 'too_many', ['max' => self::MAX]);
+            $list = array_slice($list, 0, self::MAX);
+        }
+
+        $children = [];
+
+        foreach ($list as $i => $child) {
+            $one = self::slot($child, "{$path}.children.{$i}", $fail, true);
+            $one === null || $children[] = $one;
+        }
+
+        return ['type' => ContainerBlock::TYPE, 'heading' => $heading, 'settings' => $settings, 'children' => $children];
     }
 }

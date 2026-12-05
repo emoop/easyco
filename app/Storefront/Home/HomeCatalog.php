@@ -202,6 +202,8 @@ final class HomeCatalog
                 'ratio_phone' => ['kind' => 'enum', 'options' => HeroGeometry::PHONE_RATIOS, 'default' => HeroGeometry::DEFAULT_PHONE_RATIO, 'options_prefix' => 'design.home.hero.ratios.'],
                 'slides' => ['kind' => 'hero_slides', 'default' => []],
             ],
+            // DES-CONT: holds other sections (`children`, one level) and gives them a background, padding and lines
+            ContainerBlock::TYPE => ContainerBlock::schema(),
         ];
         $out = [];
 
@@ -214,6 +216,7 @@ final class HomeCatalog
             'product_grid' => ['products', 'heroicon-o-shopping-bag'],
             'carousel' => ['products', 'heroicon-o-view-columns'],
             'hero' => ['content', 'heroicon-o-photo'],
+            ContainerBlock::TYPE => ['layout', 'heroicon-o-rectangle-stack'],
         ];
 
         foreach ($types as $type => $schema) {
@@ -232,6 +235,17 @@ final class HomeCatalog
      */
     public static function blockIds(array $section): array
     {
+        // DES-CONT: a container's blocks are its children's
+        if ($section['type'] === ContainerBlock::TYPE) {
+            $ids = [];
+
+            foreach (is_array($section['children'] ?? null) ? $section['children'] : [] as $child) {
+                is_array($child) && is_string($child['type'] ?? null) && $child['type'] !== ContainerBlock::TYPE && is_array($child['settings'] ?? null) && array_push($ids, ...self::blockIds($child));
+            }
+
+            return array_values(array_unique($ids));
+        }
+
         $settings = $section['settings'];
         $ids = match ($section['type']) {
             'html_block' => [$settings['html_block'] ?? null],

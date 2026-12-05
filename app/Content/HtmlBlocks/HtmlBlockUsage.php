@@ -81,7 +81,7 @@ final class HtmlBlockUsage
             $json = $settings->get($key);
             $layout = is_string($json) ? json_decode($json, true) : null;
 
-            foreach (is_array($layout['sections'] ?? null) ? $layout['sections'] : [] as $section) {
+            foreach (is_array($layout['sections'] ?? null) ? \App\Storefront\Home\ContainerBlock::flat($layout['sections']) : [] as $section) {
                 // HP-2: an html_block section's block, and every cell and phone slot of an image grid (the draft may hold a value the validator has not cleaned yet: any whole number or numeric string counts)
                 $own = is_array($section) && is_array($section['settings'] ?? null) ? $section['settings'] : [];
                 $ids = match (is_array($section) ? ($section['type'] ?? null) : null) {

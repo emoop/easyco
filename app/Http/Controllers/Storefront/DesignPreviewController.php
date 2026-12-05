@@ -126,7 +126,10 @@ final class DesignPreviewController extends Controller
      */
     private function home(CatalogReader $reader, StorefrontAppearance $appearance): Response
     {
-        $appearance->previewHome(\App\Storefront\Home\HomeCompiler::compiled(\App\Storefront\Home\HomeDrafts::draft() ?? \App\Storefront\Home\HomeDrafts::published()));
+        $layout = \App\Storefront\Home\HomeDrafts::draft() ?? \App\Storefront\Home\HomeDrafts::published();
+        $appearance->previewHome(\App\Storefront\Home\HomeCompiler::compiled($layout));
+        // DES-CONT: the working copy's custom colours are not in the published token stylesheet
+        $appearance->previewStylesheet($this->containerStylesheet($layout['sections']));
 
         $seo = app(SeoMeta::class);
         $view = app(HomeController::class)->index($reader, $seo, $appearance);
@@ -167,7 +170,9 @@ final class DesignPreviewController extends Controller
             return NotFoundResponse::make();
         }
 
-        $appearance->previewBelow(\App\Storefront\Below\BelowCompiler::compiled(\App\Storefront\Below\BelowStore::startingValues()));
+        $set = \App\Storefront\Below\BelowStore::startingValues();
+        $appearance->previewBelow(\App\Storefront\Below\BelowCompiler::compiled($set));
+        $appearance->previewStylesheet($this->containerStylesheet($set['slots']));
 
         $page = app(ProductController::class)->show($slug, $reader, app(SeoMeta::class), app(\App\Settings\Contracts\SiteSettingsRepository::class), $appearance);
 
@@ -337,6 +342,14 @@ final class DesignPreviewController extends Controller
     private function stylesheet(array $values): ?string
     {
         return $this->write(app(AppearanceCompiler::class)->css([], [], [], [], [], CheckoutHeaderCompiler::vars($values)));
+    }
+
+    /** The custom colours of these sections' / slots' containers, or null when they set none. @param list<array<string, mixed>> $list */
+    private function containerStylesheet(array $list): ?string
+    {
+        $rules = \App\Storefront\Home\ContainerBlock::rules(\App\Storefront\Home\ContainerBlock::settingsIn($list));
+
+        return $rules === [] ? null : $this->write(app(AppearanceCompiler::class)->css([], containerRules: $rules));
     }
 
     /** Stores a preview stylesheet (named by its content) and returns its url, or null for no css. */

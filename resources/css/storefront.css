@@ -7812,3 +7812,74 @@ html[data-theme='dark'] .sf-cc-switch[aria-checked='true']::after {
     white-space: nowrap;
     text-align: right;
 }
+
+/* ===== DES-CONT «Контейнер» ============================================================================================================================================================ */
+/* A box around other components. The background reaches the edges of the page's own side padding and the content keeps the normal page width. Every value is a class of a closed list; a custom colour's class
+   (`sf-ct-bg-1a2b3c`) gets its one rule in the token stylesheet. No style attribute. */
+.sf-ct {
+    margin-inline: calc(var(--sf-page-pad) * -1);
+    --sf-ct-px: var(--sf-page-pad);
+    padding-inline: var(--sf-ct-px);
+}
+.sf-below-container.sf-ct { margin-block-start: 2.5rem; }
+.sf-below-container > :first-child.sf-lp-slot, .sf-below-container > :first-child { margin-block-start: 0; }
+.sf-ct-has-bg { background-color: var(--sf-ct-bg); }
+.sf-ct-py-0 { padding-block: 0; }
+.sf-ct-py-s { padding-block: 1rem; }
+.sf-ct-py-m { padding-block: 2rem; }
+.sf-ct-py-l { padding-block: 3rem; }
+/* the side padding in % of the width: on a phone half of it, so the text does not get narrow */
+.sf-ct-px-0 { --sf-ct-px: 0%; }
+.sf-ct-px-2 { --sf-ct-px: 1%; }
+.sf-ct-px-4 { --sf-ct-px: 2%; }
+.sf-ct-px-6 { --sf-ct-px: 3%; }
+.sf-ct-px-8 { --sf-ct-px: 4%; }
+@media (min-width: 48rem) {
+    .sf-ct-px-2 { --sf-ct-px: 2%; }
+    .sf-ct-px-4 { --sf-ct-px: 4%; }
+    .sf-ct-px-6 { --sf-ct-px: 6%; }
+    .sf-ct-px-8 { --sf-ct-px: 8%; }
+}
+.sf-ct-lt { border-top: var(--sf-ct-ltw, 1px) solid var(--sf-ct-ltc, transparent); }
+.sf-ct-lb { border-bottom: var(--sf-ct-lbw, 1px) solid var(--sf-ct-lbc, transparent); }
+.sf-ct-ltw-1 { --sf-ct-ltw: 1px; }
+.sf-ct-ltw-2 { --sf-ct-ltw: 2px; }
+.sf-ct-ltw-3 { --sf-ct-ltw: 3px; }
+.sf-ct-ltw-4 { --sf-ct-ltw: 4px; }
+.sf-ct-lbw-1 { --sf-ct-lbw: 1px; }
+.sf-ct-lbw-2 { --sf-ct-lbw: 2px; }
+.sf-ct-lbw-3 { --sf-ct-lbw: 3px; }
+.sf-ct-lbw-4 { --sf-ct-lbw: 4px; }
+.sf-ct-bg-p-background { --sf-ct-bg: var(--sf-bg, #fafafa); }
+.sf-ct-ltc-p-background { --sf-ct-ltc: var(--sf-bg, #fafafa); }
+.sf-ct-lbc-p-background { --sf-ct-lbc: var(--sf-bg, #fafafa); }
+.sf-ct-bg-p-text { --sf-ct-bg: var(--sf-text, #171717); }
+.sf-ct-ltc-p-text { --sf-ct-ltc: var(--sf-text, #171717); }
+.sf-ct-lbc-p-text { --sf-ct-lbc: var(--sf-text, #171717); }
+.sf-ct-bg-p-muted { --sf-ct-bg: var(--sf-muted, #525252); }
+.sf-ct-ltc-p-muted { --sf-ct-ltc: var(--sf-muted, #525252); }
+.sf-ct-lbc-p-muted { --sf-ct-lbc: var(--sf-muted, #525252); }
+.sf-ct-bg-p-primary { --sf-ct-bg: var(--sf-primary, #171717); }
+.sf-ct-ltc-p-primary { --sf-ct-ltc: var(--sf-primary, #171717); }
+.sf-ct-lbc-p-primary { --sf-ct-lbc: var(--sf-primary, #171717); }
+.sf-ct-bg-p-accent { --sf-ct-bg: var(--sf-accent, #b91c1c); }
+.sf-ct-ltc-p-accent { --sf-ct-ltc: var(--sf-accent, #b91c1c); }
+.sf-ct-lbc-p-accent { --sf-ct-lbc: var(--sf-accent, #b91c1c); }
+.sf-ct-bg-p-border { --sf-ct-bg: var(--sf-border, #e5e5e5); }
+.sf-ct-ltc-p-border { --sf-ct-ltc: var(--sf-border, #e5e5e5); }
+.sf-ct-lbc-p-border { --sf-ct-lbc: var(--sf-border, #e5e5e5); }
+.sf-ct-bg-p-header-bg { --sf-ct-bg: var(--sf-header-bg, #ffffff); }
+.sf-ct-ltc-p-header-bg { --sf-ct-ltc: var(--sf-header-bg, #ffffff); }
+.sf-ct-lbc-p-header-bg { --sf-ct-lbc: var(--sf-header-bg, #ffffff); }
+.sf-ct-bg-p-footer-bg { --sf-ct-bg: var(--sf-footer-bg, #ffffff); }
+.sf-ct-ltc-p-footer-bg { --sf-ct-ltc: var(--sf-footer-bg, #ffffff); }
+.sf-ct-lbc-p-footer-bg { --sf-ct-lbc: var(--sf-footer-bg, #ffffff); }
+.sf-ct-al-start { text-align: start; }
+.sf-ct-al-center { text-align: center; }
+.sf-ct-al-end { text-align: end; }
+@media (max-width: 47.999rem) {
+    .sf-hp-section.sf-ct-hide-m, .sf-below-container.sf-ct-hide-m { display: none; }
+}
+@media (min-width: 48rem) {
+    .sf-hp-section.sf-ct-hide-d, .sf-below-container.sf-ct-hide-d { display: none; }
+}

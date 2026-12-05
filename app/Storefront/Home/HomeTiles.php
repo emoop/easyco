@@ -28,7 +28,7 @@ final class HomeTiles
     {
         $wanted = ['category' => [], 'season' => [], 'tag' => [], 'brand' => [], 'collection' => []];
 
-        foreach ($layout['sections'] as $section) {
+        foreach (ContainerBlock::flat($layout['sections']) as $section) {
             if ($section['type'] !== 'tiles') {
                 continue;
             }
@@ -41,7 +41,7 @@ final class HomeTiles
         $entities = self::entities(array_map('array_keys', $wanted));
         $assetIds = [];
 
-        foreach ($layout['sections'] as $section) {
+        foreach (ContainerBlock::flat($layout['sections']) as $section) {
             if ($section['type'] === 'tiles') {
                 foreach ($section['settings']['tiles'] ?? [] as $tile) {
                     $id = $tile['picture'] ?? ($entities[$tile['source']][$tile['entity'] ?? 0]['picture'] ?? null);
@@ -54,7 +54,7 @@ final class HomeTiles
         $builder = app(ImageSetBuilder::class);
         $out = [];
 
-        foreach ($layout['sections'] as $index => $section) {
+        foreach (ContainerBlock::flat($layout['sections']) as $index => $section) {
             if ($section['type'] !== 'tiles') {
                 continue;
             }
@@ -102,7 +102,7 @@ final class HomeTiles
         $brands = [];
         $assetIds = [];
 
-        foreach ($layout['sections'] as $index => $section) {
+        foreach (ContainerBlock::flat($layout['sections']) as $index => $section) {
             if ($section['type'] !== 'carousel') {
                 continue;
             }
@@ -143,7 +143,7 @@ final class HomeTiles
 
         foreach ($wanted as $index => $kind) {
             $list = [];
-            $source = $kind === 'brands' ? array_map(static fn (array $b): array => ['picture' => $b['logo'], 'alt' => $b['name'], 'link' => $b['link']], $brands) : $layout['sections'][$index]['settings']['images'];
+            $source = $kind === 'brands' ? array_map(static fn (array $b): array => ['picture' => $b['logo'], 'alt' => $b['name'], 'link' => $b['link']], $brands) : ContainerBlock::flat($layout['sections'])[$index]['settings']['images'];
 
             foreach ($source as $item) {
                 $picture = $set((int) $item['picture']);
