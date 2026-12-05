@@ -38,6 +38,9 @@ final class HomeController extends Controller
             // HP-4: the product grids are read NOW (prices, stock and visibility change): one card read each, no count
             $sections = HomeView::fill($sections, static fn (string $source, ?int $entity, string $sort, int $count, string $sizes): array => $reader->homeProducts($source, $entity, $sort, $count, $sizes), $appearance->catalogGapX(), $appearance->catalogColumns()['phone']);
 
+            // DES-CONT.2: no page gap around a container (and around a spacer inside one)
+            $sections['items'] = \App\Storefront\Home\ContainerBlock::gaps($sections['items']);
+
             // DES-CONT.1: a first / last container reaches the header / footer
             [$mainClass, $first] = \App\Storefront\Home\ContainerBlock::edges($sections['items']);
 

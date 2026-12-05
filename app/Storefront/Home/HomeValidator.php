@@ -115,6 +115,13 @@ final class HomeValidator
         foreach ($list as $i => $section) {
             $path = "{$at}.{$i}";
 
+            // DES-CONT.2: a spacer is not a thing of a listing page's template or a product page's slot list
+            if (is_array($section) && ($section['type'] ?? null) === SpacerBlock::TYPE && $this->content) {
+                $this->fail($path, 'unknown_type');
+
+                continue;
+            }
+
             // a container is a section of the PAGE's own list only: never inside another one, never in a listing page's or a product page's slot
             if (is_array($section) && ($section['type'] ?? null) === ContainerBlock::TYPE && ($inContainer || $this->content)) {
                 $this->fail($path, $inContainer ? 'nested_container' : 'unknown_type');
@@ -191,6 +198,10 @@ final class HomeValidator
 
         $schema = HomeCatalog::common() + $catalog[$type]['schema'];
 
+        if ($type === ContainerBlock::TYPE) {
+            $settings = ContainerBlock::upgrade($settings, fn (string $field, string $code) => $this->fail("{$path}.settings.{$field}", $code));
+        }
+
         // P3: a listing page's carousel may take its products from the page itself
         $this->content && $type === 'carousel' && $schema['source']['options'] = [...$schema['source']['options'], ...$this->extra];
 
@@ -215,7 +226,7 @@ final class HomeValidator
         }
 
         $clean = [];
-        $soft = in_array($type, ['image_grid', 'tiles', 'product_grid', 'carousel', 'hero'], true);
+        $soft = in_array($type, ['image_grid', 'tiles', 'product_grid', 'carousel', 'hero', SpacerBlock::TYPE], true);
         $failer = function (string $p, string $code, array $params = []) use ($soft): void {
             $this->fail($p, $code, $params);
             $soft && $this->soft[$p] = true;

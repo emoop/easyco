@@ -7,6 +7,7 @@ use App\Storefront\Conditions\ProductContext;
 use App\Storefront\Home\ContainerBlock;
 use App\Storefront\Home\HomeCatalog;
 use App\Storefront\Home\HomeView;
+use App\Storefront\Home\SpacerBlock;
 
 /**
  * P4: what the product page prints below its main area, from the PUBLISHED compiled copy (BelowCompiler::published) and the CURRENT product. Each slot becomes the same `{gap, items}` a home section list is (HomeView:
@@ -55,6 +56,13 @@ final class BelowView
                 $inside = self::slots($slot['children'] ?? [], $compiled, $context, $read, $gapX, $phoneColumns, $sections);
 
                 $inside === [] || $out[] = ['type' => ContainerBlock::TYPE, 'settings' => $slot['settings'] ?? [], 'container' => ContainerBlock::classes($slot['settings'] ?? []), 'slots' => $inside, 'heading' => ($slot['heading'] ?? '') === '' ? null : $slot['heading']];
+
+                continue;
+            }
+
+            // DES-CONT.2: empty space, unless switched off
+            if ($slot['type'] === SpacerBlock::TYPE) {
+                ($slot['settings']['show'] ?? true) === false || $out[] = ['gap' => '0', 'items' => [], 'spacer' => SpacerBlock::classes($slot['settings'] ?? []), 'heading' => null];
 
                 continue;
             }

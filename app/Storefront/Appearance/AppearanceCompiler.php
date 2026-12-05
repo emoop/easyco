@@ -344,6 +344,12 @@ final class AppearanceCompiler
      */
     public function containerRules(array $containers, array $overrides): array
     {
+        return ContainerBlock::rules($containers, $this->themeColors($overrides));
+    }
+
+    /** The light theme's colours with these overrides: token => `#rrggbb`. @param array<string, string> $overrides @return array<string, string> */
+    public function themeColors(array $overrides): array
+    {
         $effective = $this->effective($overrides);
         $colors = [];
 
@@ -351,7 +357,7 @@ final class AppearanceCompiler
             $colors[$token] = strtolower($effective[$key]);
         }
 
-        return ContainerBlock::rules($containers, $colors);
+        return $colors;
     }
 
     /**
@@ -376,6 +382,15 @@ final class AppearanceCompiler
     public static function prefersDarkText(string $hex): bool
     {
         return self::luminance($hex) > 0.179;
+    }
+
+    /** WCAG contrast ratio (1 to 21) of two `#rrggbb` colours. */
+    public static function contrastRatio(string $a, string $b): float
+    {
+        $one = self::luminance($a);
+        $two = self::luminance($b);
+
+        return (max($one, $two) + 0.05) / (min($one, $two) + 0.05);
     }
 
     /** WCAG relative luminance of `#rrggbb`. */

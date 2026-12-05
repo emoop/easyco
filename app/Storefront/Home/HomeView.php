@@ -127,9 +127,11 @@ final class HomeView
             }
 
             $class = 'sf-hp-section sf-hp-'.str_replace('_', '-', $type);
+            $type === SpacerBlock::TYPE && $class .= ' '.SpacerBlock::classes($settings);
             $own = $settings['spacing'] ?? 'default';
 
-            if ($items !== [] && is_string($own) && in_array($own, HomeCatalog::SPACINGS, true)) {
+            // DES-CONT.2: a container touches what is next to it, a stored «spacing above» on it is ignored
+            if ($type !== ContainerBlock::TYPE && $items !== [] && is_string($own) && in_array($own, HomeCatalog::SPACINGS, true)) {
                 $class .= ' sf-hp-mt-'.$own;
             }
 

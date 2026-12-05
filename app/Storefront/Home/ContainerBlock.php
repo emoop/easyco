@@ -21,7 +21,11 @@ final class ContainerBlock
 
     public const NONE = 'none';
 
-    public const PAD_Y = ['0', 's', 'm', 'l'];
+    /** DES-CONT.2: the space inside, above and below, each side on its own (0, 8, 16, 32, 48, 72, 96 px on a desktop). */
+    public const PAD = ['0', 'xs', 's', 'm', 'l', 'xl', '2xl'];
+
+    /** The values of the old one field for both sides (`pad_y`), still read from a stored container. */
+    public const OLD_PAD_Y = ['0', 's', 'm', 'l'];
 
     /** `default` = the page's own side padding; the numbers are % of the container's width. */
     public const PAD_X = ['default', '0', '2', '4', '6', '8'];
@@ -64,13 +68,39 @@ final class ContainerBlock
             'bg_custom' => $color,
             'bg_dark' => $color,
             'text_color' => $enum(self::TEXT_COLORS, 'auto', 'text'),
-            'pad_y' => $enum(self::PAD_Y, '0', 'pad_y'),
+            'pad_top' => $enum(self::PAD, '0', 'pad'),
+            'pad_bottom' => $enum(self::PAD, '0', 'pad'),
             'pad_x' => $enum(self::PAD_X, 'default', 'pad_x'),
         ] + $line('top') + $line('bottom') + [
             'align' => $enum(self::ALIGNS, 'start', 'align'),
             'desktop' => ['kind' => 'bool', 'default' => true],
             'phone' => ['kind' => 'bool', 'default' => true],
         ];
+    }
+
+    /**
+     * DES-CONT.2: a stored `pad_y` is read as BOTH sides (a side given on its own wins); the result holds the new fields only, so saving writes them. A value outside the old list is refused.
+     *
+     * @param  array<string, mixed>  $settings
+     * @param  callable(string, string): void  $fail  (field, code)
+     * @return array<string, mixed>
+     */
+    public static function upgrade(array $settings, callable $fail): array
+    {
+        if (! array_key_exists('pad_y', $settings)) {
+            return $settings;
+        }
+
+        $old = $settings['pad_y'];
+        unset($settings['pad_y']);
+
+        if (! in_array($old, self::OLD_PAD_Y, true)) {
+            $fail('pad_y', 'bad_choice');
+
+            return $settings;
+        }
+
+        return $settings + ['pad_top' => $old, 'pad_bottom' => $old];
     }
 
     /** The rules between fields: a custom colour needs its colour; every colour is exactly `#rrggbb`. @param array<string, mixed> $clean @param callable(string, string): void $fail (field, code) */
@@ -95,19 +125,23 @@ final class ContainerBlock
         $classes = ['sf-ct'];
 
         $bg = self::colorClass('bg', $pick('bg', [self::NONE, ...self::PALETTE, self::CUSTOM], self::NONE), $settings['bg_custom'] ?? null);
-        $padY = $pick('pad_y', self::PAD_Y, '0');
+        $old = $pick('pad_y', self::OLD_PAD_Y, '0');
+        $padTop = $pick('pad_top', self::PAD, $old);
+        $padBottom = $pick('pad_bottom', self::PAD, $old);
 
         if ($bg !== null) {
             $classes[] = 'sf-ct-has-bg';
             $classes[] = $bg;
             AppearanceSettings::isHex($settings['bg_dark'] ?? null) && $classes[] = 'sf-ct-bgd-'.self::slug($settings['bg_dark']);
             // content never touches the edge of a coloured box
-            $padY === '0' && $padY = 's';
+            $padTop === '0' && $padTop = 's';
+            $padBottom === '0' && $padBottom = 's';
         }
 
         array_push($classes, ...self::textClasses($pick('text_color', self::TEXT_COLORS, 'auto'), $bg === null ? self::NONE : $pick('bg', [...self::PALETTE, self::CUSTOM], self::NONE), $settings));
 
-        $classes[] = 'sf-ct-py-'.$padY;
+        $classes[] = 'sf-ct-pt-'.$padTop;
+        $classes[] = 'sf-ct-pb-'.$padBottom;
         $classes[] = 'sf-ct-px-'.$pick('pad_x', self::PAD_X, 'default');
 
         foreach (['top' => 't', 'bottom' => 'b'] as $side => $short) {
@@ -274,6 +308,68 @@ final class ContainerBlock
         }
 
         return [$main, $first];
+    }
+
+    /** @param array<string, mixed> $item */
+    private static function isContainer(array $item): bool
+    {
+        return ($item['type'] ?? null) === self::TYPE;
+    }
+
+    /**
+     * DES-CONT.2: containers touch what is next to them. Marks (`sf-hp-flush-d` | `-m`, per device) every printed item that must NOT have the page's gap above it: a container, what follows a container, and
+     * inside a container a spacer and what follows it. A component's own «spacing above» (`sf-hp-mt-N`) stays. A container hidden on a device does not count there. A list without any of these is unchanged.
+     *
+     * @param  list<array<string, mixed>>  $items  what is PRINTED, in order
+     * @return list<array<string, mixed>>
+     */
+    public static function gaps(array $items, bool $inContainer = false): array
+    {
+        $items = array_values($items);
+
+        foreach ($items as $i => $item) {
+            self::isContainer($item) && $items[$i]['children'] = self::gaps($item['children'] ?? [], true);
+        }
+
+        $spacer = static fn (array $item): bool => $inContainer && ($item['type'] ?? null) === SpacerBlock::TYPE;
+
+        foreach (['d' => 'desktop', 'm' => 'phone'] as $short => $device) {
+            $previous = null;
+
+            foreach ($items as $i => $item) {
+                if (self::isContainer($item) && ($item['settings'][$device] ?? true) === false) {
+                    continue;
+                }
+
+                // the first element has no gap anyway; `$previous === null` = everything before it is hidden on this device
+                if ($i > 0 && ! str_contains((string) $item['class'], ' sf-hp-mt-')
+                    && ($previous === null || self::isContainer($item) || self::isContainer($previous) || $spacer($item) || $spacer($previous))) {
+                    $items[$i]['class'] .= ' sf-hp-flush-'.$short;
+                }
+
+                $previous = $item;
+            }
+        }
+
+        return $items;
+    }
+
+    /**
+     * DES-CONT.2: is a chosen «Тъмен» / «Светъл» text hard to read (below 4.5:1) on a custom or theme background? A hint of the panel only; the light theme's colours.
+     *
+     * @param  array<string, string>  $theme  token => `#rrggbb`, as they are now
+     */
+    public static function lowContrast(mixed $text, mixed $bg, mixed $custom, array $theme): bool
+    {
+        $ink = match ($text) {
+            'light' => self::LIGHT_INK,
+            // the theme's text colour is what «dark» means (its default is the stylesheet's own dark ink)
+            'dark' => $theme['text'] ?? null,
+            default => null,
+        };
+        $ground = $bg === self::CUSTOM ? $custom : (in_array($bg, self::PALETTE, true) ? ($theme[$bg] ?? null) : null);
+
+        return AppearanceSettings::isHex($ink) && AppearanceSettings::isHex($ground) && AppearanceCompiler::contrastRatio($ink, $ground) < 4.5;
     }
 
     private static function colorClass(string $kind, string $choice, mixed $custom): ?string

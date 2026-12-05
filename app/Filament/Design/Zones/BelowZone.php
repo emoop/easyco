@@ -13,6 +13,7 @@ use App\Storefront\Below\BelowStore;
 use App\Storefront\Home\CarouselGeometry;
 use App\Storefront\Home\ContainerBlock;
 use App\Storefront\Home\HomeCatalog;
+use App\Storefront\Home\SpacerBlock;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
@@ -37,7 +38,7 @@ final class BelowZone implements DesignZone
     public const KEY = 'below';
 
     /** the slot types of the panel */
-    private const TYPES = ['carousel', 'similar', 'html_block', 'tabs', ContainerBlock::TYPE];
+    private const TYPES = ['carousel', 'similar', 'html_block', 'tabs', ContainerBlock::TYPE, SpacerBlock::TYPE];
 
     /** DES-PICK: the tiles of the slot types: group, icon (a type without a row is offered in «Други») */
     private const TILES = [
@@ -46,6 +47,7 @@ final class BelowZone implements DesignZone
         'html_block' => ['content', 'heroicon-o-code-bracket'],
         'tabs' => ['content', 'heroicon-o-folder'],
         ContainerBlock::TYPE => ['layout', 'heroicon-o-rectangle-stack'],
+        SpacerBlock::TYPE => ['layout', 'heroicon-o-arrows-up-down'],
     ];
 
     /** DES-CONT: the slot types of a list: a container's own list has no container. @return list<string> */
@@ -241,7 +243,8 @@ final class BelowZone implements DesignZone
         return [
             Select::make('type')->label((string) __('design.below.type'))->afterLabel($hint('type'))->native(false)->selectablePlaceholder(false)->live()->default('similar')
                 ->options(array_combine(self::typesOf($inContainer), array_map(static fn (string $t): string => (string) __('design.below.types.'.$t), self::typesOf($inContainer)))),
-            TextInput::make('heading')->label((string) __('design.below.heading'))->afterLabel($hint('heading'))->maxLength(\App\Storefront\Content\ContentTemplate::HEADING_MAX)->default(''),
+            TextInput::make('heading')->label((string) __('design.below.heading'))->afterLabel($hint('heading'))->maxLength(\App\Storefront\Content\ContentTemplate::HEADING_MAX)->default('')
+                ->visible(static fn (Get $get): bool => $type($get) !== SpacerBlock::TYPE),
             Select::make('sections')->label((string) __('design.below.sections'))->afterLabel($hint('sections'))->native(false)->multiple()->maxItems(\App\Storefront\Sections\SectionSet::MAX)->default([])
                 ->options(static fn (): array => array_column(\App\Storefront\Sections\SectionStore::startingValues()['sections'], 'title', 'key'))
                 ->visible(static fn (Get $get): bool => $type($get) === 'tabs'),
@@ -267,6 +270,11 @@ final class BelowZone implements DesignZone
                     ->schema([Select::make('block')->label((string) __('design.home.carousel.settings.block'))->native(false)->options($blocks)->required()])
                     ->visible(static fn (Get $get): bool => ($get('../type') ?? 'carousel') === 'carousel' && $kind($get) === 'blocks'),
             ])->statePath('carousel')->visible(static fn (Get $get): bool => in_array($type($get), ['carousel', 'similar'], true)),
+            // DES-CONT.2: «Разделител»: «Показвай» and its two heights
+            Group::make([
+                FieldForms::make('show', HomeCatalog::common()['show'] + ['label' => 'design.home.settings.show']),
+                ...array_map(static fn (string $name, array $field): Component => FieldForms::make($name, $field + ['label' => 'design.home.settings.'.$name]), array_keys(SpacerBlock::schema()), array_values(SpacerBlock::schema())),
+            ])->statePath('spacer')->visible(static fn (Get $get): bool => $type($get) === SpacerBlock::TYPE),
             // DES-CONT: a container's settings and its own list
             ...($inContainer ? [] : [
                 Group::make(ContainerFields::make())->statePath('container')->visible(static fn (Get $get): bool => $type($get) === ContainerBlock::TYPE),
@@ -324,6 +332,10 @@ final class BelowZone implements DesignZone
             return ['type' => ContainerBlock::TYPE, 'heading' => (string) ($slot['heading'] ?? ''), 'container' => $settings, 'children' => $children];
         }
 
+        if (($slot['type'] ?? '') === SpacerBlock::TYPE) {
+            return ['type' => SpacerBlock::TYPE, 'heading' => '', 'spacer' => $settings];
+        }
+
         $similar = ($slot['type'] ?? '') === 'carousel' && ($settings['source'] ?? null) === HomeCatalog::SIMILAR_SOURCE && ($settings['kind'] ?? 'products') === 'products';
 
         return [
@@ -367,6 +379,16 @@ final class BelowZone implements DesignZone
                 'settings' => ContainerFields::settings(is_array($form['container'] ?? null) ? $form['container'] : []),
                 'children' => array_map(self::slotOf(...), array_values(array_filter(is_array($form['children'] ?? null) ? $form['children'] : [], 'is_array'))),
             ];
+        }
+
+        if ($type === SpacerBlock::TYPE) {
+            $spacer = is_array($form['spacer'] ?? null) ? $form['spacer'] : [];
+
+            return ['type' => SpacerBlock::TYPE, 'heading' => '', 'settings' => [
+                'show' => (bool) ($spacer['show'] ?? true),
+                'height' => $spacer['height'] ?? SpacerBlock::DEFAULT_HEIGHT,
+                'height_phone' => $spacer['height_phone'] ?? SpacerBlock::SAME,
+            ]];
         }
 
         if ($type === 'html_block') {
