@@ -3,6 +3,7 @@
 namespace App\Filament\Design\Zones;
 
 use App\Content\HtmlBlocks\HtmlBlockModel;
+use App\Filament\Design\ComponentPicker;
 use App\Filament\Design\FieldForms;
 use App\Filament\Design\InfoHint;
 use App\Http\Controllers\Storefront\DesignPreviewController;
@@ -12,12 +13,14 @@ use App\Storefront\Content\ContentTemplate;
 use App\Storefront\Home\HomeCatalog;
 use App\Storefront\ReadModels\CatalogSubjectKind;
 use Illuminate\Support\Facades\DB;
+use Filament\Actions\Action;
 use Filament\Forms\Components\ColorPicker;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
@@ -39,6 +42,32 @@ use Illuminate\Support\Str;
 final class ContentZone implements DesignZone
 {
     public const KEY = 'content';
+
+    /** DES-PICK: the tiles of what the slot below the list may hold (ContentTemplate::bottom()'s two types): group, icon */
+    private const TILES = [
+        'html_block' => ['content', 'heroicon-o-code-bracket'],
+        'carousel' => ['products', 'heroicon-o-view-columns'],
+    ];
+
+    /** DES-PICK: «+ Добави компонент» for the EMPTY slot below the list: the choice sets the slot's type, so its settings open. */
+    private static function bottomPicker(): Action
+    {
+        $entries = static fn (): array => array_map(static fn (string $type): array => [
+            'type' => $type,
+            'label' => (string) __('design.content.bottom_types.'.$type),
+            'picker' => ['group' => self::TILES[$type][0], 'icon' => self::TILES[$type][1], 'description' => 'design.picker.descriptions.content.'.$type],
+        ], array_keys(self::TILES));
+
+        return ComponentPicker::configure(Action::make('pickBottom'), $entries)
+            ->action(static function (array $arguments, Set $set, \Livewire\Component $livewire): void {
+                $type = $arguments['type'] ?? null;
+
+                if (is_string($type) && array_key_exists($type, self::TILES)) {
+                    $set('bottom_type', $type);
+                    $livewire->panelDirty = true;
+                }
+            });
+    }
 
     /**
      * P6e-2: the kinds the editor OFFERS: every kind, except «Колекции» while the collections switch is off (the stored templates of collections stay in the working copy and the published set: they come back when
@@ -254,6 +283,7 @@ final class ContentZone implements DesignZone
                     ->schema([Select::make('block')->label((string) __('design.home.carousel.settings.block'))->native(false)->options($blocks)->required()])
                     ->visible(static fn (Get $get): bool => $kind($get) === 'blocks'),
             ])->statePath('carousel')->visible(static fn (Get $get): bool => $bottom($get) === 'carousel'),
+            Actions::make([self::bottomPicker()])->key('bottomPicker')->visible(static fn (Get $get): bool => $bottom($get) === ''),
         ];
     }
 

@@ -132,7 +132,7 @@ final class HomeCatalog
     /**
      * type => {label (a lang key), schema (the component's own settings), view}.
      *
-     * @return array<string, array{label: string, schema: array<string, array<string, mixed>>, view: string}>
+     * @return array<string, array{label: string, schema: array<string, array<string, mixed>>, view: string, picker?: array{group: string, icon: string, description: string}}>
      */
     public static function all(): array
     {
@@ -205,8 +205,20 @@ final class HomeCatalog
         ];
         $out = [];
 
+        // DES-PICK: how a component's tile looks in «+ Добави компонент»: group, icon (a type without a row is offered in «Други»)
+        $tiles = [
+            'heading' => ['content', 'heroicon-o-h1'],
+            'html_block' => ['content', 'heroicon-o-code-bracket'],
+            'image_grid' => ['content', 'heroicon-o-squares-2x2'],
+            'tiles' => ['navigation', 'heroicon-o-rectangle-group'],
+            'product_grid' => ['products', 'heroicon-o-shopping-bag'],
+            'carousel' => ['products', 'heroicon-o-view-columns'],
+            'hero' => ['content', 'heroicon-o-photo'],
+        ];
+
         foreach ($types as $type => $schema) {
             $out[$type] = ['label' => 'design.home.types.'.$type, 'schema' => $schema, 'view' => 'storefront.partials.home.'.$type];
+            isset($tiles[$type]) && $out[$type]['picker'] = ['group' => $tiles[$type][0], 'icon' => $tiles[$type][1], 'description' => 'design.picker.descriptions.home.'.$type];
         }
 
         return $out;

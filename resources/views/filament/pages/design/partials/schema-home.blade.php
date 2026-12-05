@@ -33,4 +33,6 @@
             </li>
         @endforeach
     </ol>
+
+    <div class="ds-add" data-ds-add>{{ $this->addComponentAction }}</div>
 </section>

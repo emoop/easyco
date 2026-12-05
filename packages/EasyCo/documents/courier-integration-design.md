@@ -298,6 +298,22 @@ They carry no cart and no identity, so they are **the same for every visitor**. 
   4. BOX NOW's close message `boxnowClose` closes the dialog (**P**: sent on close and handled by the plugin's listener; verify against the docs).
 - **Failure:** if the iframe does not load in 10 s, or the courier sends nothing, the list still works. The dialog says «Картата не се зареди. Изберете от списъка.».
 
+#### Verified contracts, as built (COUR-2b, 4 December 2026)
+
+Where this differs from the plan above or from §4.6, this is what was built.
+
+| Courier | Map URL | Query parameters | Exact origin | Selection message | Our reference |
+|---|---|---|---|---|---|
+| BOX NOW | `https://map.boxnow.gr/iframe.html` | `countryCode=bg`, `language=bg`; with a postcode `gps=no` and `zip=<postcode>`, without one `gps=yes`; `partnerId` only when the merchant has one | `https://map.boxnow.gr` | `{boxnowLockerId, boxnowCountry, …}` when a locker is tapped; `{boxnowClose}` closes the dialog | `boxnowLockerId` |
+| Econt | `https://officelocator.econt.com/` | `shopUrl` (our site URL), `lang=bg`, `officeType` = `aps` (locker) or `office`, `city` when the place is known | `https://officelocator.econt.com` | `{office: {code, …}}` after «Избери офис» | `office.code` |
+| Speedy | `https://services.speedy.bg/office_locator_widget_v3/office_locator.php` | `lang=bg`, `showAddressForm=0`, `showOfficesList=1`, `officeType` = `APT` (locker) or `OFFICE`, `siteID` (Speedy's id of the place) when known, `selectOfficeButtonCaption` | `https://services.speedy.bg` | the office object, posted by that button in a marker's window | the numeric `id` |
+
+- **Speedy uses widget v3, not v2:** v3 filters by `officeType` (office / locker) and opens at `siteID`; v2 does neither.
+- **BOX NOW never gets `autoselect=no`:** with it the iframe widget shows its own buttons and posts no selection.
+- **Econt needs only `shopUrl`** to offer the choice (it is what makes the «Избери офис» button appear); no partner id or credential goes into the map URL.
+- **The reference** is accepted only as `[A-Za-z0-9_-]`, 1 to 64 characters, or a positive whole number, only from the open iframe and only from the exact origin. Nothing else in the message is used; our own server says whether we have such a point (`GET /api/shipping/pickup-points/{carrier}/{ref}?kind=`).
+- **Headers, on the checkout page only** and only for the couriers whose map is on: `frame-src` gets their origins, and the Permissions-Policy becomes `geolocation=(self "https://map.boxnow.gr" "https://officelocator.econt.com" "https://services.speedy.bg")` (the enabled ones). Every other page keeps `geolocation=()`.
+
 ### 4.5 What the order stores, and the server check at placement
 
 The request for an integrated method carries `shipping_method_id`, the handle, `delivery_type=pickup_point` and **`pickup_point_reference`**. `pickup_point_name`, `pickup_point_address`, `pickup_point_kind`, `settlement` and `carrier_code` are **prohibited** for it: a value is refused (422), never trusted. This is the flip foreseen in shipping §9.3.7.

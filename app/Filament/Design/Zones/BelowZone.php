@@ -3,6 +3,7 @@
 namespace App\Filament\Design\Zones;
 
 use App\Content\HtmlBlocks\HtmlBlockModel;
+use App\Filament\Design\ComponentPicker;
 use App\Filament\Design\FieldForms;
 use App\Filament\Design\InfoHint;
 use App\Http\Controllers\Storefront\DesignPreviewController;
@@ -10,6 +11,7 @@ use App\Storefront\Below\BelowSlots;
 use App\Storefront\Below\BelowStore;
 use App\Storefront\Home\CarouselGeometry;
 use App\Storefront\Home\HomeCatalog;
+use Filament\Actions\Action;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -34,6 +36,49 @@ final class BelowZone implements DesignZone
 
     /** the slot types of the panel */
     private const TYPES = ['carousel', 'similar', 'html_block', 'tabs'];
+
+    /** DES-PICK: the tiles of the slot types: group, icon (a type without a row is offered in «Други») */
+    private const TILES = [
+        'carousel' => ['products', 'heroicon-o-view-columns'],
+        'similar' => ['products', 'heroicon-o-square-2-stack'],
+        'html_block' => ['content', 'heroicon-o-code-bracket'],
+        'tabs' => ['content', 'heroicon-o-folder'],
+    ];
+
+    /** @return list<array<string, mixed>> */
+    private static function pickerEntries(): array
+    {
+        return array_map(static fn (string $type): array => [
+            'type' => $type,
+            'label' => (string) __('design.below.types.'.$type),
+            'picker' => isset(self::TILES[$type]) ? ['group' => self::TILES[$type][0], 'icon' => self::TILES[$type][1], 'description' => 'design.picker.descriptions.below.'.$type] : [],
+        ], self::TYPES);
+    }
+
+    /** DES-PICK: the repeater's «add» as the picker: the chosen slot is appended, filled with its defaults and open (an un-applied edit of the panel, as before). */
+    private static function addSlot(Action $action): Action
+    {
+        return ComponentPicker::configure($action, static fn (): array => self::pickerEntries())
+            ->action(static function (array $arguments, Repeater $component): void {
+                $type = $arguments['type'] ?? null;
+                $items = $component->getRawState() ?? [];
+
+                if (! in_array($type, self::TYPES, true) || count($items) >= BelowSlots::MAX) {
+                    return;
+                }
+
+                $uuid = $component->generateUuid() ?? (string) \Illuminate\Support\Str::uuid();
+                $items[$uuid] = [];
+                $component->rawState($items);
+                $component->getChildSchema($uuid)->fill();
+                $items = $component->getRawState();
+                $items[$uuid]['type'] = $type;
+                $component->rawState($items);
+                $component->collapsed(false, shouldMakeComponentCollapsible: false);
+                $component->callAfterStateUpdated();
+                $component->getLivewire()->panelDirty = true;
+            });
+    }
 
     public function key(): string
     {
@@ -141,7 +186,7 @@ final class BelowZone implements DesignZone
     {
         return [
             Repeater::make('slots')->label((string) __('design.below.slots'))->afterLabel(InfoHint::make((string) __('design.below.hints.slots'), 'below-slots'))
-                ->addActionLabel((string) __('design.below.add'))->maxItems(BelowSlots::MAX)->defaultItems(0)->reorderableWithButtons()->collapsible()->live()
+                ->addAction(static fn (Action $action): Action => self::addSlot($action))->maxItems(BelowSlots::MAX)->defaultItems(0)->reorderableWithButtons()->collapsible()->live()
                 ->deleteAction(static fn ($action) => $action->label((string) __('design.below.remove'))->tooltip((string) __('design.below.remove')))
                 ->itemLabel(static fn (array $state): string => trim((string) __('design.below.types.'.(in_array($state['type'] ?? null, self::TYPES, true) ? $state['type'] : 'carousel')).($state['heading'] ?? '' ? ' — '.mb_substr((string) $state['heading'], 0, 30) : '')))
                 ->schema($this->slotFields()),
