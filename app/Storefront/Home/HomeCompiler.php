@@ -8,7 +8,6 @@ use App\Settings\Contracts\SiteSettingsRepository;
 use App\Storefront\Appearance\StorefrontAppearance;
 use App\Storefront\CheckoutHeader\CheckoutHeaderCompiler;
 use App\Storefront\Header\AppearanceRecompiler;
-use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 
 /**
@@ -179,7 +178,7 @@ final class HomeCompiler
                 [, $errors] = HomeValidator::validate(['spacing' => HomeCatalog::DEFAULT_SPACING, 'sections' => [$section]]);
 
                 if ($errors !== []) {
-                    Log::warning('An invalid stored container was left out of the home page.', ['section' => $i, 'errors' => array_keys($errors)]);
+                    ContainerLog::once('home', $section, 'An invalid stored container was left out of the home page.', ['section' => $i, 'errors' => array_keys($errors)]);
 
                     continue;
                 }

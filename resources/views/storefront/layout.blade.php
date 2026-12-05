@@ -42,7 +42,7 @@
         {{-- The header (D2): the published layout of the header builder, or the seeded default. --}}
         @include('storefront.header', ['header' => $appearance['header']])
     @endif
-    <main class="sf-main">
+    <main class="sf-main{{ $sfMainClass ?? '' }}">
         @yield('content')
     </main>
     {{-- The footer (FT-1): the published footer layout, or the old footer while none is published. --}}

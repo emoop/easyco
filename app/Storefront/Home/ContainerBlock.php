@@ -3,6 +3,7 @@
 namespace App\Storefront\Home;
 
 use App\Settings\AppearanceSettings;
+use App\Storefront\Appearance\AppearanceCompiler;
 
 /**
  * DES-CONT: «Контейнер» — a component that holds other components (ONE level) and gives them a background, padding and lines. Used by «Начална» (a section with `children`) and «Под галерията» (a slot with
@@ -29,11 +30,22 @@ final class ContainerBlock
 
     public const ALIGNS = ['start', 'center', 'end'];
 
+    /** DES-CONT.1: the text colour; `auto` decides only when there is a background. */
+    public const TEXT_COLORS = ['auto', 'dark', 'light'];
+
+    /** Palette backgrounds with a text token of their own in the theme (storefront.css maps them: no computing, never stale). */
+    public const PAIRED = ['background', 'primary', 'header_bg', 'footer_bg'];
+
+    /** The «light» text and, unless the theme's text colour was changed, the «dark» one. */
+    private const LIGHT_INK = '#ffffff';
+
+    private const DARK_INK = 'var(--sf-ct-dark-ink,#171717)';
+
     /** The most custom-colour rules the stylesheet takes. */
     public const MAX_RULES = 96;
 
     /** One rule of the token stylesheet, the whole of it: nothing else can be written. */
-    private const RULE = '/^(?:\.sf-ct-(bg|ltc|lbc)-([0-9a-f]{6})\{--sf-ct-\1:#\2\}|html\[data-theme=\'dark\'\] \.sf-ct-bgd-([0-9a-f]{6})\{--sf-ct-bg:#\3\})$/';
+    private const RULE = '/^(?:\.sf-ct-(bg|ltc|lbc)-([0-9a-f]{6})\{--sf-ct-\1:#\2\}|html\[data-theme=\'dark\'\] \.sf-ct-bgd-([0-9a-f]{6})\{--sf-ct-bg:#\3\}|\.sf-ct\{--sf-ct-dark-ink:#[0-9a-f]{6}\}|\.sf-ct-tx-p-(?:text|muted|accent|border)\{--sf-ct-ink:(?:#ffffff|var\(--sf-ct-dark-ink,#171717\))\})\z/';
 
     /** @return array<string, array<string, mixed>> the container's own settings, in the order of the panel */
     public static function schema(): array
@@ -51,6 +63,7 @@ final class ContainerBlock
             'bg' => $enum([self::NONE, ...self::PALETTE, self::CUSTOM], self::NONE, 'color'),
             'bg_custom' => $color,
             'bg_dark' => $color,
+            'text_color' => $enum(self::TEXT_COLORS, 'auto', 'text'),
             'pad_y' => $enum(self::PAD_Y, '0', 'pad_y'),
             'pad_x' => $enum(self::PAD_X, 'default', 'pad_x'),
         ] + $line('top') + $line('bottom') + [
@@ -92,6 +105,8 @@ final class ContainerBlock
             $padY === '0' && $padY = 's';
         }
 
+        array_push($classes, ...self::textClasses($pick('text_color', self::TEXT_COLORS, 'auto'), $bg === null ? self::NONE : $pick('bg', [...self::PALETTE, self::CUSTOM], self::NONE), $settings));
+
         $classes[] = 'sf-ct-py-'.$padY;
         $classes[] = 'sf-ct-px-'.$pick('pad_x', self::PAD_X, 'default');
 
@@ -119,14 +134,27 @@ final class ContainerBlock
      * The token stylesheet's rules for the custom colours of these containers' settings, each once.
      *
      * @param  list<array<string, mixed>>  $containers  settings
+     * @param  array<string, string>  $theme  token => the light theme's `#rrggbb`; only a colour that differs from its default needs a rule (storefront.css holds the defaults)
      * @return list<string>
      */
-    public static function rules(array $containers): array
+    public static function rules(array $containers, array $theme = []): array
     {
         $rules = [];
+        $textRules = [];
+        $defaults = AppearanceSettings::defaults();
+        $changed = static fn (string $token): ?string => isset($theme[$token]) && AppearanceSettings::isHex($theme[$token]) && strtolower($theme[$token]) !== strtolower($defaults[AppearanceSettings::COLORS[$token][0]]) ? strtolower($theme[$token]) : null;
 
         foreach ($containers as $settings) {
             foreach (explode(' ', self::classes($settings)) as $class) {
+                if (preg_match('/^sf-ct-tx-p-(text|muted|accent|border)$/', $class, $m) === 1 && ($hex = $changed($m[1])) !== null) {
+                    $textRules[".{$class}{--sf-ct-ink:".(AppearanceCompiler::prefersDarkText($hex) ? self::DARK_INK : self::LIGHT_INK).'}'] = true;
+                }
+
+                // the theme's own text colour is what «dark» means once the merchant changed it
+                if (str_starts_with($class, 'sf-ct-ink') && ($hex = $changed('text')) !== null) {
+                    $textRules[".sf-ct{--sf-ct-dark-ink:{$hex}}"] = true;
+                }
+
                 if (preg_match('/^sf-ct-(bg|ltc|lbc)-([0-9a-f]{6})$/', $class, $m) === 1) {
                     $rules[".{$class}{--sf-ct-{$m[1]}:#{$m[2]}}"] = true;
                 } elseif (preg_match('/^sf-ct-bgd-([0-9a-f]{6})$/', $class, $m) === 1) {
@@ -139,7 +167,8 @@ final class ContainerBlock
         // the dark rules last: they win over the light ones whatever the order of the containers
         usort($rules, static fn (string $a, string $b): int => str_starts_with($a, 'html') <=> str_starts_with($b, 'html'));
 
-        return array_slice($rules, 0, self::MAX_RULES);
+        // the text rules are few (at most five) and do not count against the custom colours
+        return [...array_keys($textRules), ...array_slice($rules, 0, self::MAX_RULES)];
     }
 
     public static function isValidRule(string $rule): bool
@@ -180,6 +209,71 @@ final class ContainerBlock
         }
 
         return $out;
+    }
+
+    /**
+     * `sf-ct-tx-*` is the text colour; `sf-ct-txd-*` is the automatic one decided AGAIN for a separate dark-theme background.
+     *
+     * @param  array<string, mixed>  $settings
+     * @return list<string>
+     */
+    private static function textClasses(string $choice, string $bg, array $settings): array
+    {
+        $on = static fn (string $hex): string => AppearanceCompiler::prefersDarkText($hex) ? 'dark' : 'light';
+
+        if ($choice !== 'auto') {
+            return ['sf-ct-ink', 'sf-ct-tx-'.$choice];
+        }
+
+        // no background = nothing to decide; a custom background without a usable hex printed none
+        if ($bg === self::NONE) {
+            return [];
+        }
+
+        $classes = ['sf-ct-ink', 'sf-ct-tx-'.($bg === self::CUSTOM ? $on($settings['bg_custom']) : 'p-'.str_replace('_', '-', $bg))];
+        AppearanceSettings::isHex($settings['bg_dark'] ?? null) && $classes[] = 'sf-ct-txd-'.$on($settings['bg_dark']);
+
+        return $classes;
+    }
+
+    /**
+     * DES-CONT.1: a container with a background or a line at the page's first or last place takes the main area's padding (and the footer's margin) away, per device: a container hidden on a device is not
+     * the first or last one there. `$items` are what is PRINTED, in order; a container among them has `type` = container and its `settings`.
+     *
+     * @param  list<array<string, mixed>>  $items
+     * @return array{0: string, 1: array<string, int>} the classes of <main> (each with its leading space) and, by device `d`|`m`, the index of an item that must lose its top margin there
+     */
+    public static function edges(array $items, bool $top = true): array
+    {
+        $main = '';
+        $first = [];
+
+        foreach (['d' => 'desktop', 'm' => 'phone'] as $short => $device) {
+            $shown = array_filter($items, static fn (array $item): bool => ($item['type'] ?? null) !== self::TYPE || ($item['settings'][$device] ?? true) !== false);
+
+            if ($shown === []) {
+                continue;
+            }
+
+            $has = static function (array $item, string $line): bool {
+                if (($item['type'] ?? null) !== self::TYPE) {
+                    return false;
+                }
+
+                $classes = explode(' ', self::classes($item['settings'] ?? []));
+
+                return in_array('sf-ct-has-bg', $classes, true) || in_array($line, $classes, true);
+            };
+
+            if ($top && $has(reset($shown), 'sf-ct-lt')) {
+                $main .= ' sf-flush-t-'.$short;
+                array_key_first($shown) > 0 && $first[$short] = array_key_first($shown);
+            }
+
+            $has(end($shown), 'sf-ct-lb') && $main .= ' sf-flush-b-'.$short;
+        }
+
+        return [$main, $first];
     }
 
     private static function colorClass(string $kind, string $choice, mixed $custom): ?string

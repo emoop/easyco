@@ -277,7 +277,7 @@ final class AppearanceCompiler
      */
     public function compile(array $overrides, ?string $previousHash = null, ?array $metrics = null): ?array
     {
-        $css = $this->css($overrides, $metrics ?? $this->publishedMetrics(), $this->storedBadgeColors(), $this->publishedFooterVars(), $this->publishedHeaderColors(), $this->publishedCheckoutVars(), PageDesign::storedVars(app(SiteSettingsRepository::class)), HtmlBlockStyle::storedRules(), PurchaseStyle::storedVars(app(SiteSettingsRepository::class)), ContentSet::storedVars(app(SiteSettingsRepository::class)), \App\Settings\CookieSettings::vars(app(SiteSettingsRepository::class)->getMany([\App\Settings\CookieSettings::ENABLED, \App\Settings\CookieSettings::COLOR])), $this->publishedContainerRules());
+        $css = $this->css($overrides, $metrics ?? $this->publishedMetrics(), $this->storedBadgeColors(), $this->publishedFooterVars(), $this->publishedHeaderColors(), $this->publishedCheckoutVars(), PageDesign::storedVars(app(SiteSettingsRepository::class)), HtmlBlockStyle::storedRules(), PurchaseStyle::storedVars(app(SiteSettingsRepository::class)), ContentSet::storedVars(app(SiteSettingsRepository::class)), \App\Settings\CookieSettings::vars(app(SiteSettingsRepository::class)->getMany([\App\Settings\CookieSettings::ENABLED, \App\Settings\CookieSettings::COLOR])), $this->publishedContainerRules($overrides));
 
         if ($css === null) {
             $this->prune(null, $previousHash);
@@ -322,16 +322,36 @@ final class AppearanceCompiler
     /**
      * DES-CONT: the colour rules of the PUBLISHED containers («Начална» and «Под галерията», in `design.compiled`), kept on every later save like the other published colours. A draft's colours are never here.
      *
+     * @param  array<string, string>  $overrides
      * @return list<string>
      */
-    private function publishedContainerRules(): array
+    private function publishedContainerRules(array $overrides): array
     {
         $zones = \App\Storefront\CheckoutHeader\CheckoutHeaderCompiler::document(app(SiteSettingsRepository::class)->get(AppearanceSettings::DESIGN_COMPILED_KEY))['zones'];
 
-        return ContainerBlock::rules([
+        return $this->containerRules([
             ...ContainerBlock::settingsIn($zones[\App\Storefront\Home\HomeCatalog::ZONE][\App\Storefront\Home\HomeCatalog::SCOPE]['layout']['sections'] ?? []),
             ...ContainerBlock::settingsIn($zones[\App\Storefront\Below\BelowCompiler::ZONE]['slots'] ?? []),
-        ]);
+        ], $overrides);
+    }
+
+    /**
+     * DES-CONT.1: the rules of these containers with the theme colours of these overrides (the automatic text colour of a palette background is computed from them, so a theme save recompiles it).
+     *
+     * @param  list<array<string, mixed>>  $containers  settings
+     * @param  array<string, string>  $overrides
+     * @return list<string>
+     */
+    public function containerRules(array $containers, array $overrides): array
+    {
+        $effective = $this->effective($overrides);
+        $colors = [];
+
+        foreach (AppearanceSettings::COLORS as $token => [$key]) {
+            $colors[$token] = strtolower($effective[$key]);
+        }
+
+        return ContainerBlock::rules($containers, $colors);
     }
 
     /**
@@ -345,15 +365,21 @@ final class AppearanceCompiler
         $css = '';
 
         foreach (array_slice(array_values(array_unique(array_map('strtolower', array_filter($colors, fn ($c): bool => AppearanceSettings::isHex($c))))), 0, 48) as $color) {
-            $light = $this->luminance($color) > 0.179;
+            $light = self::prefersDarkText($color);
             $css .= '.sf-badge-c-'.substr($color, 1).' { --sf-badge-bg: '.$color.'; --sf-badge-fg: '.($light ? '#111111' : '#ffffff').'; }'."\n";
         }
 
         return $css;
     }
 
+    /** The automatic text colour on `#rrggbb` (menu badges; DES-CONT.1: containers too): true = a dark text has the better contrast, false = a light one. */
+    public static function prefersDarkText(string $hex): bool
+    {
+        return self::luminance($hex) > 0.179;
+    }
+
     /** WCAG relative luminance of `#rrggbb`. */
-    private function luminance(string $hex): float
+    private static function luminance(string $hex): float
     {
         $channel = static function (int $value): float {
             $v = $value / 255;
