@@ -48,7 +48,7 @@ class TreeEditorTest extends TestCase
         $this->assertSame('a-c', TreeEditor::cell($layout, 'a-c')['id']);
         $this->assertNull(TreeEditor::cell($layout, 'a'));
         $this->assertSame('b', TreeEditor::row($layout, 'b')['id']);
-        $this->assertSame(['row' => 1, 'cell' => 2, 'index' => 0], TreeEditor::position($layout, 'n6'));
+        $this->assertSame(['row' => 1, 'cell' => 2, 'index' => 0, 'child' => null], TreeEditor::position($layout, 'n6'));
         $this->assertSame('a-l', TreeEditor::cellOf($layout, 'n3'));
         $this->assertNull(TreeEditor::cellOf($layout, 'zz'));
     }
