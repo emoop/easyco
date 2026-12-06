@@ -9,7 +9,11 @@ return [
     // MOD-1: the core's own version and the version of its module API (packages/EasyCo/documents/module-api.md). A module asks for a range of the module API
     // in its manifest; the registry boots it only when the range fits. Raise `module_api`: minor for an addition, MAJOR for any change that breaks a listed class.
     'version' => '1.0.0',
-    'module_api' => '1.0',
+    'module_api' => '1.1',
+
+    // MOD-2: the PUBLIC keys that verify licence keys of paid modules: key id => base64 Ed25519 public key. Empty = every licence key is invalid (unknown key id).
+    // Set as JSON in EASYCO_LICENCE_PUBLIC_KEYS, e.g. {"easyco-pro-1":"<base64 public key>"}. Only the PUBLIC half ever goes here; the secret half stays offline with the owner.
+    'licence_public_keys' => (array) (json_decode((string) env('EASYCO_LICENCE_PUBLIC_KEYS', ''), true) ?: []),
 
     // `EASYCO_NOINDEX=true`: every response carries `X-Robots-Tag: noindex, nofollow` and /robots.txt disallows everything
     // (App\Http\Middleware\NoIndexResponses, routes/web.php).

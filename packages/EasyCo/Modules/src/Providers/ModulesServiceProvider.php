@@ -4,6 +4,10 @@ namespace EasyCo\Modules\Providers;
 
 use EasyCo\Modules\ComposerModuleSource;
 use EasyCo\Modules\ContainerModuleSettings;
+use EasyCo\Modules\LicenceChecker;
+use EasyCo\Modules\LicenceHost;
+use EasyCo\Modules\LicenceStore;
+use EasyCo\Modules\LicenceVerifier;
 use EasyCo\Modules\ModuleGate;
 use EasyCo\Modules\ModuleRegistry;
 use EasyCo\Modules\ModuleSettings;
@@ -29,6 +33,12 @@ class ModulesServiceProvider extends ServiceProvider
             $app->bound(LoggerInterface::class) ? $app->make(LoggerInterface::class) : null,
         ));
 
-        $this->app->singleton(ModuleGate::class);
+        // The licence: public keys from config (empty = every key is invalid), the shop's host from APP_URL. Scoped: one memo per request / queue job.
+        $this->app->scoped(LicenceVerifier::class, fn (): LicenceVerifier => new LicenceVerifier(
+            (array) config('easyco.licence_public_keys', []),
+            LicenceHost::of((string) config('app.url')),
+        ));
+        $this->app->scoped(LicenceChecker::class, fn ($app): LicenceChecker => new LicenceChecker($app->make(LicenceStore::class), $app->make(LicenceVerifier::class)));
+        $this->app->scoped(ModuleGate::class);
     }
 }
