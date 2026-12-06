@@ -118,6 +118,8 @@ class AppServiceProvider extends ServiceProvider
         // COUR-1a (courier-integration-design.md §10.2): the ONE outbound client of the couriers' adapters
         $this->app->bind(\EasyCo\Shipping\Contracts\CourierHttp::class, \App\Couriers\AllowlistedCourierHttp::class);
         // COUR-3a.3: the encrypted token cache and the small cache of non-secret courier reads (the gateway itself is wired in 3a.4)
+        // MOD-1: the on/off switch of an installed module lives in the site settings
+        $this->app->bind(\EasyCo\Modules\ModuleSettings::class, \App\Modules\SiteModuleSettings::class);
         $this->app->bind(\EasyCo\Shipping\Contracts\TokenStore::class, \App\Couriers\EncryptedTokenStore::class);
         $this->app->bind(\EasyCo\Shipping\Contracts\CourierCache::class, \App\Couriers\LaravelCourierCache::class);
     }
@@ -127,6 +129,12 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // MOD-1: the installed paid modules (packages of type easyco-module) boot once everything else has booted, so a module's provider can bind into the
+        // couriers' registry like any package, whatever the discovery order. No module installed: nothing happens (no query, no file).
+        $this->app->booted(static function (\Illuminate\Contracts\Foundation\Application $app): void {
+            $app->make(\EasyCo\Modules\ModuleRegistry::class)->boot($app);
+        });
+
         // An https APP_URL means https for every generated URL (the admin's stylesheets, Livewire's script), whatever the proxy headers say (App\Http\UrlScheme).
         \App\Http\UrlScheme::forceFromAppUrl(app('url'), config('app.url'));
 

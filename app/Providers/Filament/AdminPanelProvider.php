@@ -84,8 +84,10 @@ class AdminPanelProvider extends PanelProvider
             ])
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
+            // MOD-1: the pages of the active modules, added without the panel knowing any module (paid-modules-design.md X4)
             ->pages([
                 Dashboard::class,
+                ...app(\EasyCo\Modules\ModuleRegistry::class)->filamentPages(),
             ])
             // Registers the SAME App\Filament\NavigationGroup enum every
             // Resource/Page already returns from getNavigationGroup(), built

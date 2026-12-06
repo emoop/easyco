@@ -6,6 +6,11 @@
  */
 return [
 
+    // MOD-1: the core's own version and the version of its module API (packages/EasyCo/documents/module-api.md). A module asks for a range of the module API
+    // in its manifest; the registry boots it only when the range fits. Raise `module_api`: minor for an addition, MAJOR for any change that breaks a listed class.
+    'version' => '1.0.0',
+    'module_api' => '1.0',
+
     // `EASYCO_NOINDEX=true`: every response carries `X-Robots-Tag: noindex, nofollow` and /robots.txt disallows everything
     // (App\Http\Middleware\NoIndexResponses, routes/web.php).
     'noindex' => filter_var(env('EASYCO_NOINDEX', false), FILTER_VALIDATE_BOOLEAN),
