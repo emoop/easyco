@@ -39,7 +39,7 @@ final class ComponentPicker
      * The tiles by group; a group with no tile is left out.
      *
      * @param  list<array<string, mixed>>  $entries
-     * @return array<string, list<array{type: string, label: string, description: string, icon: string, reason: ?string}>>
+     * @return array<string, list<array{type: string, label: string, description: string, icon: string, reason: ?string, hint: ?string}>>
      */
     public static function groups(array $entries): array
     {
@@ -54,6 +54,7 @@ final class ComponentPicker
                 'description' => isset($meta['description']) ? (string) __($meta['description']) : '',
                 'icon' => $meta['icon'] ?? self::DEFAULT_ICON,
                 'reason' => $entry['reason'] ?? null,
+                'hint' => $entry['hint'] ?? null,
             ];
         }
 

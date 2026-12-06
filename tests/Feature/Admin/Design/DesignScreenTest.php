@@ -143,7 +143,7 @@ class DesignScreenTest extends TestCase
         $this->actingAsStaff('Administrator');
         $html = $this->screen()->html();
 
-        foreach (['Header', 'Top banner', 'Desktop', 'Phone', 'Components', 'Properties', 'Header preview', 'Main row', 'Top row'] as $needle) {
+        foreach (['Header', 'Top banner', 'Desktop', 'Phone', 'Properties', 'Header preview', 'Main row', 'Top row'] as $needle) {
             $this->assertStringContainsString($needle, $html);
         }
 

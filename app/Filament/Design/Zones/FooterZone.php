@@ -34,7 +34,7 @@ use Illuminate\Support\Str;
  * line). Rows and columns are added, removed and moved here (RestructuresTree); the blocks are added from the palette and moved with the arrows. Every rule comes from the FT-1 constants
  * (FooterLayout, through ZoneSpec) and from FooterValidator, which stays the single authority. The draft / publish life is FooterDrafts, the same code the old «Футър» page calls.
  */
-final class FooterZone implements DesignZone, RestructuresTree
+final class FooterZone implements DesignZone, HasCellComponentPicker, RestructuresTree
 {
     public const UPPER_CELL_PREFIX = 'f-u-';
 
@@ -150,6 +150,23 @@ final class FooterZone implements DesignZone, RestructuresTree
     }
 
     // ---- the palette -----------------------------------------------------------------------------------------------------------------
+
+    /** DES-PICK.2: how a block's tile looks (group, Heroicon); a type of an extension is offered in «Други». */
+    private const TILES = [
+        'menu' => ['navigation', 'heroicon-o-bars-3-bottom-left'],
+        'html_block' => ['content', 'heroicon-o-code-bracket'],
+        'text' => ['content', 'heroicon-o-document-text'],
+        'newsletter' => ['content', 'heroicon-o-envelope'],
+        'social' => ['content', 'heroicon-o-share'],
+        'payments' => ['content', 'heroicon-o-credit-card'],
+        'contacts' => ['content', 'heroicon-o-phone'],
+        'spacer' => ['layout', 'heroicon-o-arrows-up-down'],
+    ];
+
+    public function pickerMeta(string $type): array
+    {
+        return isset(self::TILES[$type]) ? ['group' => self::TILES[$type][0], 'icon' => self::TILES[$type][1], 'description' => 'design.picker.descriptions.footer.'.$type] : [];
+    }
 
     public function palette(array $tree, string $layout, ?string $cellId): array
     {

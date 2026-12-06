@@ -55,11 +55,12 @@ class DesignComponentPickerTest extends TestCase
 
     public function test_the_list_zones_show_the_button_and_the_others_do_not(): void
     {
-        foreach (['home', 'summary', 'below', 'content'] as $zone) {
+        // DES-PICK.2: the header and the footer have it in every cell (DesignCellPickerTest)
+        foreach (['home', 'summary', 'below', 'content', 'header', 'footer'] as $zone) {
             $this->assertStringContainsString('Add a component', $this->screen($zone)->html(), $zone);
         }
 
-        foreach (['header', 'footer', 'sidebar', 'notfound', 'topbar'] as $zone) {
+        foreach (['sidebar', 'notfound', 'topbar'] as $zone) {
             $this->assertStringNotContainsString('Add a component', $this->screen($zone)->html(), $zone);
         }
     }

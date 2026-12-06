@@ -39,10 +39,7 @@
                 @endif
             </div>
 
-            {{-- DES-CONT: a zone with «+ Добави компонент» has no component bar --}}
-            @unless ($this->isForm() || $zoneObject instanceof \App\Filament\Design\Zones\HasComponentPicker)
-                @include('filament.pages.design.partials.palette')
-            @endunless
+            {{-- DES-CONT / DES-PICK.2: every tree zone adds components with «+ Добави компонент» (in its list or in each cell): no component bar --}}
             @include($zoneObject->schemaView())
             @include('filament.pages.design.partials.preview')
         </div>

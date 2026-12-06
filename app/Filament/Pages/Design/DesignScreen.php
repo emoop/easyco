@@ -8,6 +8,7 @@ use App\Filament\Design\Zones\CatalogZone;
 use App\Filament\Design\Zones\CheckoutHeaderZone;
 use App\Filament\Design\Zones\DesignZone;
 use App\Filament\Design\Zones\FooterZone;
+use App\Filament\Design\Zones\HasCellComponentPicker;
 use App\Filament\Design\Zones\HasComponentPicker;
 use App\Filament\Design\Zones\HasOneCell;
 use App\Filament\Design\Zones\HeaderZone;
@@ -482,10 +483,30 @@ class DesignScreen extends Page
     /** DES-PICK: «+ Добави компонент» at the end of a zone's list. A chosen tile goes through addNode(): the same checks, at the end of the list, selected (its settings open). */
     public function addComponentAction(): Action
     {
-        return ComponentPicker::configure(Action::make('addComponent'), fn (array $arguments): array => $this->pickerEntries(is_string($arguments['container'] ?? null) ? $arguments['container'] : null))
+        return ComponentPicker::configure(Action::make('addComponent'), fn (array $arguments): array => $this->pickerEntries(is_string($arguments['container'] ?? null) ? $arguments['container'] : null, is_string($arguments['cell'] ?? null) ? $arguments['cell'] : null))
+            ->extraAttributes(static fn (array $arguments): array => isset($arguments['where']) ? ['aria-label' => $arguments['where']] : [])
             ->action(function (array $arguments): void {
                 $this->guard();
                 $zone = $this->zoneObject();
+
+                // DES-PICK.2: a cell of the header or the footer: the component goes to the end of THAT cell (a cell of this layout, or nothing is added)
+                if ($zone instanceof HasCellComponentPicker && is_string($arguments['type'] ?? null)) {
+                    $cell = $arguments['cell'] ?? null;
+
+                    if (! is_string($cell) || TreeEditor::cell($this->layoutTree(), $cell) === null) {
+                        $this->refuse('unknown');
+
+                        return;
+                    }
+
+                    $this->commitProps();
+                    $this->selected = ['kind' => 'cell', 'id' => $cell];
+                    $this->refreshProps();
+                    $this->addNode($arguments['type']);
+                    $this->dispatch('ds-component-added');
+
+                    return;
+                }
 
                 if (! $zone instanceof HasComponentPicker || ! is_string($arguments['type'] ?? null)) {
                     return;
@@ -500,10 +521,33 @@ class DesignScreen extends Page
             });
     }
 
+    /** DES-PICK.2: where a cell is, in words, for its «+ Добави компонент»: «ред 1, клетка 2» (the phone's menu drawer has its own name). */
+    public function cellWhere(string $cellId): string
+    {
+        foreach (array_values($this->layoutTree()['rows'] ?? []) as $r => $row) {
+            foreach (array_values($row['cells'] ?? []) as $c => $cell) {
+                if (($cell['id'] ?? null) === $cellId) {
+                    return $cellId === HeaderZone::DRAWER_CELL ? (string) __('design.picker.in_drawer') : (string) __('design.picker.in_cell', ['row' => $r + 1, 'cell' => $c + 1]);
+                }
+            }
+        }
+
+        return (string) __('design.picker.add');
+    }
+
     /** What the zone's palette offers, with each component's tile metadata. @return list<array<string, mixed>> */
-    public function pickerEntries(?string $containerId = null): array
+    public function pickerEntries(?string $containerId = null, ?string $cellId = null): array
     {
         $zone = $this->zoneObject();
+
+        // DES-PICK.2: the header's and footer's cells: what THAT cell allows now (the zone's own rules and limits), with the reason for what is at its most
+        if ($zone instanceof HasCellComponentPicker) {
+            if ($cellId === null || TreeEditor::cell($this->layoutTree(), $cellId) === null) {
+                return [];
+            }
+
+            return array_map(static fn (array $item): array => $item + ['picker' => $zone->pickerMeta($item['type'])], $zone->palette($this->tree, $this->device, $cellId));
+        }
 
         if (! $zone instanceof HasComponentPicker) {
             return [];
