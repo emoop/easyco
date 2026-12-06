@@ -215,7 +215,7 @@ class DesignContainerTest extends TestCase
         $this->publish(self::layout(self::container([self::heading('Inside')], ['bg' => 'custom', 'bg_custom' => '#AABBCC', 'bg_dark' => '#112233', 'line_bottom' => true, 'line_bottom_size' => '3'])));
 
         $html = $this->get('/')->assertOk()->getContent();
-        $this->assertStringContainsString('sf-hp-container sf-ct sf-ct-has-bg sf-ct-bg-aabbcc sf-ct-bgd-112233 sf-ct-ink sf-ct-tx-dark sf-ct-txd-light sf-ct-pt-s sf-ct-pb-s sf-ct-px-default sf-ct-lb sf-ct-lbw-3 sf-ct-lbc-p-border', $html);
+        $this->assertStringContainsString('sf-hp-container sf-ct sf-ct-has-bg sf-ct-bg-aabbcc sf-ct-bgd-112233 sf-ct-ink sf-ct-tx-dark sf-ct-txd-light sf-ct-pt-0 sf-ct-pb-0 sf-ct-px-default sf-ct-lb sf-ct-lbw-3 sf-ct-lbc-p-border', $html);
         $this->assertStringContainsString('Inside', $html);
         $this->assertDoesNotMatchRegularExpression('/<main.*\sstyle=.*<\/main>/s', $html);
 
@@ -338,8 +338,10 @@ class DesignContainerTest extends TestCase
         $this->assertSame('sf-main sf-flush-b-d sf-flush-b-m', $main(self::heading('A'), $box()));
         $this->assertSame('sf-main sf-flush-t-d sf-flush-b-d sf-flush-t-m sf-flush-b-m', $main($box()));
         $this->assertSame('sf-main', $main(self::heading('A'), $box(), self::heading('B')));
-        // neither a background nor a line on that side
-        $this->assertSame('sf-main', $main($box(['bg' => 'none']), self::heading('B')));
+        // DES-CONT.3: neither a background nor a line is needed
+        $this->assertSame('sf-main sf-flush-t-d sf-flush-t-m', $main($box(['bg' => 'none']), self::heading('B')));
+        $this->assertSame('sf-main sf-flush-b-d sf-flush-b-m', $main(self::heading('A'), $box(['bg' => 'none'])));
+        $this->assertSame('sf-main', $main(self::heading('A'), $box(['bg' => 'none']), self::heading('B')));
         $this->assertSame('sf-main sf-flush-t-d sf-flush-t-m', $main($box(['bg' => 'none', 'line_top' => true]), self::heading('B')));
         // hidden on a phone: the phone's page keeps its padding
         $this->assertSame('sf-main sf-flush-t-d', $main($box(['phone' => false]), self::heading('B')));

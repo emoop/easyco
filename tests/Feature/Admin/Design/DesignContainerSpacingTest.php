@@ -140,7 +140,10 @@ class DesignContainerSpacingTest extends TestCase
         }
 
         // with a background «none» is S, on that side only
-        $this->assertStringContainsString('sf-ct-pt-s sf-ct-pb-2xl ', ContainerBlock::classes(['bg' => 'primary', 'pad_top' => '0', 'pad_bottom' => '2xl']));
+        // DES-CONT.3: «Без» is 0 with or without a background
+        $this->assertStringContainsString('sf-ct-pt-0 sf-ct-pb-2xl ', ContainerBlock::classes(['bg' => 'primary', 'pad_top' => '0', 'pad_bottom' => '2xl']));
+        $this->assertStringContainsString('sf-ct-pt-0 sf-ct-pb-0 ', ContainerBlock::classes(['bg' => 'primary']));
+        $this->assertStringContainsString('sf-ct-pt-0 sf-ct-pb-0 ', ContainerBlock::classes(['bg' => 'none']));
         $this->assertStringContainsString('sf-ct-pt-m sf-ct-pb-m ', ContainerBlock::classes(['pad_y' => 'm']));
 
         $old = ['type' => 'container', 'settings' => ['pad_y' => 'l'], 'children' => []];
@@ -158,6 +161,24 @@ class DesignContainerSpacingTest extends TestCase
             $box = ['type' => 'container', 'settings' => $bad, 'children' => []];
             $this->assertNotSame([], HomeValidator::validate(self::layout($box))[1], json_encode($bad));
             $this->assertNotSame([], BelowSlots::validate(['slots' => [$box]])[1], json_encode($bad));
+        }
+    }
+
+    public function test_no_component_has_an_outer_margin_inside_a_container(): void
+    {
+        $css = self::css();
+
+        foreach ([
+            '.sf-ct .sf-lp-slot-bottom:first-child { margin-block-start: 0; }',
+            '.sf-ct .sf-lp-slot-bottom:last-child { margin-block-end: 0; }',
+            '.sf-ct .sf-hp-heading:first-child .sf-hp-heading-row { margin-top: 0; }',
+            '.sf-ct .sf-hp-heading:last-child .sf-hp-heading-row { margin-bottom: 0; }',
+            '.sf-ct :is(.sf-hp-html, .sf-hb) > :first-child { margin-top: 0; }',
+            '.sf-ct :is(.sf-hp-html, .sf-hb) > :last-child { margin-bottom: 0; }',
+            '.sf-ct .sf-ptab-panel { padding-bottom: 0; }',
+            '.sf-ct .sf-ptab-panel > :last-child { margin-bottom: 0; }',
+        ] as $rule) {
+            $this->assertStringContainsString($rule, $css);
         }
     }
 
