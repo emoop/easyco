@@ -407,7 +407,7 @@ class ProductBelowTest extends TestCase
 
         $html = $this->visit('/product/p1')->assertOk()->getContent();
 
-        $this->assertStringContainsString('<div class="sf-below-container sf-ct sf-ct-has-bg sf-ct-bg-p-primary sf-ct-ink sf-ct-tx-p-primary sf-ct-pt-s sf-ct-pb-s sf-ct-px-4 sf-ct-al-start">', $html);
+        $this->assertStringContainsString('<div class="sf-below-container sf-ct sf-ct-has-bg sf-ct-bg-p-primary sf-ct-ink sf-ct-tx-p-primary sf-ct-pt-0 sf-ct-pb-0 sf-ct-px-4 sf-ct-al-start">', $html);
         $this->assertStringContainsString('INSIDE-THE-BOX', $html);
         $this->assertStringContainsString('Box', $html);
         preg_match('/<div class="sf-below">.*?<\/main>/s', $html, $m);
@@ -416,17 +416,22 @@ class ProductBelowTest extends TestCase
         $this->assertStringContainsString('<main class="sf-main sf-flush-b-d sf-flush-b-m">', $html);
     }
 
-    /** DES-CONT.1: a container that is not last, or has nothing on its lower side, changes nothing. */
-    public function test_only_a_last_container_with_a_background_or_a_lower_line_reaches_the_footer(): void
+    /** DES-CONT.3: only a LAST container reaches the footer, whatever it has (no background, no line needed). */
+    public function test_only_a_last_container_reaches_the_footer(): void
     {
         $block = $this->block('X');
         $box = ['type' => 'container', 'settings' => ['bg' => 'primary'], 'children' => [$this->htmlSlot($block)]];
 
-        foreach ([[$box, $this->htmlSlot($block)], [['settings' => ['line_top' => true]] + $box]] as $slots) {
-            [$set, $errors] = BelowSlots::validate(['slots' => $slots]);
+        [$set, $errors] = BelowSlots::validate(['slots' => [$box, $this->htmlSlot($block)]]);
+        $this->assertSame([], $errors);
+        BelowStore::publish($set);
+        $this->assertStringContainsString('<main class="sf-main">', $this->visit('/product/p1')->getContent());
+
+        foreach ([['bg' => 'none'], ['line_top' => true]] as $settings) {
+            [$set, $errors] = BelowSlots::validate(['slots' => [['settings' => $settings] + $box]]);
             $this->assertSame([], $errors);
             BelowStore::publish($set);
-            $this->assertStringContainsString('<main class="sf-main">', $this->visit('/product/p1')->getContent());
+            $this->assertStringContainsString('<main class="sf-main sf-flush-b-d sf-flush-b-m">', $this->visit('/product/p1')->getContent());
         }
     }
 }

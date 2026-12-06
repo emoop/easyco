@@ -133,9 +133,6 @@ final class ContainerBlock
             $classes[] = 'sf-ct-has-bg';
             $classes[] = $bg;
             AppearanceSettings::isHex($settings['bg_dark'] ?? null) && $classes[] = 'sf-ct-bgd-'.self::slug($settings['bg_dark']);
-            // content never touches the edge of a coloured box
-            $padTop === '0' && $padTop = 's';
-            $padBottom === '0' && $padBottom = 's';
         }
 
         array_push($classes, ...self::textClasses($pick('text_color', self::TEXT_COLORS, 'auto'), $bg === null ? self::NONE : $pick('bg', [...self::PALETTE, self::CUSTOM], self::NONE), $settings));
@@ -271,8 +268,8 @@ final class ContainerBlock
     }
 
     /**
-     * DES-CONT.1: a container with a background or a line at the page's first or last place takes the main area's padding (and the footer's margin) away, per device: a container hidden on a device is not
-     * the first or last one there. `$items` are what is PRINTED, in order; a container among them has `type` = container and its `settings`.
+     * DES-CONT.3: a container at the page's first or last place ALWAYS takes the main area's padding (and the footer's margin) away, per device: a container hidden on a device is not the first or last one
+     * there. It no longer depends on a background or a line. `$items` are what is PRINTED, in order; a container among them has `type` = container and its `settings`.
      *
      * @param  list<array<string, mixed>>  $items
      * @return array{0: string, 1: array<string, int>} the classes of <main> (each with its leading space) and, by device `d`|`m`, the index of an item that must lose its top margin there
@@ -289,22 +286,12 @@ final class ContainerBlock
                 continue;
             }
 
-            $has = static function (array $item, string $line): bool {
-                if (($item['type'] ?? null) !== self::TYPE) {
-                    return false;
-                }
-
-                $classes = explode(' ', self::classes($item['settings'] ?? []));
-
-                return in_array('sf-ct-has-bg', $classes, true) || in_array($line, $classes, true);
-            };
-
-            if ($top && $has(reset($shown), 'sf-ct-lt')) {
+            if ($top && self::isContainer(reset($shown))) {
                 $main .= ' sf-flush-t-'.$short;
                 array_key_first($shown) > 0 && $first[$short] = array_key_first($shown);
             }
 
-            $has(end($shown), 'sf-ct-lb') && $main .= ' sf-flush-b-'.$short;
+            self::isContainer(end($shown)) && $main .= ' sf-flush-b-'.$short;
         }
 
         return [$main, $first];

@@ -7981,3 +7981,13 @@ html[data-theme='dark'] .sf-ct-txd-light { --sf-ct-ink: #ffffff; }
 }
 .sf-ct .sf-spacer + .sf-hp-heading .sf-hp-heading-row { margin-top: 0; }
 .sf-ct .sf-hp-heading:has(+ .sf-spacer) .sf-hp-heading-row { margin-bottom: 0; }
+
+/* ===== DES-CONT.3: inside a container no component has an outer top / bottom margin of its own: the space is the container's padding, its gap and its spacers. Between children the gap rules above decide. */
+.sf-ct .sf-lp-slot-bottom:first-child { margin-block-start: 0; }
+.sf-ct .sf-lp-slot-bottom:last-child { margin-block-end: 0; }
+.sf-ct .sf-hp-heading:first-child .sf-hp-heading-row { margin-top: 0; }
+.sf-ct .sf-hp-heading:last-child .sf-hp-heading-row { margin-bottom: 0; }
+.sf-ct :is(.sf-hp-html, .sf-hb) > :first-child { margin-top: 0; }
+.sf-ct :is(.sf-hp-html, .sf-hb) > :last-child { margin-bottom: 0; }
+.sf-ct .sf-ptab-panel { padding-bottom: 0; }
+.sf-ct .sf-ptab-panel > :last-child { margin-bottom: 0; }
