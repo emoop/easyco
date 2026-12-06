@@ -18,6 +18,7 @@
                         <span>
                             <strong>{{ $tile['label'] }}</strong>
                             @if ($tile['description'] !== '')<small>{{ $tile['description'] }}</small>@endif
+                            @if (($tile['hint'] ?? null) !== null)<small class="ds-pick-hint">{{ $tile['hint'] }}</small>@endif
                             @if ($tile['reason'] !== null)<small class="ds-pick-reason">{{ $tile['reason'] }}</small>@endif
                         </span>
                     </button>
