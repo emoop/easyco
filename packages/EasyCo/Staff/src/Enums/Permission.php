@@ -77,4 +77,6 @@ enum Permission: string
     case PRIVACY_MANAGE = 'privacy_manage';
     /** ACC-4e-1: the admin «Клиенти» list and customer page, and the customer's staff note; Administrator only by default (acc-4-gdpr-design.md §7) */
     case CUSTOMER_VIEW = 'customer_view';
+    /** MOD-3: the «Настройки → Модули» page: switch an installed module on or off, enter its licence key; Administrator only by default */
+    case MODULES_MANAGE = 'modules_manage';
 }

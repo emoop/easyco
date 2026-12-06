@@ -8,6 +8,11 @@ namespace EasyCo\Modules;
  */
 final class LicenceChecker
 {
+    /** The details of a MISSING result that is not simply «no key stored»: the page words them differently. */
+    public const UNREADABLE = 'unreadable';
+
+    public const UNAVAILABLE = 'unavailable';
+
     /** @var array<string, LicenceResult> */
     private array $memo = [];
 
@@ -19,6 +24,18 @@ final class LicenceChecker
     public function check(ModuleInfo $module): LicenceResult
     {
         return $this->memo[$module->code] ??= $this->compute($module);
+    }
+
+    /** The last $length characters of the stored key, for the page to show a masked tail (null when none can be read). Never the whole key; not kept in any result. */
+    public function tail(string $code, int $length = 6): ?string
+    {
+        try {
+            $text = trim((string) $this->store->read($code));
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return $text === '' ? null : substr($text, -$length);
     }
 
     public function save(string $code, string $keyText): void
@@ -38,7 +55,10 @@ final class LicenceChecker
         try {
             $text = $this->store->read($module->code);
         } catch (LicenceUnreadable) {
-            return new LicenceResult(LicenceState::MISSING, 'unreadable');
+            return new LicenceResult(LicenceState::MISSING, self::UNREADABLE);
+        } catch (\Throwable) {
+            // ANY other failure of the store (a database hiccup) is «no key we can use right now»: it never reaches a caller of the gate, and nothing of it is kept
+            return new LicenceResult(LicenceState::MISSING, self::UNAVAILABLE);
         }
 
         if ($text === null || trim($text) === '') {
