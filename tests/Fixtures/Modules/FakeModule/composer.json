@@ -1,0 +1,12 @@
+{
+    "name": "fixture/fake-module",
+    "description": "Test fixture: a module as a composer package of type easyco-module declares itself. Not a real package, never installed.",
+    "type": "easyco-module",
+    "license": "MIT",
+    "extra": {
+        "easyco-module": {
+            "code": "fake-module",
+            "manifest": "Tests\\Fixtures\\Modules\\FakeModule\\Manifest"
+        }
+    }
+}
