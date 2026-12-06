@@ -282,6 +282,37 @@ class LicenceTest extends TestCase
         $this->assertStringNotContainsString('eyJ', (new LicenceUnreadable)->getMessage());
     }
 
+    public function test_any_failure_of_the_store_is_missing_with_a_neutral_detail(): void
+    {
+        $info = $this->registry()->modules()[0];
+        $broken = new class extends InMemoryLicenceStore
+        {
+            public function read(string $code): ?string
+            {
+                throw new \RuntimeException('SQLSTATE[HY000] connection lost');
+            }
+        };
+
+        $result = (new LicenceChecker($broken, $this->verifier()))->check($info);
+
+        $this->assertSame(LicenceState::MISSING, $result->state);
+        $this->assertSame(LicenceChecker::UNAVAILABLE, $result->detail);
+        $this->assertStringNotContainsString('SQLSTATE', json_encode($result));
+
+        $gate = $this->gate($this->registry(), $broken, $this->verifier());
+        $this->assertSame(GateReason::LICENCE_MISSING, $gate->decide('fake-module', 'things.make')->reason, 'the gate answers, it does not throw');
+        $this->assertNull((new LicenceChecker($broken, $this->verifier()))->tail('fake-module'));
+    }
+
+    public function test_the_tail_is_the_last_characters_of_the_stored_key_only(): void
+    {
+        $key = $this->key();
+        $checker = new LicenceChecker(new InMemoryLicenceStore(['fake-module' => $key]), $this->verifier());
+
+        $this->assertSame(substr($key, -6), $checker->tail('fake-module'));
+        $this->assertNull($checker->tail('ghost'));
+    }
+
     public function test_the_site_store_forgets(): void
     {
         $store = $this->app->make(LicenceStore::class);

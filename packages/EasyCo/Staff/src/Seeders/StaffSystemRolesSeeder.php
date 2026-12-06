@@ -47,6 +47,7 @@ class StaffSystemRolesSeeder extends Seeder
             Permission::AI_MANAGE,
             Permission::PRIVACY_MANAGE,
             Permission::CUSTOMER_VIEW,
+            Permission::MODULES_MANAGE,
         ]);
 
         $this->seedIfMissing($roleRepository, 'Manager', [
