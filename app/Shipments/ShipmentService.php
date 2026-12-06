@@ -79,6 +79,8 @@ final class ShipmentService
         private readonly CourierSettings $settings,
         private readonly ActivityLogger $journal,
         private readonly Container $container,
+        /** X2: picks the assembler per courier; null = the container's (the core's assembler unless a module provides one). */
+        private readonly ?ShipmentAssemblers $assemblers = null,
     ) {}
 
     // ---- create ---------------------------------------------------------------------------------------------------------------------------------
@@ -87,8 +89,9 @@ final class ShipmentService
      * @param  string  $sizeCode  the compartment size of the one parcel (BOX NOW: "1", "2" or "3")
      * @param  ?string  $originRef  the courier's id of the sender's warehouse, chosen by the caller
      * @param  array<string, mixed>  $sender  `sender_name`, `sender_phone`, `sender_email` (the sender profile; its settings page is COUR-3a.5)
+     * @param  array<string, mixed>  $input  X2/X3: the values of the courier's own order-block panel, handed to its assembler; [] for BOX NOW
      */
-    public function create(string $orderId, string $carrierCode, string $sizeCode, ?string $originRef = null, array $sender = [], ?int $staffId = null): ShipmentResult
+    public function create(string $orderId, string $carrierCode, string $sizeCode, ?string $originRef = null, array $sender = [], ?int $staffId = null, array $input = []): ShipmentResult
     {
         try {
             $live = $this->shipments->findLiveByOrderId($orderId);
@@ -114,7 +117,7 @@ final class ShipmentService
             [$gateway, $credentials] = $this->courier($carrierCode);
 
             $prefix = (string) ($this->couriers->option($carrierCode, 'order_number_prefix') ?? '');
-            $draft = $this->assembler->assemble($order, $carrierCode, $sizeCode, $originRef, $sender, $prefix);
+            $draft = ($this->assemblers ?? $this->container->make(ShipmentAssemblers::class))->assemble($order, $carrierCode, $sizeCode, $originRef, $sender, $prefix, $input);
 
             // A request that cannot even be built (a value over its limit) is a refusal BEFORE a row exists.
             $draft->toRequest($this->shipments->nextAttemptFor($orderId));
@@ -141,25 +144,25 @@ final class ShipmentService
         return $this->recordCreate($shipment, $outcome, $staffId);
     }
 
-    private function openAttempt(ShipmentDraft $draft, ?int $staffId): Shipment|ShipmentResult
+    private function openAttempt(PreparedShipment $draft, ?int $staffId): Shipment|ShipmentResult
     {
         for ($try = 0; $try < self::LIVE_GUARD_TRIES; $try++) {
             try {
                 return DB::transaction(function () use ($draft, $staffId): Shipment {
                     // The order's row lock FIRST, the one an edit and a status change take: either they see this live attempt, or this sees what they wrote.
-                    $row = DB::table('orders')->where('id', $draft->orderId)->lockForUpdate()->first(['edit_revision', 'status']);
+                    $row = DB::table('orders')->where('id', $draft->orderId())->lockForUpdate()->first(['edit_revision', 'status']);
 
                     // The status again, by create()'s own rule: the order may have been refused («Отказана») while the draft was being built.
                     if ($row !== null && ! self::statusAllowsVoucher(OrderStatus::tryFrom((string) $row->status))) {
                         throw new ShipmentRefusedException(ShipmentResult::REFUSAL_ORDER_NOT_CONFIRMED);
                     }
 
-                    if ($row === null || (int) $row->edit_revision !== $draft->orderRevision) {
+                    if ($row === null || (int) $row->edit_revision !== $draft->orderRevision()) {
                         throw new ShipmentRefusedException(ShipmentResult::REFUSAL_ORDER_CHANGED);
                     }
 
-                    $attempt = $this->shipments->nextAttemptFor($draft->orderId);
-                    $shipment = Shipment::request($draft->orderId, $attempt, $draft->carrierCode, $draft->toSpec($attempt), $staffId, $this->now());
+                    $attempt = $this->shipments->nextAttemptFor($draft->orderId());
+                    $shipment = Shipment::request($draft->orderId(), $attempt, $draft->carrierCode(), $draft->toSpec($attempt), $staffId, $this->now());
                     $this->shipments->save($shipment);
 
                     return $shipment;
@@ -168,7 +171,7 @@ final class ShipmentService
                 return ShipmentResult::refused($e->reason);
             } catch (ShipmentConflictException $e) {
                 if ($e->reason === ShipmentConflictException::LIVE_EXISTS) {
-                    return ShipmentResult::refused(ShipmentResult::REFUSAL_ALREADY_LIVE, $this->shipments->findLiveByOrderId($draft->orderId));
+                    return ShipmentResult::refused(ShipmentResult::REFUSAL_ALREADY_LIVE, $this->shipments->findLiveByOrderId($draft->orderId()));
                 }
 
                 if ($e->reason !== ShipmentConflictException::ATTEMPT_TAKEN) {
@@ -178,7 +181,7 @@ final class ShipmentService
             }
         }
 
-        return ShipmentResult::refused(ShipmentResult::REFUSAL_ALREADY_LIVE, $this->shipments->findLiveByOrderId($draft->orderId));
+        return ShipmentResult::refused(ShipmentResult::REFUSAL_ALREADY_LIVE, $this->shipments->findLiveByOrderId($draft->orderId()));
     }
 
     /** Design Q1 (§15.5): THE one rule for which order status gets a voucher. */

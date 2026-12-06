@@ -144,20 +144,32 @@
                 @endif
             @endif
 
-            <fieldset class="vb-sizes" role="radiogroup" aria-label="{{ __('shipments.block.size_label') }}">
-                <legend>{{ __('shipments.block.size_label') }}</legend>
-                @foreach ($block['sizes'] as $code)
-                    <label class="vb-size" data-voucher-size-option="{{ $code }}">
-                        <input type="radio" name="voucher_size" value="{{ $code }}" x-model="size" @checked($size === (string) $code)>
-                        <span>{{ __('shipments.sizes.'.$courier.'.'.$code) }}</span>
-                    </label>
-                @endforeach
-            </fieldset>
+            {{-- X3 (MOD-4): a courier's own panel replaces the size buttons; the form's values are `voucherInput.*` on the page. No panel (BOX NOW) = the size buttons, as always. --}}
+            @php $panelHtml = ($block['panel'] ?? null) !== null ? app(\App\Shipments\VoucherBlock::class)->renderPanel($block['panel'], ['block' => $block, 'courier' => $courier]) : null; @endphp
+            @if ($panelHtml !== null)
+                <div class="vb-panel" data-voucher-panel="{{ $courier }}">{!! $panelHtml !!}</div>
+            @else
+                <fieldset class="vb-sizes" role="radiogroup" aria-label="{{ __('shipments.block.size_label') }}">
+                    <legend>{{ __('shipments.block.size_label') }}</legend>
+                    @foreach ($block['sizes'] as $code)
+                        <label class="vb-size" data-voucher-size-option="{{ $code }}">
+                            <input type="radio" name="voucher_size" value="{{ $code }}" x-model="size" @checked($size === (string) $code)>
+                            <span>{{ __('shipments.sizes.'.$courier.'.'.$code) }}</span>
+                        </label>
+                    @endforeach
+                </fieldset>
+            @endif
 
             <div class="vb-actions">
+                @if ($panelHtml !== null)
+                    <x-filament::button size="sm" wire:click="createVoucher" wire:loading.attr="disabled" wire:target="createVoucher" data-voucher-create>
+                        {{ __('shipments.block.create') }}
+                    </x-filament::button>
+                @else
                 <x-filament::button size="sm" wire:click="createVoucher" wire:loading.attr="disabled" wire:target="createVoucher" :disabled="blank($size)" x-bind:disabled="! size" x-bind:aria-disabled="! size" x-bind:class="{ 'fi-disabled': ! size }" data-voucher-create>
                     {{ __('shipments.block.create') }}
                 </x-filament::button>
+                @endif
             </div>
         </div>
     @endif

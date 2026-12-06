@@ -27,6 +27,8 @@ class CreateShippingMethod extends CreateRecord
             $this->halt();
         }
 
+        \EasyCo\Extensibility\Hook::fire('shipping.method.form_saved', (string) $method->id(), $data);
+
         return ShippingMethodModel::findOrFail($method->id());
     }
 

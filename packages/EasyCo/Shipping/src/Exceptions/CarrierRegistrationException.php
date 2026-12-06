@@ -17,6 +17,11 @@ final class CarrierRegistrationException extends InvalidArgumentException
         return new self("Carrier \"{$code}\" is already registered; a second registration would silently replace the first.");
     }
 
+    public static function unknownCode(string $code): self
+    {
+        return new self("Carrier \"{$code}\" is not registered; a capability can only be added to a carrier that exists.");
+    }
+
     public static function emptyName(string $code): self
     {
         return new self("Carrier \"{$code}\" must be registered with a non-empty display name.");

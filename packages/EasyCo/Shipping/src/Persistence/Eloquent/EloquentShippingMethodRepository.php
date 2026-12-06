@@ -55,6 +55,7 @@ final class EloquentShippingMethodRepository implements ShippingMethodRepository
                 $model->is_active = $method->isActive();
                 $model->amount_minor = $method->amountMinor();
                 $model->free_above_minor = $method->freeAboveMinor();
+                $model->fallback_minor = $method->fallbackMinor();
                 $model->carrier_code = $method->carrierCode();
                 $model->destination_scope = $method->destinationScope()->value;
                 $model->class_mode = $method->classMode()->value;
@@ -197,6 +198,7 @@ final class EloquentShippingMethodRepository implements ShippingMethodRepository
             deliveryType: $model->delivery_type === null ? null : ShippingDeliveryType::from((string) $model->delivery_type),
             destinationScope: ShippingDestinationScope::from((string) $model->destination_scope),
             freeDestinations: self::freeSetOf($model),
+            fallbackMinor: $model->fallback_minor,
         );
     }
 

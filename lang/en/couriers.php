@@ -51,6 +51,12 @@ return [
     ],
 
     // COUR-3a.1: the merchant's choices per courier (not per environment): «Waybills» and the cash-on-delivery receipt (courier-integration-design.md §15.6).
+    // MOD-4 (X6): the one neutral line where a feature is only in a module. Plain text; shown by App\Modules\ModuleHintLines, never on the storefront.
+    'module_hint' => [
+        'waybill' => 'One-click waybill — the Courier Pro module',
+        'link' => 'Modules',
+    ],
+
     'options' => [
         'section' => 'Waybills and cash on delivery',
         'waybills' => 'Waybills',

@@ -33,6 +33,25 @@ final class CarrierRegistry
         $this->carriers[$registration->code] = $registration;
     }
 
+    /**
+     * X1 (paid-modules-design.md §1.2, MOD-4): adds ONE capability to a carrier that is ALREADY registered, so a package that comes later (a module) can give
+     * an existing courier the `label` or `rate` capability without registering the code a second time (which is refused). Idempotent: a capability the
+     * carrier already declares changes nothing. The registration keeps its order in the list; the container binding that actually serves the capability is
+     * the caller's job (the entry only says what the carrier claims).
+     *
+     * @throws CarrierRegistrationException an unknown code
+     */
+    public function addCapability(string $code, CarrierCapability $capability): void
+    {
+        $existing = $this->carriers[$code] ?? throw CarrierRegistrationException::unknownCode($code);
+
+        if ($existing->provides($capability)) {
+            return;
+        }
+
+        $this->carriers[$code] = new CarrierRegistration($existing->code, $existing->name, [...$existing->capabilities, $capability]);
+    }
+
     public function has(string $code): bool
     {
         return isset($this->carriers[$code]);

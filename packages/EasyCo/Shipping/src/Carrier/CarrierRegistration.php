@@ -80,6 +80,18 @@ final class CarrierRegistration
         return 'shipping.carrier.'.$code.'.tracking';
     }
 
+    /** X2: the named container key of the courier's ShipmentDraftAssembler (optional: reads an order into a shipment request; the core's own assembler is used when none is provided). */
+    public static function assemblerKey(string $code): string
+    {
+        return 'shipping.carrier.'.$code.'.assembler';
+    }
+
+    /** X3: the named container key of the courier's order-block panel: a Blade view NAME (a string) drawn in place of the size buttons (optional). */
+    public static function panelKey(string $code): string
+    {
+        return 'shipping.carrier.'.$code.'.panel';
+    }
+
     public function provides(CarrierCapability $capability): bool
     {
         return in_array($capability, $this->capabilities, true);

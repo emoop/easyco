@@ -447,6 +447,40 @@ class ShippingQuoteServiceTest extends TestCase
         $this->assertSame(['Nobody' => 'not_configured', 'Quiet' => 'no_quote'], $this->amounts($result));
     }
 
+    /** MOD-4 / X5: gives the carrier method a fallback price. */
+    private function withFallback(string $methodId, int $minor): void
+    {
+        $repository = app(ShippingMethodRepository::class);
+        $method = $repository->findById($methodId);
+        $method->setFallbackMinor($minor);
+        $repository->save($method);
+    }
+
+    public function test_a_carrier_method_with_a_fallback_is_priced_with_it_when_the_carrier_gives_no_usable_answer(): void
+    {
+        $a = $this->variation('10.00');
+        $this->carrier('down', new FakeRateProvider(fn () => throw new RuntimeException('down')));
+        $this->carrier('quiet', new FakeRateProvider(fn () => []));
+        $this->withFallback($this->method(ShippingMethodKind::CARRIER, 'Down', 0, carrier: 'down'), 790);
+        $this->withFallback($this->method(ShippingMethodKind::CARRIER, 'Quiet', 1, carrier: 'quiet'), 810);
+        $this->withFallback($this->method(ShippingMethodKind::CARRIER, 'Nobody', 2, carrier: 'nobody'), 830);
+        $this->method(ShippingMethodKind::CARRIER, 'No fallback', 3, carrier: 'down');
+
+        $result = $this->service()->quote($this->cart([[$a, 1]]), null, $this->bg());
+
+        $this->assertSame(['Down' => 790, 'Quiet' => 810, 'Nobody' => 830, 'No fallback' => 'provider_error'], $this->amounts($result), 'the fallback replaces only the missing answer; a method without one is unavailable as before');
+        $this->assertNotNull($result->methods[0]->handle, 'a fallback price is a price: it gets a handle that binds the amount');
+    }
+
+    public function test_the_carriers_own_price_wins_over_the_fallback(): void
+    {
+        $a = $this->variation('10.00');
+        $this->carrier('acme', new FakeRateProvider(fn () => [Fakes::quote(600)]));
+        $this->withFallback($this->method(ShippingMethodKind::CARRIER, 'Acme', 0, carrier: 'acme'), 990);
+
+        $this->assertSame(['Acme' => 600], $this->amounts($this->service()->quote($this->cart([[$a, 1]]), null, $this->bg())));
+    }
+
     public function test_a_destination_with_no_settlement_cannot_be_quoted_by_a_carrier(): void
     {
         $a = $this->variation('10.00');

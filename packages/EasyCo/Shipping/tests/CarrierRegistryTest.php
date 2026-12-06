@@ -64,4 +64,41 @@ final class CarrierRegistryTest extends TestCase
         $this->assertSame('shipping.carrier.econt.pickup', CarrierCapability::PICKUP->containerKey('econt'));
         $this->assertSame('shipping.carrier.econt.label', CarrierCapability::LABEL->containerKey('econt'));
     }
+
+    public function test_a_capability_can_be_added_to_a_carrier_that_is_already_registered_and_keeps_its_place(): void
+    {
+        $registry = new CarrierRegistry();
+        $registry->register(new CarrierRegistration('econt', 'Econt', [CarrierCapability::PICKUP]));
+        $registry->register(new CarrierRegistration('boxnow', 'BOX NOW', [CarrierCapability::PICKUP, CarrierCapability::LABEL]));
+
+        $registry->addCapability('econt', CarrierCapability::LABEL);
+
+        $this->assertTrue($registry->find('econt')->provides(CarrierCapability::PICKUP), 'what it had stays');
+        $this->assertTrue($registry->find('econt')->provides(CarrierCapability::LABEL));
+        $this->assertFalse($registry->find('econt')->provides(CarrierCapability::RATE));
+        $this->assertSame('Econt', $registry->find('econt')->name);
+        $this->assertSame(['econt', 'boxnow'], array_map(static fn (CarrierRegistration $c): string => $c->code, $registry->all()), 'registration order is unchanged');
+        $this->assertSame(['econt', 'boxnow'], array_map(static fn (CarrierRegistration $c): string => $c->code, $registry->providing(CarrierCapability::LABEL)));
+    }
+
+    public function test_adding_a_capability_twice_changes_nothing_and_an_unknown_code_is_refused(): void
+    {
+        $registry = new CarrierRegistry();
+        $registry->register(new CarrierRegistration('econt', 'Econt', [CarrierCapability::PICKUP]));
+
+        $registry->addCapability('econt', CarrierCapability::LABEL);
+        $registry->addCapability('econt', CarrierCapability::LABEL);
+        $registry->addCapability('econt', CarrierCapability::PICKUP);
+
+        $this->assertCount(2, $registry->find('econt')->capabilities);
+
+        $this->expectException(CarrierRegistrationException::class);
+        $registry->addCapability('nosuch', CarrierCapability::LABEL);
+    }
+
+    public function test_the_assembler_and_panel_container_keys_follow_the_convention(): void
+    {
+        $this->assertSame('shipping.carrier.econt.assembler', CarrierRegistration::assemblerKey('econt'));
+        $this->assertSame('shipping.carrier.econt.panel', CarrierRegistration::panelKey('econt'));
+    }
 }

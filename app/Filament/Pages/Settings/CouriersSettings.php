@@ -462,9 +462,13 @@ class CouriersSettings extends Page
             $hint = __('couriers.options.waybills_no_gateway');
         }
 
+        // MOD-4 (X6): where one-click is only in a module, one plain line under the choice (null = nothing: a gateway exists, or the hints are off).
+        $moduleHint = $option->key === CourierOption::WAYBILLS ? app(\App\Modules\ModuleHintLines::class)->oneClickWaybill($code) : null;
+
         return Select::make("{$code}.options.{$option->key}")
             ->label(__('couriers.options.'.$option->key))
             ->afterLabel(InfoHint::make((string) $hint, $code.'_'.$option->key))
+            ->helperText($moduleHint)
             ->options(array_combine($values, array_map(static fn (string $value): string => (string) __('couriers.options.values.'.$value), $values)))
             ->native(false)
             ->selectablePlaceholder(false);

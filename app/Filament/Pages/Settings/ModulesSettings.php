@@ -36,6 +36,9 @@ class ModulesSettings extends Page
 {
     use AuthorizesViaStaffPermission;
 
+    /** The longest licence key text accepted (MOD-4). A real key is a few hundred characters. */
+    public const KEY_MAX_LENGTH = 4096;
+
     protected string $view = 'filament.pages.settings.modules';
 
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-puzzle-piece';
@@ -215,6 +218,13 @@ class ModulesSettings extends Page
 
         if ($text === '') {
             Notification::make()->title(__('modules.licence.empty_field'))->warning()->send();
+
+            return;
+        }
+
+        // A real key is a few hundred characters; anything past this is a mistake (a pasted file) and is never stored or decoded.
+        if (mb_strlen($text) > self::KEY_MAX_LENGTH) {
+            Notification::make()->title(__('modules.licence.too_long', ['max' => self::KEY_MAX_LENGTH]))->warning()->send();
 
             return;
         }

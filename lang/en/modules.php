@@ -55,6 +55,7 @@ return [
         'saved' => 'The key is saved.',
         'removed' => 'The key is removed.',
         'empty_field' => 'Enter the key.',
+        'too_long' => 'The key is too long (at most :max characters). Nothing was saved.',
         'state' => [
             'licensed' => 'Licensed. This version is covered for good; updates until :until.',
             'missing' => 'No key entered.',
