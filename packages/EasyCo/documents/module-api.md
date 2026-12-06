@@ -11,7 +11,7 @@ The core states its module API version in `config/easyco.php`:
 | Key | Meaning |
 |---|---|
 | `version` | the core's own release (`1.0.0`) |
-| `module_api` | the version of **this file** (`1.0`) |
+| `module_api` | the version of **this file** (`1.1`) |
 
 A module's manifest says which range of `module_api` it works with (`requiresModuleApi()`: `^1.0`, `~1.2` or an exact `1.0`). At boot the core registers the module only when the range fits; otherwise the module is **incompatible** and nothing of it is registered (one log line; the «Модули» page, MOD-3, says why).
 
@@ -59,6 +59,16 @@ EasyCo\Modules\GateReason::DISABLED
 EasyCo\Modules\GateReason::INCOMPATIBLE
 EasyCo\Modules\GateReason::INVALID
 EasyCo\Modules\GateReason::UNKNOWN_FEATURE
+EasyCo\Modules\GateReason::LICENCE_MISSING
+EasyCo\Modules\GateReason::LICENCE_INVALID
+EasyCo\Modules\GateReason::LICENCE_DOMAIN_MISMATCH
+EasyCo\Modules\GateReason::LICENCE_EXPIRED_FOR_VERSION
+EasyCo\Modules\LicenceState
+EasyCo\Modules\LicenceState::LICENSED
+EasyCo\Modules\LicenceState::MISSING
+EasyCo\Modules\LicenceState::INVALID
+EasyCo\Modules\LicenceState::DOMAIN_MISMATCH
+EasyCo\Modules\LicenceState::EXPIRED_FOR_VERSION
 EasyCo\Modules\ModuleRegistry
 EasyCo\Modules\ModuleRegistry::modules
 EasyCo\Modules\ModuleRegistry::find
@@ -170,5 +180,6 @@ App\Hooks\HookEventContext::fromShipmentEvent
 - **What a listed class promises** is its public signature and what its docblock says it does. A listed *value object* promises its public constructor and properties; a listed *enum* its cases.
 - **Hook names** are not in this list: they are in the Hook Reference table of `extensibility-design-and-hooks.md`, which has its own change rule (a hook is added in the same change as its table row; removing or renaming one is a major step of `module_api` as well).
 - **Extension points that do not exist yet** (a second capability on an existing courier, a shipment-request assembler per courier, a per-courier panel, a method-level fallback price, the neutral hint lines: `paid-modules-design.md` §1.2) join this list when they are built (MOD-4), as a **minor** step.
-- **Licence checks** will be answered by `ModuleGate`; a module asks the gate and nothing else (no key, no date).
+- **Licence (1.1).** `ModuleGate::allows($module, $feature)` / `decide()` now also checks the module's licence key, offline (`paid-modules-design.md` §3). For an installed, compatible, enabled module a feature listed in the manifest is allowed **only when the licence is `LICENSED`**; each other licence state has its own `GateReason::LICENCE_*` case. A module never reads, parses or stores a key and never compares a date: it asks the gate and nothing else. `LicenceState` is listed because the core's «Модули» page and a module's own admin text name its cases; the classes that do the checking (`LicenceVerifier`, `LicenceChecker`, `LicenceKey`) are private to the core.
+- **What a module asks the gate for, and what it never does.** Ask the gate ONLY before a feature that needs a licence: **create a waybill, get a live price, record a new cost**. **Never** ask it before: **printing** a waybill that already exists, **cancelling** one, showing the **status or tracking** of existing shipments, or **reading the module's own data**. Those keep working in every licence state, for ever; a shop with a missing, invalid, wrong-host or expired key must still be able to print and cancel what it already created. A module that gates one of these is wrong, not strict.
 - A module's **own tests** run against the core's module API test kit: `tests/Support/FakeModules.php` and `tests/Fixtures/Modules/FakeModule/` show a complete minimal module and every state the core can put it in.

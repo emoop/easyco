@@ -21,7 +21,9 @@ use Tests\Fixtures\Modules\FakeModule\Provider;
 use Tests\Fixtures\Modules\FakeModule\ThrowingProvider;
 use Tests\Support\ArrayLogger;
 use Tests\Support\FakeModules;
+use Tests\Support\InMemoryLicenceStore;
 use Tests\Support\InMemoryModuleSettings;
+use Tests\Support\MakesLicenceKeys;
 use Tests\TestCase;
 
 /**
@@ -30,6 +32,7 @@ use Tests\TestCase;
 class ModuleMechanismTest extends TestCase
 {
     use FakeModules;
+    use MakesLicenceKeys;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -147,7 +150,8 @@ class ModuleMechanismTest extends TestCase
 
     public function test_the_gate_answers_for_each_state(): void
     {
-        $active = $this->gate($this->registry());
+        $this->newKeyPair();
+        $active = $this->gate($this->registry(), new InMemoryLicenceStore(['fake-module' => $this->key()]), $this->verifier());
         $this->assertTrue($active->allows('fake-module', 'things.make'));
         $this->assertSame(GateReason::UNKNOWN_FEATURE, $active->decide('fake-module', 'things.delete')->reason);
         $this->assertSame(GateReason::NOT_INSTALLED, $active->decide('other-module', 'things.make')->reason);
@@ -304,7 +308,7 @@ class ModuleMechanismTest extends TestCase
     public function test_with_no_module_installed_the_shop_boots_as_before_and_touches_nothing(): void
     {
         $this->assertSame('1.0.0', config('easyco.version'));
-        $this->assertSame('1.0', config('easyco.module_api'));
+        $this->assertSame('1.1', config('easyco.module_api'));
         $this->assertInstanceOf(ComposerModuleSource::class, $this->app->make(ModuleSource::class));
 
         $queries = 0;

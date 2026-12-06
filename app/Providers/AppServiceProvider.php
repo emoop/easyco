@@ -117,9 +117,10 @@ class AppServiceProvider extends ServiceProvider
 
         // COUR-1a (courier-integration-design.md §10.2): the ONE outbound client of the couriers' adapters
         $this->app->bind(\EasyCo\Shipping\Contracts\CourierHttp::class, \App\Couriers\AllowlistedCourierHttp::class);
-        // COUR-3a.3: the encrypted token cache and the small cache of non-secret courier reads (the gateway itself is wired in 3a.4)
-        // MOD-1: the on/off switch of an installed module lives in the site settings
+        // MOD-1: the on/off switch of an installed module lives in the site settings; MOD-2: its licence key too (encrypted)
         $this->app->bind(\EasyCo\Modules\ModuleSettings::class, \App\Modules\SiteModuleSettings::class);
+        $this->app->bind(\EasyCo\Modules\LicenceStore::class, \App\Modules\SiteLicenceStore::class);
+        // COUR-3a.3: the encrypted token cache and the small cache of non-secret courier reads (the gateway itself is wired in 3a.4)
         $this->app->bind(\EasyCo\Shipping\Contracts\TokenStore::class, \App\Couriers\EncryptedTokenStore::class);
         $this->app->bind(\EasyCo\Shipping\Contracts\CourierCache::class, \App\Couriers\LaravelCourierCache::class);
     }
