@@ -3,6 +3,9 @@
 namespace Tests\Support;
 
 use EasyCo\Modules\ComposerModuleSource;
+use EasyCo\Modules\LicenceChecker;
+use EasyCo\Modules\LicenceStore;
+use EasyCo\Modules\LicenceVerifier;
 use EasyCo\Modules\ModuleGate;
 use EasyCo\Modules\ModuleRegistry;
 use EasyCo\Modules\ModuleSettings;
@@ -42,8 +45,9 @@ trait FakeModules
         );
     }
 
-    protected function gate(ModuleRegistry $registry): ModuleGate
+    /** A gate whose licence check uses the given store and verifier (default: nothing stored, no public keys: every module is unlicensed). */
+    protected function gate(ModuleRegistry $registry, ?LicenceStore $store = null, ?LicenceVerifier $verifier = null): ModuleGate
     {
-        return new ModuleGate($registry);
+        return new ModuleGate($registry, new LicenceChecker($store ?? new InMemoryLicenceStore, $verifier ?? new LicenceVerifier([], 'shop.example.bg')));
     }
 }
