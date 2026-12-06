@@ -15,7 +15,7 @@ use Illuminate\Database\Eloquent\Model;
 
 /**
  * Edit goes through ShippingMethodWriter::update(): it NEVER changes the zone or the order (the form has no order
- * field; the zone is read-only). A CARRIER method is not editable here (the resource refuses the page).
+ * field; the zone is read-only). A CARRIER method is editable only when some carrier provides live rates (MOD-4 / X5: its fallback price; the live price is the carrier's); otherwise the resource refuses the page.
  *
  * Switching a method that already has class amounts from REPLACE to ADJUST asks first — "Switch to adjustments" /
  * "Back to the form" — because the same numbers then mean something else.
@@ -36,6 +36,7 @@ class EditShippingMethod extends EditRecord
     {
         try {
             app(ShippingMethodWriter::class)->update((string) $record->id, ShippingMethodResource::inputFrom($data));
+            \EasyCo\Extensibility\Hook::fire('shipping.method.form_saved', (string) $record->id, $data);
         } catch (ShippingMethodInvalidException $exception) {
             ShippingMethodResource::fieldErrors($exception);
         } catch (ShippingMethodNotFoundException $exception) {

@@ -141,10 +141,17 @@ class ShippingMethodResource extends Resource
         return Permission::SHIPPING_MANAGE;
     }
 
-    /** A carrier method is not configured here yet (§12.3.3): it can be switched, copied, moved and deleted, not edited. */
+    /**
+     * A carrier method is not configured here (§12.3.3): it can be switched, copied, moved and deleted, not edited, UNLESS some carrier provides live rates (MOD-4 / X5). Then its form is editable: the fallback price, the carrier code, the name, the destination; the carrier's
+     * own price is never typed here. With no rate provider (every shop without a module) nothing changes.
+     */
     public static function canEdit(Model $record): bool
     {
-        return static::staffCanForAction(static::editPermission()) && $record->kind !== ShippingMethodKind::CARRIER->value;
+        if (! static::staffCanForAction(static::editPermission())) {
+            return false;
+        }
+
+        return $record->kind !== ShippingMethodKind::CARRIER->value || app(ShippingProviderResolver::class)->carriersProviding(\EasyCo\Shipping\Carrier\CarrierCapability::RATE) !== [];
     }
 
     /**
@@ -268,6 +275,15 @@ class ShippingMethodResource extends Resource
                 ->maxLength(20)
                 ->visible($isMoney('price'))
                 ->rules([fn (): Closure => static::amountRule($currency)]),
+            // X5 (MOD-4): the price shown when the carrier gives no answer in time. Optional: blank = none.
+            TextInput::make('fallback')
+                ->label(__('shipping.methods.fields.fallback'))
+                ->helperText(__('shipping.methods.facts.fallback_help'))
+                ->suffix($currency)
+                ->inputMode('decimal')
+                ->maxLength(20)
+                ->visible(fn (Get $get): bool => $get('kind') === ShippingMethodKind::CARRIER->value)
+                ->rules([fn (): Closure => static::amountRule($currency)]),
             TextInput::make('free_above')
                 ->label(__('shipping.methods.fields.free_above'))
                 ->suffix($currency)
@@ -323,6 +339,7 @@ class ShippingMethodResource extends Resource
                 ->color('gray')->size('sm')
                 ->visible($isPerClass),
             ...$rateFields,
+            ...static::moduleFields(),
             Toggle::make('is_active')
                 ->label(__('shipping.methods.fields.active'))
                 ->default(true),
@@ -330,6 +347,26 @@ class ShippingMethodResource extends Resource
             // sections (method kinds, class mode, copying, courier grouping) — see HelpLink::group().
             HelpLink::group(['method_editor', 'method_kinds', 'class_mode', 'method_copy', 'method_grouping'], 'shipping'),
         ]);
+    }
+
+    /**
+     * X5 (MOD-4): the slot for fields a module adds to the method form. The filter `shipping.method.form_fields` gets an empty list and returns Filament schema
+     * components; nothing registered = no field. A listener that fails is logged and ignored: the form never breaks. The module reads its own values from
+     * the action `shipping.method.form_saved` (method id, the submitted form state).
+     *
+     * @return list<\Filament\Schemas\Components\Component>
+     */
+    public static function moduleFields(): array
+    {
+        try {
+            $fields = \EasyCo\Extensibility\Hook::apply('shipping.method.form_fields', []);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return [];
+        }
+
+        return is_array($fields) ? array_values(array_filter($fields, static fn ($field): bool => $field instanceof \Filament\Schemas\Components\Component)) : [];
     }
 
     /** @return list<string> every courier name stored on a method, each distinct spelling once, in alphabetical order */
@@ -682,6 +719,7 @@ class ShippingMethodResource extends Resource
 
         $price = $money('price', $data['price'] ?? null);
         $freeAbove = $money('free_above', $data['free_above'] ?? null);
+        $fallback = $money('fallback', $data['fallback'] ?? null);
         $rows = [];
 
         foreach ((array) ($data['rates'] ?? []) as $code => $raw) {
@@ -728,6 +766,8 @@ class ShippingMethodResource extends Resource
             courier: isset($data['courier']) ? (string) $data['courier'] : null,
             deliveryType: $deliveryType,
             freeDestinations: $freeDestinations,
+            fallback: $fallback,
+            setsFallback: true,
         );
     }
 
@@ -761,6 +801,7 @@ class ShippingMethodResource extends Resource
             )),
             'carrier_code' => $method->carrierCode(),
             'courier' => $method->courier(),
+            'fallback' => $method->fallbackMinor() === null ? null : Money::fromMinorUnits($method->fallbackMinor(), DefaultCurrency::get())->decimalValue(),
         ];
     }
 

@@ -80,6 +80,9 @@ class ViewOrder extends ViewRecord
     /** The size the person picked in the create form (the courier's own code); null until one is picked. There is no default. */
     public ?string $voucherSize = null;
 
+    /** X3: the values of a courier's own panel (a module's), as the form holds them; handed to that courier's assembler. Empty for BOX NOW. */
+    public array $voucherInput = [];
+
     private function authorizeVoucher(): void
     {
         abort_unless(OrderResource::staffHasPermission(Permission::ORDER_MANAGE), 403);
@@ -131,7 +134,9 @@ class ViewOrder extends ViewRecord
         }
 
         // The size is the person's choice: none is assumed. A value that is not one of the courier's sizes is the same as none.
-        if ($this->voucherSize === null || ! in_array($this->voucherSize, $blockData['sizes'], true)) {
+        $hasPanel = ($blockData['panel'] ?? null) !== null;
+
+        if (! $hasPanel && ($this->voucherSize === null || ! in_array($this->voucherSize, $blockData['sizes'], true))) {
             Notification::make()->title(VoucherMessages::reason('size_missing'))->warning()->send();
 
             return;
@@ -145,12 +150,13 @@ class ViewOrder extends ViewRecord
             return;
         }
 
-        $result = app(ShipmentService::class)->create((string) $this->record->id, $courier, $this->voucherSize, $sender['originRef'], $sender['sender'], $this->staffId());
+        $result = app(ShipmentService::class)->create((string) $this->record->id, $courier, $hasPanel ? '' : (string) $this->voucherSize, $sender['originRef'], $sender['sender'], $this->staffId(), $hasPanel ? $this->voucherInput : []);
 
         $this->afterVoucherCall();
 
         if ($result->kind === ShipmentResult::CREATED) {
             $this->voucherSize = null;
+            $this->voucherInput = [];
         }
 
         $this->voucherNotify($result);

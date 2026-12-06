@@ -561,6 +561,11 @@ final class ShippingQuoteService
         $answer = $bucket->carrierAnswers[$id] ??= $this->askCarrier((string) $rate->carrierCode, $context);
 
         if ($answer['reason'] !== null) {
+            // X5 (MOD-4): the merchant's own fallback price, when the carrier gave no usable answer: the customer is never left without a price. No fallback set = as before.
+            if ($method->fallbackMinor() !== null) {
+                return MethodQuote::priced($id, $method->name(), ShippingMethodKind::CARRIER->value, $method->requiresPickupPoint(), $rate->currency, $method->fallbackMinor(), null, null, null, $method->courier(), $method->deliveryType()?->value, $method->destinationScope()->value, true, $servedKinds, $freeKinds);
+            }
+
             return $make($answer['reason']);
         }
 

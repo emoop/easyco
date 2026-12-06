@@ -63,6 +63,9 @@ final class ShippingMethod
 
     private ?int $freeAboveMinor;
 
+    /** X5: the price shown when a CARRIER method's carrier gives no answer in time; null = none. Only a CARRIER method may have one. Set by setFallbackMinor(), cleared when the kind leaves CARRIER. */
+    private ?int $fallbackMinor = null;
+
     private ?string $carrierCode;
 
     private ShippingDestinationScope $destinationScope;
@@ -152,8 +155,12 @@ final class ShippingMethod
         ?ShippingDeliveryType $deliveryType = null,
         ?ShippingDestinationScope $destinationScope = null,
         ?array $freeDestinations = null,
+        ?int $fallbackMinor = null,
     ): self {
-        return new self($id, $zoneId, $name, $kind, $sortOrder, $isActive, $amountMinor, $classRates, $freeAboveMinor, $carrierCode, self::scopeOf($requiresPickupPoint, $destinationScope), $classMode, $courier, $deliveryType, $freeDestinations);
+        $method = new self($id, $zoneId, $name, $kind, $sortOrder, $isActive, $amountMinor, $classRates, $freeAboveMinor, $carrierCode, self::scopeOf($requiresPickupPoint, $destinationScope), $classMode, $courier, $deliveryType, $freeDestinations);
+        $method->fallbackMinor = $kind === ShippingMethodKind::CARRIER ? $fallbackMinor : null;
+
+        return $method;
     }
 
     /**
@@ -255,6 +262,33 @@ final class ShippingMethod
         $this->courier = $courier;
         $this->deliveryType = $deliveryType;
         $this->freeDestinations = $free;
+
+        // X5: a method that is not (or no longer) a CARRIER one has no fallback price.
+        if ($kind !== ShippingMethodKind::CARRIER) {
+            $this->fallbackMinor = null;
+        }
+    }
+
+    /**
+     * X5: sets or clears the fallback price of a CARRIER method. A separate call, not a parameter of update(), so every existing caller of update() (reorder,
+     * switch) keeps the stored value untouched.
+     */
+    public function setFallbackMinor(?int $fallbackMinor): void
+    {
+        if ($fallbackMinor !== null && $fallbackMinor < 0) {
+            throw InvalidShippingMethodException::negativeAmount('fallbackMinor', $fallbackMinor);
+        }
+
+        if ($fallbackMinor !== null && $this->kind !== ShippingMethodKind::CARRIER) {
+            throw InvalidShippingMethodException::fallbackNotAllowed($this->kind);
+        }
+
+        $this->fallbackMinor = $fallbackMinor;
+    }
+
+    public function fallbackMinor(): ?int
+    {
+        return $this->fallbackMinor;
     }
 
     /**

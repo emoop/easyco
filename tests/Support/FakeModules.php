@@ -10,6 +10,7 @@ use EasyCo\Modules\ModuleGate;
 use EasyCo\Modules\ModuleRegistry;
 use EasyCo\Modules\ModuleSettings;
 use Tests\Fixtures\Modules\FakeModule\Manifest;
+use Tests\Fixtures\Modules\FakeModule\PointsProvider;
 use Tests\Fixtures\Modules\FakeModule\Provider;
 
 /**
@@ -30,6 +31,7 @@ trait FakeModules
         Manifest::$override = [];
         Provider::$registered = 0;
         Provider::$booted = 0;
+        PointsProvider::reset();
     }
 
     /** @param list<array{name: string, path: ?string}>|null $packages null = the one fixture package */

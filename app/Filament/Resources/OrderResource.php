@@ -1752,7 +1752,12 @@ class OrderResource extends Resource
             ->schema(HelpLink::append([
                 TextInput::make('number')
                     ->label(__('orders.tracking.action.field'))
-                    ->helperText(__('orders.tracking.action.field_help'))
+                    // MOD-4 (X6): for an Econt / Speedy order, one muted line that one-click waybills are a module (null = nothing: the hints are off, or the feature is installed).
+                    ->belowContent(function (?OrderModel $record): \Filament\Schemas\Components\Text {
+                        $hint = app(\App\Modules\ModuleHintLines::class)->oneClickWaybillWithLink($record === null ? null : app(\App\Couriers\TrackingLinks::class)->courierCode($record->carrier_code));
+
+                        return \Filament\Schemas\Components\Text::make($hint === null ? __('orders.tracking.action.field_help') : new HtmlString(e((string) __('orders.tracking.action.field_help')).'<br>'.$hint->toHtml()))->color('gray')->size('sm');
+                    })
                     ->required()
                     ->trim()
                     ->maxLength(40)

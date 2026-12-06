@@ -89,6 +89,11 @@ final class InvalidShippingMethodException extends InvalidArgumentException
         return new self("A {$kind->name} ShippingMethod must not have a freeAboveMinor threshold: it is already free, so the threshold is contradictory.");
     }
 
+    public static function fallbackNotAllowed(ShippingMethodKind $kind): self
+    {
+        return new self("A {$kind->name} ShippingMethod must not have a fallback price: only a CARRIER method asks a carrier, so only it can have no answer to fall back from.");
+    }
+
     public static function courierTooLong(int $max): self
     {
         return new self("ShippingMethod courier is longer than {$max} characters.");

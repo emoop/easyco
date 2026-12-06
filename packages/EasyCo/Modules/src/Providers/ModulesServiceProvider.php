@@ -9,6 +9,7 @@ use EasyCo\Modules\LicenceHost;
 use EasyCo\Modules\LicenceStore;
 use EasyCo\Modules\LicenceVerifier;
 use EasyCo\Modules\ModuleGate;
+use EasyCo\Modules\ModulePoints;
 use EasyCo\Modules\ModuleRegistry;
 use EasyCo\Modules\ModuleSettings;
 use EasyCo\Modules\ModuleSource;
@@ -40,5 +41,8 @@ class ModulesServiceProvider extends ServiceProvider
         ));
         $this->app->scoped(LicenceChecker::class, fn ($app): LicenceChecker => new LicenceChecker($app->make(LicenceStore::class), $app->make(LicenceVerifier::class)));
         $this->app->scoped(ModuleGate::class);
+
+        // MOD-4: the extension points the booted modules declare (X2, X3). One list per process; the gate is resolved only when a gated point is asked.
+        $this->app->singleton(ModulePoints::class, fn ($app): ModulePoints => new ModulePoints($app->make(ModuleRegistry::class), fn (): ModuleGate => $app->make(ModuleGate::class)));
     }
 }

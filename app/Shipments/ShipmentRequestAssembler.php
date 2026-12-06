@@ -24,7 +24,7 @@ use Illuminate\Support\Facades\DB;
  *    pays stays the COD payment (below); one parcel = one compartment of the size given; the weight is the order's all-or-nothing parcel weight
  *    (MEAS-1), or ParcelSpec::UNKNOWN_WEIGHT_FALLBACK_GRAMS when it is unknown (a placeholder the owner still confirms with BOX NOW).
  */
-final class ShipmentRequestAssembler
+final class ShipmentRequestAssembler implements ShipmentDraftAssembler
 {
     private const PAYMENT_METHOD_COD = 'cash_on_delivery';
 
@@ -32,10 +32,11 @@ final class ShipmentRequestAssembler
 
     /**
      * @param  array<string, mixed>  $sender  `sender_name`, `sender_phone`, `sender_email` (the sender profile; its settings page is COUR-3a.5)
+     * @param  array<string, mixed>  $input  X2: the values of a courier's own panel (X3); this assembler is BOX NOW's and reads none of them
      *
      * @throws ShipmentRefusedException
      */
-    public function assemble(Order $order, string $carrierCode, string $sizeCode, ?string $originRef, array $sender, string $prefix): ShipmentDraft
+    public function assemble(Order $order, string $carrierCode, string $sizeCode, ?string $originRef, array $sender, string $prefix, array $input = []): ShipmentDraft
     {
         if (preg_match('/^[1-9][0-9]?$/D', $sizeCode) !== 1) {
             throw new ShipmentRefusedException(ShipmentResult::REFUSAL_BAD_SIZE);

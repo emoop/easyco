@@ -89,6 +89,7 @@ final class ShippingMethodCopier
                         $source->freeAboveMinor(), $source->carrierCode(), $source->requiresPickupPoint(), $source->classMode(),
                         $source->courier(), $source->deliveryType(), $source->destinationScope(), $source->freeDestinations(),
                     );
+                    $copy->setFallbackMinor($source->fallbackMinor());
                     $this->methods->save($copy);
                 } catch (InvalidShippingMethodException|UnknownShippingClassException) {
                     throw new ShippingMethodInvalidException(['zones' => [__('shipping.methods.errors.invalid')]]);

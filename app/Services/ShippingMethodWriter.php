@@ -100,6 +100,10 @@ final class ShippingMethodWriter
                 $clean['free'] ?? ShippingMethodInput::ownerDefaultFreeDestinations(ShippingMethod::servedKindsFor($clean['delivery_type'], $scope)),
             ));
 
+            if ($clean['fallback'] !== null) {
+                $this->guarded(fn () => $method->setFallbackMinor($clean['fallback']));
+            }
+
             $this->saveGuarded($method);
             $this->audit->logCreated(self::ENTITY, (string) $method->id());
 
@@ -143,6 +147,11 @@ final class ShippingMethodWriter
                 $clean['free_above'], $clean['carrier_code'], $clean['pickup'], $clean['mode'], $clean['courier'], $clean['delivery_type'],
                 $scope, $free,
             ));
+
+            // X5: the fallback is changed only when the caller speaks of it; a kind other than CARRIER already cleared it in update().
+            if ($clean['sets_fallback'] && $method->kind() === ShippingMethodKind::CARRIER) {
+                $this->guarded(fn () => $method->setFallbackMinor($clean['fallback']));
+            }
 
             if (self::snapshot($method) === $before) {
                 return ['method' => $method, 'before' => null];
@@ -250,7 +259,7 @@ final class ShippingMethodWriter
             'courier' => $method->courier(),
             'delivery_type' => $method->deliveryType()?->value,
             'free_destinations' => array_map(static fn (ShippingDeliveryType $kind): string => $kind->value, $method->freeDestinations()),
-        ];
+        ] + ($method->fallbackMinor() === null ? [] : ['fallback_minor' => $method->fallbackMinor()]); // X5: present only when set, so every earlier entry reads the same
     }
 
     /** @param  array<string, mixed>  $data */
@@ -262,7 +271,7 @@ final class ShippingMethodWriter
     // ---- validation ----------------------------------------------------------------------------------------
 
     /**
-     * @return array{name: string, kind: ShippingMethodKind, active: bool, price: ?int, free_above: ?int, mode: ShippingClassMode, rates: array<string, int>, pickup: bool, scope: ?ShippingDestinationScope, carrier_code: ?string, courier: ?string, delivery_type: ?ShippingDeliveryType}
+     * @return array{name: string, kind: ShippingMethodKind, active: bool, price: ?int, free_above: ?int, mode: ShippingClassMode, rates: array<string, int>, pickup: bool, scope: ?ShippingDestinationScope, carrier_code: ?string, courier: ?string, delivery_type: ?ShippingDeliveryType, free: ?list<ShippingDeliveryType>, fallback: ?int, sets_fallback: bool}
      */
     private function clean(ShippingMethodInput $input, ?string $keptCarrier = null): array
     {
@@ -309,6 +318,17 @@ final class ShippingMethodWriter
                 $errors['free_above'][] = $problem;
             } else {
                 $freeAbove = $input->freeAbove->minorValue();
+            }
+        }
+
+        // fallback price — CARRIER only (X5)
+        $fallback = null;
+
+        if ($input->fallback !== null && $kind === ShippingMethodKind::CARRIER) {
+            if (($problem = self::moneyProblem($input->fallback, signed: false)) !== null) {
+                $errors['fallback'][] = $problem;
+            } else {
+                $fallback = $input->fallback->minorValue();
             }
         }
 
@@ -443,6 +463,8 @@ final class ShippingMethodWriter
             'courier' => $courier,
             'delivery_type' => $deliveryType,
             'free' => $free,
+            'fallback' => $fallback,
+            'sets_fallback' => $input->setsFallback,
         ];
     }
 

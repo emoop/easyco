@@ -14,7 +14,7 @@ use EasyCo\Shipping\Carrier\ShipmentRequest;
  * create() call: it holds the recipient's name, phone and e-mail, so it is never stored, never logged and never serialised. What IS stored is the
  * snapshot it makes (amounts, ids, the prefix: no contact field) and the spec of the shipment row.
  */
-final class ShipmentDraft
+final class ShipmentDraft implements PreparedShipment
 {
     public const SERVICE_CODE = 'locker';
 
@@ -42,6 +42,21 @@ final class ShipmentDraft
         /** The courier's order-number prefix AS IT IS NOW; the shipment keeps it in its snapshot from then on. */
         public readonly string $prefix,
     ) {}
+
+    public function orderId(): string
+    {
+        return $this->orderId;
+    }
+
+    public function orderRevision(): int
+    {
+        return $this->orderRevision;
+    }
+
+    public function carrierCode(): string
+    {
+        return $this->carrierCode;
+    }
 
     public function reference(int $attempt): string
     {

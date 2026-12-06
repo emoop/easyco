@@ -41,6 +41,10 @@ final class ShippingMethodInput
         public readonly ?string $deliveryType = null,
         public readonly ?string $destinationScope = null,
         public readonly ?array $freeDestinations = null,
+        /** X5: the fallback price of a CARRIER method (null = none). Read only when `$setsFallback` is true; any other kind ignores it and clears the stored one. */
+        public readonly ?Money $fallback = null,
+        /** X5: false = the caller does not speak of the fallback and an update keeps the stored one (every caller before MOD-4); true = `$fallback` replaces it (null clears). */
+        public readonly bool $setsFallback = false,
     ) {
     }
 

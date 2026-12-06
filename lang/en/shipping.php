@@ -185,6 +185,7 @@ return [
             'price' => 'Price',
             'free_above' => 'Free shipping above (optional)',
             'free_destinations' => 'Free shipping applies to',
+            'fallback' => 'Fallback price',
             'carrier_code' => 'Carrier code',
             'pickup_carrier_none' => 'None — free text',
             'pickup_carrier' => 'Points from a courier',
@@ -255,7 +256,8 @@ return [
             'mode_adjust' => 'Class amounts are read as +/− adjustments: each class in the cart adds its amount once (a minus is a discount), and the price never goes below 0.',
             'no_classes' => 'There are no shipping classes yet.',
             'class_amount_help' => 'Leave empty for a class that has no amount here.',
-            'carrier_fixed' => 'A carrier method cannot be edited here yet; it can be switched on or off, copied, moved or deleted.',
+            'carrier_fixed' => 'The price of this method comes from the carrier. You may set a fallback price, shown when the carrier does not answer in time.',
+            'fallback_help' => 'Shown when the carrier does not answer in time. Blank = no fallback price.',
             'none' => 'none',
         ],
         'actions' => [

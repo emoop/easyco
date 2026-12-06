@@ -1,0 +1,67 @@
+<?php
+
+namespace EasyCo\Modules;
+
+use Closure;
+use Throwable;
+
+/**
+ * The list of core extension points that a booted module provides (module-api.md §5, MOD-4). A module's provider binds what it brings (a container key) AND
+ * declares it here, with the licensed feature that guards it (or none). The core never uses a binding that is not declared here, and never asks a module by
+ * name: it asks «is this point usable for this subject?».
+ *
+ * Only an ACTIVE, compatible module boots its provider, so a disabled or incompatible module has declared nothing: the core default is used. For a declared
+ * point with a feature, usable() asks the ModuleGate; an unlicensed answer is «not usable», so the core default runs, no exception. Ask the gate ONLY for
+ * a point that CREATES something; printing, cancelling and status never go through here.
+ *
+ * Nothing in here throws: a gate that fails is «not usable».
+ */
+final class ModulePoints
+{
+    /** The assembler a courier's order is read with (X2). */
+    public const ASSEMBLER = 'assembler';
+
+    /** The panel the order block draws for a courier (X3). */
+    public const PANEL = 'panel';
+
+    /** @var array<string, array{module: string, feature: ?string}> */
+    private array $provided = [];
+
+    /** @param Closure(): ModuleGate $gate lazy: no module installed = the gate is never built */
+    public function __construct(
+        private readonly ModuleRegistry $registry,
+        private readonly Closure $gate,
+    ) {}
+
+    /** Called by a module's provider. A second declaration of the same point and subject replaces the first (the last booted module wins; one module per courier is the intent). */
+    public function provide(string $module, string $point, string $subject, ?string $feature = null): void
+    {
+        $this->provided[$point.'|'.$subject] = ['module' => $module, 'feature' => $feature];
+    }
+
+    /** Does any booted module declare this point for this subject (a hint line reads this: nothing declared = nothing to point at)? */
+    public function isProvided(string $point, string $subject): bool
+    {
+        return isset($this->provided[$point.'|'.$subject]);
+    }
+
+    /** Declared, the module still ACTIVE, and (when the point has a feature) the gate allows it now. */
+    public function usable(string $point, string $subject): bool
+    {
+        $entry = $this->provided[$point.'|'.$subject] ?? null;
+
+        if ($entry === null) {
+            return false;
+        }
+
+        try {
+            if ($this->registry->find($entry['module'])?->state !== ModuleState::ACTIVE) {
+                return false;
+            }
+
+            return $entry['feature'] === null || ($this->gate)()->allows($entry['module'], $entry['feature']);
+        } catch (Throwable) {
+            return false;
+        }
+    }
+}

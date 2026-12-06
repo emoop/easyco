@@ -9,6 +9,7 @@ use App\Settings\StoreTimezone;
 use DateTimeImmutable;
 use EasyCo\Order\Contracts\OrderRepository;
 use EasyCo\Order\Enums\OrderStatus;
+use EasyCo\Modules\ModulePoints;
 use EasyCo\Shipments\Contracts\ShipmentRepository;
 use EasyCo\Shipments\Enums\ShipmentState;
 use EasyCo\Shipments\Shipment;
@@ -42,6 +43,8 @@ final class VoucherBlock
         private readonly ShipmentRequestAssembler $assembler,
         private readonly SenderProfile $sender,
         private readonly Container $container,
+        /** X3: where a courier's own panel is declared; null = the container's. */
+        private readonly ?ModulePoints $points = null,
     ) {}
 
     /** The courier whose one-click mode applies to this order, or null when the block must not be shown (a manual courier, no courier, a courier without a gateway). */
@@ -93,6 +96,7 @@ final class VoucherBlock
             'why' => $why,
             'senderMissing' => $senderData['missing'],
             'sizes' => $this->sizes($code),
+            'panel' => $this->panel($code),
             'recipient' => ($isFree && $confirmed) || $state === ShipmentState::CREATED->value ? $this->recipient($orderId) : null,
             'collect' => $isFree && $confirmed ? $this->collect($orderId) : null,
             'history' => $this->history($all),
@@ -130,6 +134,61 @@ final class VoucherBlock
             'currency' => $shipment->currency(),
             'errorCode' => $shipment->errorCode(),
         ];
+    }
+
+    /**
+     * X3: the NAME of the Blade view a courier's own panel is drawn with, in place of the size buttons, or null (the core's size buttons, BOX NOW). Only a panel a
+     * booted module declared and that is usable now (the licence of creating a waybill) counts; a name that is not a view is not used.
+     */
+    private function panel(string $code): ?string
+    {
+        $points = $this->points ?? $this->container->make(ModulePoints::class);
+
+        if (! $points->usable(ModulePoints::PANEL, $code)) {
+            return null;
+        }
+
+        try {
+            $key = CarrierRegistration::panelKey($code);
+            $view = $this->container->bound($key) ? $this->container->make($key) : null;
+
+            return is_string($view) && $view !== '' && view()->exists($view) ? $view : null;
+        } catch (\Throwable $e) {
+            report($e);
+
+            return null;
+        }
+    }
+
+    /**
+     * Draws a module's panel to HTML, or null when it fails: the order page never breaks because of a module's view (the size buttons are drawn instead).
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function renderPanel(string $view, array $data): ?string
+    {
+        // This runs INSIDE the order page's own render. A view that throws leaves the shared view factory's bookkeeping (render depth, component stack, slots) and the
+        // engine's stack of compiled paths half-unwound, which breaks the page that is still being drawn: so they are saved first and put back on failure.
+        $factory = app('view');
+        $engine = $factory->getEngineResolver()->resolve('blade');
+        $saved = \Closure::bind(fn (): array => array_intersect_key(get_object_vars($this), array_flip(['renderCount', 'componentStack', 'componentData', 'currentComponentData', 'slots', 'slotStack'])), $factory, $factory)();
+        $compiled = \Closure::bind(fn (): array => $this->lastCompiled ?? [], $engine, $engine)();
+
+        try {
+            return $factory->make($view, $data)->render();
+        } catch (\Throwable $e) {
+            \Closure::bind(function () use ($saved): void {
+                foreach ($saved as $name => $value) {
+                    $this->{$name} = $value;
+                }
+            }, $factory, $factory)();
+            \Closure::bind(function () use ($compiled): void {
+                $this->lastCompiled = $compiled;
+            }, $engine, $engine)();
+            report($e);
+
+            return null;
+        }
     }
 
     /** @return list<string> */

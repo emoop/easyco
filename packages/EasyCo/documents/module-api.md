@@ -1,6 +1,6 @@
 # Module API
 
-*(MOD-1; the design is `paid-modules-design.md` §1.3, §4.4. This file is generic: it names no module.)*
+*(MOD-1, extended in MOD-2 (1.1) and MOD-4 (1.2); the design is `paid-modules-design.md` §1.3, §4.4. This file is generic: it names no module.)*
 
 A **module** is a composer package of type `easyco-module` that plugs into the core through a manifest (`EasyCo\Modules\ModuleManifest`). This file lists **every class a module may rely on**. Anything not listed here is **private to the core**, whatever its visibility: it may change or disappear in any release, and a module that uses it has no claim.
 
@@ -11,7 +11,7 @@ The core states its module API version in `config/easyco.php`:
 | Key | Meaning |
 |---|---|
 | `version` | the core's own release (`1.0.0`) |
-| `module_api` | the version of **this file** (`1.1`) |
+| `module_api` | the version of **this file** (`1.2`) |
 
 A module's manifest says which range of `module_api` it works with (`requiresModuleApi()`: `^1.0`, `~1.2` or an exact `1.0`). At boot the core registers the module only when the range fits; otherwise the module is **incompatible** and nothing of it is registered (one log line; the «Модули» page, MOD-3, says why).
 
@@ -81,6 +81,12 @@ EasyCo\Modules\ModuleState::INVALID
 EasyCo\Modules\ModuleSettings
 EasyCo\Modules\ModuleSettings::isEnabled
 EasyCo\Modules\ModuleSettings::setEnabled
+EasyCo\Modules\ModulePoints
+EasyCo\Modules\ModulePoints::provide
+EasyCo\Modules\ModulePoints::isProvided
+EasyCo\Modules\ModulePoints::usable
+EasyCo\Modules\ModulePoints::ASSEMBLER
+EasyCo\Modules\ModulePoints::PANEL
 
 # --- Shipping: the courier registry and its contracts (package easyco/shipping) ---
 EasyCo\Shipping\Carrier\CarrierRegistry
@@ -89,6 +95,7 @@ EasyCo\Shipping\Carrier\CarrierRegistry::has
 EasyCo\Shipping\Carrier\CarrierRegistry::find
 EasyCo\Shipping\Carrier\CarrierRegistry::all
 EasyCo\Shipping\Carrier\CarrierRegistry::providing
+EasyCo\Shipping\Carrier\CarrierRegistry::addCapability
 EasyCo\Shipping\Carrier\CarrierRegistration
 EasyCo\Shipping\Carrier\CarrierRegistration::descriptorKey
 EasyCo\Shipping\Carrier\CarrierRegistration::optionsKey
@@ -96,6 +103,8 @@ EasyCo\Shipping\Carrier\CarrierRegistration::vouchersKey
 EasyCo\Shipping\Carrier\CarrierRegistration::sizesKey
 EasyCo\Shipping\Carrier\CarrierRegistration::mapKey
 EasyCo\Shipping\Carrier\CarrierRegistration::trackingKey
+EasyCo\Shipping\Carrier\CarrierRegistration::assemblerKey
+EasyCo\Shipping\Carrier\CarrierRegistration::panelKey
 EasyCo\Shipping\Carrier\CarrierRegistration::provides
 EasyCo\Shipping\Carrier\CarrierCapability
 EasyCo\Shipping\Carrier\CarrierCapability::RATE
@@ -158,6 +167,16 @@ App\Shipments\ShipmentService::create
 App\Shipments\ShipmentService::resolveUnknown
 App\Shipments\ShipmentService::cancel
 App\Shipments\ShipmentService::label
+App\Shipments\ShipmentDraftAssembler
+App\Shipments\ShipmentDraftAssembler::assemble
+App\Shipments\PreparedShipment
+App\Shipments\PreparedShipment::orderId
+App\Shipments\PreparedShipment::orderRevision
+App\Shipments\PreparedShipment::carrierCode
+App\Shipments\PreparedShipment::toRequest
+App\Shipments\PreparedShipment::toSpec
+App\Shipments\ShipmentRefusedException
+App\Shipments\ShipmentResult
 App\Services\OrderTrackingRecorder
 App\Services\OrderTrackingRecorder::record
 
@@ -179,7 +198,39 @@ App\Hooks\HookEventContext::fromShipmentEvent
 
 - **What a listed class promises** is its public signature and what its docblock says it does. A listed *value object* promises its public constructor and properties; a listed *enum* its cases.
 - **Hook names** are not in this list: they are in the Hook Reference table of `extensibility-design-and-hooks.md`, which has its own change rule (a hook is added in the same change as its table row; removing or renaming one is a major step of `module_api` as well).
-- **Extension points that do not exist yet** (a second capability on an existing courier, a shipment-request assembler per courier, a per-courier panel, a method-level fallback price, the neutral hint lines: `paid-modules-design.md` §1.2) join this list when they are built (MOD-4), as a **minor** step.
+- **Extension points (1.2, MOD-4)** are in §5. They were added as a **minor** step: nothing that a `^1.0` or `^1.1` module relies on changed.
 - **Licence (1.1).** `ModuleGate::allows($module, $feature)` / `decide()` now also checks the module's licence key, offline (`paid-modules-design.md` §3). For an installed, compatible, enabled module a feature listed in the manifest is allowed **only when the licence is `LICENSED`**; each other licence state has its own `GateReason::LICENCE_*` case. A module never reads, parses or stores a key and never compares a date: it asks the gate and nothing else. `LicenceState` is listed because the core's «Модули» page and a module's own admin text name its cases; the classes that do the checking (`LicenceVerifier`, `LicenceChecker`, `LicenceKey`) are private to the core.
 - **What a module asks the gate for, and what it never does.** Ask the gate ONLY before a feature that needs a licence: **create a waybill, get a live price, record a new cost**. **Never** ask it before: **printing** a waybill that already exists, **cancelling** one, showing the **status or tracking** of existing shipments, or **reading the module's own data**. Those keep working in every licence state, for ever; a shop with a missing, invalid, wrong-host or expired key must still be able to print and cancel what it already created. A module that gates one of these is wrong, not strict.
 - A module's **own tests** run against the core's module API test kit: `tests/Support/FakeModules.php` and `tests/Fixtures/Modules/FakeModule/` show a complete minimal module and every state the core can put it in.
+
+## 5. Extension points of 1.2 (MOD-4)
+
+Six points, all generic: none names a module, and with no module installed every one of them does what the core did before. A module reaches them from its provider (booted only while the module is installed, compatible and enabled), and ALWAYS through the manifest's `provider()`: a point declared by a module that is off, incompatible or invalid is never declared at all, so the core default runs.
+
+**The rule for every point.** A module that throws inside a point never breaks the page or the checkout: the failure is logged and the core default is used. The one exception is a refusal the point is meant to make (`ShipmentRefusedException` from an assembler), which is the answer, exactly as the core's own refusals are.
+
+**Which point asks the gate.** Only a point that **creates** something asks it, and the gate answers with the feature code the module declared: `ModulePoints::provide($module, $point, $subject, $feature)`. A point declared with a feature is usable only while `ModuleGate::allows($module, $feature)` is true; unlicensed (missing, invalid, wrong host, expired for this version) = not usable = the core default, no exception. A point declared with **no** feature is never gated. **Printing, cancelling and the status of something already created never go through a point that asks the gate.**
+
+| ID | Point | Signature | Called when | Core default (no module / module off / unlicensed) | Gate feature |
+|---|---|---|---|---|---|
+| X1 | `CarrierRegistry::addCapability` | `addCapability(string $code, CarrierCapability $capability): void` | The module's provider boots, after the packages' own providers have registered the courier. Throws `CarrierRegistrationException` for an unknown code (the module's boot is then skipped and logged, the shop boots); a capability the courier already has changes nothing. | The courier keeps the capabilities it registered with (Econt, Speedy: `PICKUP`). | none: it is a declaration. What the capability SERVES (the container binding) is the module's, and print/cancel stay open (a bound gateway stays bound while the module is on). |
+| X2 | Assembler per courier | interface `ShipmentDraftAssembler::assemble(Order $order, string $carrierCode, string $sizeCode, ?string $originRef, array $sender, string $prefix, array $input = []): PreparedShipment`. Bound under `CarrierRegistration::assemblerKey($code)` (a container key), declared with `ModulePoints::provide($module, ModulePoints::ASSEMBLER, $code, $feature)`. | `ShipmentService::create()`, once per click, before an attempt row exists. | `ShipmentRequestAssembler` (BOX NOW lockers), exactly as before. A module's draft that throws, is not a `PreparedShipment`, or cannot build its own request (`toRequest(1)`, `toSpec(1)`) is logged and the core's assembler is used. | **create** a waybill (the manifest's feature, e.g. `waybills.create`) |
+| X3 | Panel per courier | a container key `CarrierRegistration::panelKey($code)` bound to a **Blade view name** (a string), declared with `ModulePoints::provide($module, ModulePoints::PANEL, $code, $feature)`. The view gets `$block` (the order block's data) and `$courier`; its inputs bind to the page's `voucherInput.*` (`wire:model="voucherInput.weight"`). Those values reach the assembler as `$input`; `$sizeCode` is `''`. | The order page draws the create form of a courier whose one-click mode applies. | The size buttons of the courier's `sizesKey` (BOX NOW). A name that is not a view, or a view that throws when drawn, falls back to the size buttons (logged). | **create** a waybill |
+| X4 | Module registry and admin pages | (MOD-1) `ModuleManifest::filamentPages()`, `::migrationsPath()`, `::langPath()` | at boot | none | — |
+| X5 | Fallback price + the method form's slot | the column `shipping_methods.fallback_minor` (nullable, minor units, CARRIER methods only; `ShippingMethod::setFallbackMinor()` / `fallbackMinor()`); the filter `shipping.method.form_fields` and the action `shipping.method.form_saved` (both in the Hook Reference). | The quote pipeline asks a CARRIER method's carrier: when the answer is not usable (error, over budget, invalid, no provider, no quote) AND the method has a fallback, the fallback is the price. The method form is editable for a CARRIER method only while some carrier provides `RATE`. | No fallback set = the method is unavailable with the carrier's reason, as before. No `RATE` provider = a carrier method is not editable (it can still be switched, copied, moved, deleted). The slot is empty. | **live price** is the module's own: its `ShippingRateProvider::quote()` asks the gate (`rates.live`) and answers «unavailable» when it says no, so the fallback applies and the checkout never stops. The core never asks it. |
+| X6 | Hint lines | `App\Modules\ModuleHintLines` (core, private). Two places: the courier settings page's «Товарителници» choice (a helper line under it) and the order's «Номер на товарителница» field (the same line with a link to «Модули»). | The pages are drawn, for Econt and Speedy only. | The line is shown ONLY when no module provides one-click waybills for that courier (no gateway bound for it, no assembler declared) AND «Скрий подсказките за модули» is off. Never on the storefront; no banner, no notification. | none |
+
+**A module's provider, in short** (what a 1.2 module does for a courier that already exists):
+
+```php
+$registry->addCapability('econt', CarrierCapability::LABEL);                               // X1
+$app->bind(CarrierRegistration::vouchersKey('econt'), EcontGateway::class);                // the gateway
+$app->bind(CarrierCapability::LABEL->containerKey('econt'), EcontGateway::class);
+$app->bind(CarrierRegistration::assemblerKey('econt'), EcontAssembler::class);            // X2
+$app->bind(CarrierRegistration::panelKey('econt'), fn () => 'courier-pro::panel');        // X3
+$points->provide('courier-pro', ModulePoints::ASSEMBLER, 'econt', 'waybills.create');
+$points->provide('courier-pro', ModulePoints::PANEL, 'econt', 'waybills.create');
+Hook::filter('shipping.method.form_fields', fn (array $f): array => [...$f, /* components */]); // X5
+```
+
+**Compatibility.** A module that asks for `^1.0` or `^1.1` still loads on 1.2 (nothing it uses changed); a module that uses a point of this section asks for `^1.2`.

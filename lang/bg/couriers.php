@@ -51,6 +51,12 @@ return [
     ],
 
     // COUR-3a.1: изборите на търговеца за куриера (не са по среда): «Товарителници» и касовия бон при наложен платеж (courier-integration-design.md §15.6).
+    // MOD-4 (X6): the one neutral line where a feature is only in a module. Plain text; shown by App\Modules\ModuleHintLines, never on the storefront.
+    'module_hint' => [
+        'waybill' => 'Товарителница с един клик — модул Куриери Про',
+        'link' => 'Модули',
+    ],
+
     'options' => [
         'section' => 'Товарителници и наложен платеж',
         'waybills' => 'Товарителници',
