@@ -217,7 +217,8 @@ class DesignFooterZoneTest extends TestCase
         $palette = collect($screen->instance()->palette())->keyBy('type');
         $this->assertNull($palette['newsletter']['reason']);
         $this->assertSame('will show when the newsletter is ready', $palette['newsletter']['hint']);
-        $this->assertStringContainsString('will show when the newsletter is ready', $screen->html());
+        // DES-PICK.2: the hint is on the newsletter's tile in the cell's picker
+        $screen->mountAction('addComponent', ['cell' => 'f-u-r0-c0'])->assertMountedActionModalSee('will show when the newsletter is ready')->unmountAction();
 
         $screen->call('addNode', 'newsletter')->assertSet('selected.kind', 'node');
         $this->assertSame(['menu', 'newsletter'], $this->blocks($screen));

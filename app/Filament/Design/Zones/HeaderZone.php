@@ -28,7 +28,7 @@ use Filament\Schemas\Components\Utilities\Get;
  * The «Хедър» zone of the Design screen (DS-2a, moved here in DS-2b without a change in behaviour): the header's desktop and phone trees, its palette and rules, its properties and its
  * draft / publish life (HeaderDrafts).
  */
-final class HeaderZone implements DesignZone
+final class HeaderZone implements DesignZone, HasCellComponentPicker
 {
     public const DRAWER_ROW = 'h-m-drawer-r';
 
@@ -140,6 +140,27 @@ final class HeaderZone implements DesignZone
     }
 
     // ---- the palette -----------------------------------------------------------------------------------------------------------------
+
+    /** DES-PICK.2: how a component's tile looks (group, Heroicon); a type of an extension is offered in «Други». */
+    private const TILES = [
+        'logo' => ['content', 'heroicon-o-building-storefront'],
+        'menu' => ['navigation', 'heroicon-o-bars-3-bottom-left'],
+        'menu_toggle' => ['navigation', 'heroicon-o-bars-3'],
+        'search' => ['navigation', 'heroicon-o-magnifying-glass'],
+        'account' => ['navigation', 'heroicon-o-user'],
+        'wishlist' => ['navigation', 'heroicon-o-heart'],
+        'cart' => ['navigation', 'heroicon-o-shopping-cart'],
+        'text' => ['content', 'heroicon-o-document-text'],
+        'html' => ['content', 'heroicon-o-code-bracket'],
+        'button' => ['content', 'heroicon-o-cursor-arrow-rays'],
+        'social' => ['content', 'heroicon-o-share'],
+        'spacer' => ['layout', 'heroicon-o-arrows-up-down'],
+    ];
+
+    public function pickerMeta(string $type): array
+    {
+        return isset(self::TILES[$type]) ? ['group' => self::TILES[$type][0], 'icon' => self::TILES[$type][1], 'description' => 'design.picker.descriptions.header.'.$type] : [];
+    }
 
     public function palette(array $tree, string $layout, ?string $cellId): array
     {

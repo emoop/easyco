@@ -193,7 +193,10 @@ class DesignContainerTest extends TestCase
             $this->assertStringNotContainsString('ds-chip-add', $this->screen($zone)->html(), $zone);
         }
 
-        $this->assertStringContainsString('ds-chip-add', $this->screen('header')->html());
+        // DES-PICK.2: the header and the footer have it too (a button in every cell)
+        foreach (['header', 'footer'] as $zone) {
+            $this->assertStringNotContainsString('ds-chip-add', $this->screen($zone)->html(), $zone);
+        }
     }
 
     public function test_a_home_page_without_a_container_is_printed_as_before(): void
