@@ -76,6 +76,8 @@ x-laravel-env: &laravel-env
   EASYCO_MAIL_SANDBOX: ${EASYCO_MAIL_SANDBOX:-false}
   EASYCO_MAIL_SANDBOX_HOST: ${EASYCO_MAIL_SANDBOX_HOST:-mailpit}
   EASYCO_MAIL_SANDBOX_PORT: ${EASYCO_MAIL_SANDBOX_PORT:-1025}
+  # PUBLIC licence keys only (JSON: key id => base64); empty = no licence is valid. Never the secret half.
+  EASYCO_LICENCE_PUBLIC_KEYS: ${EASYCO_LICENCE_PUBLIC_KEYS:-}
 
   # php-fpm pool (defaults sized for a 4 GB server) and upload limits (keep >= MEDIA_MAX_VIDEO_SIZE_KB).
   PHP_FPM_MAX_CHILDREN: ${PHP_FPM_MAX_CHILDREN:-8}

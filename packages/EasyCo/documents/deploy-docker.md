@@ -296,6 +296,10 @@ php artisan migrate
 {"github-oauth":{"github.com":"<token>"}}
 ```
 
+#### Лицензен ключ · Licence key
+
+Променлива `EASYCO_LICENCE_PUBLIC_KEYS` · variable `EASYCO_LICENCE_PUBLIC_KEYS`: **Runtime: Available in the container — да · on**; Build time: не е нужно · not needed. Стойност · value: `{"<key id>":"<base64 публичен ключ · public key>"}` (изход на `tools/licence.php keygen`). Без нея няма валиден лиценз. · Without it no licence is valid. Полето в `/admin/modules` приема **лицензния ключ**, издаден с `tools/licence.php issue`, никога секретния ключ за подписване. · The field on `/admin/modules` takes the **licence key** issued with `tools/licence.php`, never the secret signing key.
+
 #### Вариант A (препоръчан) — Compose build secret · Way A (preferred) — Compose build secret
 
 В Coolify → ресурса → **Environment Variables** добавете две променливи · In Coolify → the resource → **Environment Variables** add two:
