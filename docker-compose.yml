@@ -92,6 +92,8 @@ x-laravel-env: &laravel-env
 x-module-build: &module-build
   args:
     EASYCO_MODULES: ${EASYCO_MODULES:-}
+    # The platform's bare `--build-arg NAME` (Coolify) does NOT carry the value: only args REFERENCED here do (interpolated from the env file).
+    EASYCO_MODULES_AUTH: ${EASYCO_MODULES_AUTH:-}
   secrets:
     - composer_auth
 

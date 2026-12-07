@@ -108,11 +108,12 @@ class DockerModuleBuildTest extends TestCase
     {
         $compose = $this->compose();
 
-        $this->assertMatchesRegularExpression('/^x-module-build: &module-build\n  args:\n    EASYCO_MODULES: \$\{EASYCO_MODULES:-\}\n  secrets:\n    - composer_auth\n/m', $compose);
+        $this->assertMatchesRegularExpression('/^x-module-build: &module-build\n  args:\n    EASYCO_MODULES: \$\{EASYCO_MODULES:-\}\n(    #[^\n]*\n)?    EASYCO_MODULES_AUTH: \$\{EASYCO_MODULES_AUTH:-\}\n  secrets:\n    - composer_auth\n/m', $compose);
         $this->assertMatchesRegularExpression('/^secrets:\n  composer_auth:\n    environment: COMPOSER_AUTH\n/m', $compose, 'top-level secret from the variable COMPOSER_AUTH');
         $code = preg_replace('/^[ \t]*#.*$/m', '', $compose) ?? '';
         $this->assertDoesNotMatchRegularExpression('/COMPOSER_AUTH/', preg_replace('/^secrets:\n  composer_auth:\n    environment: COMPOSER_AUTH\n/m', '', $code) ?? '', 'the token variable appears nowhere else, e.g. in a service environment');
-        $this->assertStringNotContainsString('EASYCO_MODULES_AUTH', $compose, 'the fallback arg is passed by the platform, never written here');
+        $this->assertSame(1, preg_match_all('/^.*EASYCO_MODULES_AUTH.*$/m', $code), 'the fallback arg is referenced exactly once (a bare --build-arg of the platform carries no value)');
+        $this->assertMatchesRegularExpression('/^x-module-build:.*?^    EASYCO_MODULES_AUTH: \$\{EASYCO_MODULES_AUTH:-\}$/ms', $compose, 'and it is in x-module-build args');
         $this->assertFileDoesNotExist(dirname(__DIR__, 3).'/docker-compose.modules.yml', 'the main compose covers it');
     }
 
