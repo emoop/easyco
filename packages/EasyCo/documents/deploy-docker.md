@@ -280,11 +280,71 @@ php artisan migrate
 
 ### Docker / Coolify
 
-В `Dockerfile` степента `vendor` пуска инсталатора след обикновения `composer install`, **само** ако `EASYCO_MODULES` е зададена (build аргумент, без пароли). Токенът е **BuildKit secret** `composer_auth` (`--mount=type=secret`): не е `ARG`/`ENV`, не е в слой и не е в `docker history`; степента `vendor` така или иначе не влиза в крайния образ. Без `EASYCO_MODULES` образът е същият като преди. · In the `Dockerfile` the `vendor` stage runs the installer after the plain `composer install`, **only** if `EASYCO_MODULES` is set (a build argument, no credentials). The token is the **BuildKit secret** `composer_auth`: not an `ARG`/`ENV`, in no layer, not in `docker history`; the `vendor` stage never ships anyway. With `EASYCO_MODULES` unset the image is the same as before.
+В `Dockerfile` степента `vendor` пуска инсталатора след обикновения `composer install`, **само** ако `EASYCO_MODULES` е зададена (build аргумент, без пароли). Без нея образът е същият като преди; другите търговци не задават нищо. · In the `Dockerfile` the `vendor` stage runs the installer after the plain `composer install`, **only** if `EASYCO_MODULES` is set (a build argument, no credentials). Without it the image is the same as before; other merchants set nothing.
 
-На ръка · By hand: `docker-compose.modules.yml` (override; описан в самия файл · described in the file) — `COMPOSER_AUTH` и `EASYCO_MODULES` в обвивката, която прави build, не във файл от хранилището. · `COMPOSER_AUTH` and `EASYCO_MODULES` in the shell that builds, not in a file of the repository.
+Токенът (`COMPOSER_AUTH`, JSON) стига до тази една `RUN` по един от два начина; кой, решава само коя променлива зададете. `docker-compose.yml` дава на **всяка** услуга с `build:` (app, web, varnish, queue, scheduler) и аргумента `EASYCO_MODULES`, и secret-а `composer_auth`. `Dockerfile` **никога** не обявява `ARG COMPOSER_AUTH` / `ENV COMPOSER_AUTH` (тест го пази). · The token (`COMPOSER_AUTH`, a JSON) reaches that one `RUN` in one of two ways; which one is decided only by the variable you set. `docker-compose.yml` gives **every** service with `build:` both the `EASYCO_MODULES` argument and the `composer_auth` secret. The `Dockerfile` **never** declares `ARG COMPOSER_AUTH` / `ENV COMPOSER_AUTH` (a test guards it).
 
-**Coolify:** v4 има поддръжка на Docker BuildKit secrets, но точното име на настройката и за кой build pack важи трябва да се провери на сървъра преди първия модулен deploy (не е проверено тук; вижте отчета на MOD-5). **Не** слагайте токена като обикновена build променлива: тя става `ARG` и остава четима в образа. · Coolify v4 supports Docker BuildKit secrets, but the exact setting name and the build packs it covers must be checked on the server before the first module deploy (not verified here; see the MOD-5 report). Do **not** put the token in as a plain build variable: that becomes an `ARG` and stays readable in the image.
+`EASYCO_MODULES` за vcs хранилище в GitHub (само заместители) · `EASYCO_MODULES` for a vcs repository on GitHub (placeholders only):
+
+```json
+[{"package":"<vendor>/<name>","constraint":"^1.0","repository":{"type":"vcs","url":"https://github.com/<owner>/<repo>.git"}}]
+```
+
+`COMPOSER_AUTH` за същото хранилище (токен само за четене на това едно хранилище) · `COMPOSER_AUTH` for it (a token that can only read that one repository):
+
+```json
+{"github-oauth":{"github.com":"<token>"}}
+```
+
+#### Вариант A (препоръчан) — Compose build secret · Way A (preferred) — Compose build secret
+
+В Coolify → ресурса → **Environment Variables** добавете две променливи · In Coolify → the resource → **Environment Variables** add two:
+
+| Име · Name | Стойност · Value | Build time: Available during build | Runtime: Available in the container |
+|---|---|---|---|
+| `EASYCO_MODULES` | JSON отгоре · the JSON above | да · on | не е нужно · not needed (off) |
+| `COMPOSER_AUTH` | JSON с токена · the token JSON | **да · on** | **НЕ · OFF** |
+
+Със Runtime изключен токенът не влиза в средата на контейнерите. «Advanced → Build → Inject build args automatically» може да остане включено: `COMPOSER_AUTH` ще е подаден и като build arg, но `Dockerfile` не го обявява, така че не се използва и не е в никой слой. · With Runtime off the token is not in the containers' environment. «Advanced → Build → Inject build args automatically» may stay on: `COMPOSER_AUTH` is then also passed as a build arg, but the `Dockerfile` does not declare it, so it is unused and in no layer.
+
+Compose го чете от тази променлива (`secrets: composer_auth: environment: COMPOSER_AUTH`) и я монтира във файл за времето на една `RUN`. · Compose reads it from that variable and mounts it as a file for the time of one `RUN`.
+
+**Не е проверено без Docker (вж. отчета на MOD-5.2) · Not verified without Docker (see the MOD-5.2 report):** какво прави `docker compose build`, когато `COMPOSER_AUTH` **не е** зададена (без модули); дали Coolify подава променлива, зададена само в `.env`, на `secrets.environment`. От изходния код на Compose: непразната липса става празна стойност, не грешка; но поведението на BuildKit при празна env-secret не е потвърдено. **При първия deploy проверете и без модули (без `EASYCO_MODULES` и `COMPOSER_AUTH`), че build минава.** Ако не минава или модулът не се инсталира (грешка за липсващ достъп) → вариант B. · From Compose's source an unset variable becomes an empty value, not an error; BuildKit's handling of an empty env secret is not confirmed. **On the first deploy, check that a build WITHOUT modules (neither variable set) still passes.** If it fails, or the module does not install (an access error), use way B.
+
+#### Вариант B (резервен) — build аргумент · Way B (fallback) — build argument
+
+Само ако A не работи на сървъра. Вместо `COMPOSER_AUTH` задайте · Only if A does not work on the server. Instead of `COMPOSER_AUTH` set:
+
+| Име · Name | Стойност · Value | Build time | Runtime |
+|---|---|---|---|
+| `EASYCO_MODULES` | JSON отгоре · the JSON above | да · on | off |
+| `EASYCO_MODULES_AUTH` | JSON с токена · the token JSON | **да · on** | **НЕ · OFF** |
+
+`EASYCO_MODULES_AUTH` е `ARG` **само** в степента `vendor`, никога `ENV`; `RUN` я ползва само ако няма непразен secret файл, и я не печата. Крайните образи (app, web, varnish) само копират от `vendor` и не я съдържат. · `EASYCO_MODULES_AUTH` is an `ARG` in the `vendor` stage **only**, never an `ENV`; the `RUN` uses it only when there is no non-empty secret file, and never prints it. The final images (app, web, varnish) only copy from `vendor` and do not contain it.
+
+**Какво B оставя · What B leaves behind:** стойността е (1) в build кеша на степента `vendor` на build сървъра (и в `docker history` на този кеш/междинен образ, не на работещия), и (2) в запазените променливи на Coolify (в явен вид на хоста). Не е в работещия образ. Ако токенът е изтекъл по някой от тези пътища, го отменете в GitHub. · the value is (1) in the `vendor` stage's build cache on the build server (and in the history of that cache/intermediate image, not of the running one), and (2) in Coolify's stored variables (in plain text on the host). It is not in the running image. If the token may have leaked through either, revoke it on GitHub.
+
+#### Проверка след deploy · Check after a deploy (the owner runs these)
+
+```
+docker exec <app-container> env | grep -i composer          # нищо · nothing
+docker exec <app-container> env | grep -i EASYCO_MODULES_AUTH   # нищо · nothing
+docker history --no-trunc easyco-app:<tag> | grep -i -E "composer_auth|ghp_|github_pat|oauth"   # нищо · nothing
+docker image inspect easyco-app:<tag> --format '{{json .Config.Env}}' | grep -i -E "composer|modules_auth"   # нищо · nothing
+docker exec <app-container> sh -c 'ls vendor/<vendor>/<name>/composer.json && ls composer.modules.* 2>&1'   # модулът е там, composer.modules.* няма · the module is there, composer.modules.* is not
+```
+
+`docker history` е на **работещия** образ (`app`); степента `vendor` не е в него. (При B: историята на кеша/междинните слоеве на build сървъра съдържа стойността.) · `docker history` is for the **running** image (`app`); the `vendor` stage is not in it. (With B the build server's cache holds the value.)
+
+#### На ръка · By hand
+
+```
+export EASYCO_MODULES='[...]'
+export COMPOSER_AUTH='{"github-oauth":{"github.com":"<token>"}}'   # само в обвивката, никога във файл от хранилището · only in the shell, never in a file of the repository
+docker compose --env-file .env.docker build
+```
+
+(`docker-compose.modules.yml` е махнат: основният `docker-compose.yml` вече прави същото. · `docker-compose.modules.yml` was removed: the main `docker-compose.yml` now does the same.)
 
 ---
 

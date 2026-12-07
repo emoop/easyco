@@ -85,10 +85,19 @@ x-laravel-env: &laravel-env
   PHP_UPLOAD_MAX_FILESIZE: ${PHP_UPLOAD_MAX_FILESIZE:-128M}
   PHP_POST_MAX_SIZE: ${PHP_POST_MAX_SIZE:-130M}
 
+# MOD-5.2: every service that builds gets the module build arg and the build secret (deploy-docker.md «Installing a module»): the vendor stage is shared,
+# and a build without the secret would run the installer without a token. Both are empty/unused unless the owner sets EASYCO_MODULES.
+x-module-build: &module-build
+  args:
+    EASYCO_MODULES: ${EASYCO_MODULES:-}
+  secrets:
+    - composer_auth
+
 x-app-image: &app-image
   build:
     context: .
     target: app
+    <<: *module-build
   image: easyco-app:${IMAGE_TAG:-latest}
 
 services:
@@ -115,6 +124,7 @@ services:
     build:
       context: .
       target: web
+      <<: *module-build
     image: easyco-web:${IMAGE_TAG:-latest}
     restart: unless-stopped
     environment:
@@ -136,6 +146,7 @@ services:
     build:
       context: .
       target: varnish
+      <<: *module-build
     image: easyco-varnish:${IMAGE_TAG:-latest}
     restart: unless-stopped
     environment:
@@ -246,6 +257,11 @@ services:
       - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
     expose:
       - "1025"
+
+# Build secret: the COMPOSER_AUTH json (a repository token), read from the variable of that name at build time. Mounted into one RUN of the vendor stage only.
+secrets:
+  composer_auth:
+    environment: COMPOSER_AUTH
 
 volumes:
   storage:
