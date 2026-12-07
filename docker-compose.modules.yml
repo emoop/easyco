@@ -1,0 +1,24 @@
+# Optional: build the image WITH modules (MOD-5; packages/EasyCo/documents/deploy-docker.md, «Installing a module»). Generic: names no module.
+#
+#   export EASYCO_MODULES='[{"package":"vendor/name","constraint":"^1.0","repository":{"type":"vcs","url":"https://example.com/vendor/name.git"}}]'
+#   export COMPOSER_AUTH='{"github-oauth":{"github.com":"<token>"}}'      # only in the shell that builds; never in a file of this repository
+#   docker compose --env-file .env.docker -f docker-compose.yml -f docker-compose.modules.yml build
+#
+# The token travels as a BuildKit SECRET (read from the environment variable above, mounted for one RUN of the vendor stage): it is not a build
+# argument, so it is in no image layer and not in `docker history`. EASYCO_MODULES carries no credentials.
+
+x-modules-build: &modules-build
+  args:
+    EASYCO_MODULES: ${EASYCO_MODULES:-}
+  secrets:
+    - composer_auth
+
+secrets:
+  composer_auth:
+    environment: COMPOSER_AUTH
+
+services:
+  app:
+    build: *modules-build
+  web:
+    build: *modules-build

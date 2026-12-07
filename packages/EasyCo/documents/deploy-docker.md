@@ -250,6 +250,44 @@ docker run --rm -v "$VOL":/data -v /var/backups/easyco:/backup alpine sh -c 'cd 
 
 ---
 
+## 7a. Инсталиране на модул · Installing a module (MOD-5)
+
+Модулът е composer пакет от тип `easyco-module` (`module-api.md`). Ядрото не го знае по име; `composer.json` и `composer.lock` на хранилището **никога не се променят**. · A module is a composer package of type `easyco-module`. The core knows no module by name; the repository's `composer.json` and `composer.lock` are **never changed**.
+
+`scripts/install-modules.php` чете `EASYCO_MODULES` (JSON списък; празно или липсва = не прави нищо) · reads `EASYCO_MODULES` (a JSON list; empty or absent = does nothing):
+
+```json
+[{"package":"<vendor>/<name>","constraint":"<^x.y>","repository":{"type":"vcs","url":"https://<host>/<vendor>/<name>.git"}}]
+```
+
+`repository.type` е `vcs` (частно хранилище) или `path` (папка до ядрото, за локална работа) · is `vcs` (a private repository) or `path` (a folder next to the core, for local work). URL с парола/токен се отказва · A URL that carries credentials is refused.
+
+Какво прави · What it does: копира `composer.json`→`composer.modules.json` и `composer.lock`→`composer.modules.lock` (и двата в `.gitignore`), добавя хранилището и изискването **там**, решава с `COMPOSER=composer.modules.json` (частична промяна: всички други заключени версии остават), и **отказва** (нищо не се инсталира), ако резолюцията би променила, добавила или махнала друг пакет, или ако модулът не е от тип `easyco-module`, има composer scripts, плъгин или `bin`. После `composer install --no-scripts` върху тази заключена версия. · copies the two files, adds the repository and the requirement **there**, resolves with `COMPOSER=composer.modules.json` (a partial update: every other locked version stays), and **refuses** (nothing installed) if the resolution would change, add or remove any other package, or if the module is not of type `easyco-module` or has composer scripts, a plugin or `bin`. Then `composer install --no-scripts` against that lock.
+
+**Достъп до частното хранилище · Access to a private repository.** Само през механизмите на composer: `COMPOSER_AUTH` (JSON в средата) или `auth.json` в `COMPOSER_HOME` (извън хранилището). Скриптът не чете, не печата и не записва токена; изходът на composer минава през маскиране. · Only through composer's own mechanisms: `COMPOSER_AUTH` (JSON in the environment) or an `auth.json` in `COMPOSER_HOME` (outside the repository). The script never reads, prints or writes the token; composer's output is masked first.
+
+**Връщане към ядро-само · Back to core-only.** Обикновен `composer install` (от `composer.json` + `composer.lock`) маха модула от `vendor/`. · A plain `composer install` (from `composer.json` + `composer.lock`) removes the module from `vendor/`. После · then `php artisan config:clear` (and `queue:restart` on a server).
+
+### Локално (Laragon) · Local (Laragon)
+
+```
+set EASYCO_MODULES=[{"package":"<vendor>/<name>","constraint":"dev-main","repository":{"type":"path","url":"../<module-folder>"}}]
+php scripts/install-modules.php
+php artisan migrate
+```
+
+(PowerShell: `$env:EASYCO_MODULES='[...]'`.) Ключът за модула се поставя в `/admin/modules`. · The module's key is pasted on `/admin/modules`. Докато модулът е в `vendor/`, тестове, които предполагат «няма модул», може да се провалят; върнете се с `composer install`. · While the module is in `vendor/`, tests that assume «no module installed» may fail; return with `composer install`.
+
+### Docker / Coolify
+
+В `Dockerfile` степента `vendor` пуска инсталатора след обикновения `composer install`, **само** ако `EASYCO_MODULES` е зададена (build аргумент, без пароли). Токенът е **BuildKit secret** `composer_auth` (`--mount=type=secret`): не е `ARG`/`ENV`, не е в слой и не е в `docker history`; степента `vendor` така или иначе не влиза в крайния образ. Без `EASYCO_MODULES` образът е същият като преди. · In the `Dockerfile` the `vendor` stage runs the installer after the plain `composer install`, **only** if `EASYCO_MODULES` is set (a build argument, no credentials). The token is the **BuildKit secret** `composer_auth`: not an `ARG`/`ENV`, in no layer, not in `docker history`; the `vendor` stage never ships anyway. With `EASYCO_MODULES` unset the image is the same as before.
+
+На ръка · By hand: `docker-compose.modules.yml` (override; описан в самия файл · described in the file) — `COMPOSER_AUTH` и `EASYCO_MODULES` в обвивката, която прави build, не във файл от хранилището. · `COMPOSER_AUTH` and `EASYCO_MODULES` in the shell that builds, not in a file of the repository.
+
+**Coolify:** v4 има поддръжка на Docker BuildKit secrets, но точното име на настройката и за кой build pack важи трябва да се провери на сървъра преди първия модулен deploy (не е проверено тук; вижте отчета на MOD-5). **Не** слагайте токена като обикновена build променлива: тя става `ARG` и остава четима в образа. · Coolify v4 supports Docker BuildKit secrets, but the exact setting name and the build packs it covers must be checked on the server before the first module deploy (not verified here; see the MOD-5 report). Do **not** put the token in as a plain build variable: that becomes an `ARG` and stays readable in the image.
+
+---
+
 ## 8. За други търговци (по-късно) · For other merchants (later)
 
 Същите файлове с друг домейн (`APP_URL`, `SESSION_DOMAIN`, `SANCTUM_STATEFUL_DOMAINS`) и **без** staging превключвателите (`COMPOSE_PROFILES`, `EASYCO_NOINDEX`, `EASYCO_MAIL_SANDBOX`, `EASYCO_BASIC_AUTH_*`) — тогава няма Mailpit, сайтът се индексира, пощата тръгва през избрания в админа транспорт. · The same files with another domain and **without** the staging switches — no Mailpit, the site is indexable, mail goes through the transport chosen in the admin.

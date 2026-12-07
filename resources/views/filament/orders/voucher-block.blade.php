@@ -145,7 +145,8 @@
             @endif
 
             {{-- X3 (MOD-4): a courier's own panel replaces the size buttons; the form's values are `voucherInput.*` on the page. No panel (BOX NOW) = the size buttons, as always. --}}
-            @php $panelHtml = ($block['panel'] ?? null) !== null ? app(\App\Shipments\VoucherBlock::class)->renderPanel($block['panel'], ['block' => $block, 'courier' => $courier]) : null; @endphp
+            {{-- $panelHtml was drawn by ViewOrder::render() BEFORE this page started to render (MOD-5 / A4); null = no panel or it failed (logged). --}}
+            @php $panelHtml = $panelHtml ?? null; @endphp
             @if ($panelHtml !== null)
                 <div class="vb-panel" data-voucher-panel="{{ $courier }}">{!! $panelHtml !!}</div>
             @else

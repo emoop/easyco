@@ -882,12 +882,15 @@ class OrderResource extends Resource
                         ->extraAttributes(['data-voucher-section' => '1'])
                         // A street order gets no block, whatever courier its `carrier_code` names (design §H 13) - unless a voucher is
                         // still live on it, which must stay reachable (to print or cancel it).
-                        ->visible(fn (OrderModel $record): bool => app(VoucherBlock::class)->courierFor($record->carrier_code) !== null
-                            && ($record->delivery_type !== OrderDeliveryType::STREET_ADDRESS->value
-                                || app(\EasyCo\Shipments\Contracts\ShipmentRepository::class)->findLiveByOrderId((string) $record->id) !== null))
+                        ->visible(fn (OrderModel $record, $livewire): bool => $livewire instanceof \App\Filament\Resources\OrderResource\Pages\ViewOrder
+                            ? $livewire->voucherBlockData()['applies']
+                            : app(VoucherBlock::class)->appliesTo($record->carrier_code, $record->delivery_type, (string) $record->id))
                         ->schema([
                             View::make('filament.orders.voucher-block')->viewData(static fn (OrderModel $record, $livewire): array => [
-                                'block' => app(VoucherBlock::class)->forOrder((string) $record->id, $record->carrier_code, (string) $record->status) ?? [],
+                                // the panel of a module is drawn by ViewOrder::render() BEFORE this view renders (MOD-5 / A4)
+                                ...($livewire instanceof \App\Filament\Resources\OrderResource\Pages\ViewOrder
+                                    ? $livewire->voucherBlockData()
+                                    : app(VoucherBlock::class)->forOrderWithPanel((string) $record->id, $record->carrier_code, (string) $record->status)),
                                 'manage' => static::staffHasPermission(Permission::ORDER_MANAGE),
                                 'page' => $livewire,
                                 'size' => $livewire->voucherSize ?? null,

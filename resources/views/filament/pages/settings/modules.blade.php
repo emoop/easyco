@@ -32,9 +32,9 @@
                         <x-filament::badge :color="$card['enabled'] ? 'success' : 'gray'" class="inline-flex">{{ __($card['enabled'] ? 'modules.card.yes' : 'modules.card.no') }}</x-filament::badge>
                     </span>
                     @if ($card['enabled'])
-                        <x-filament::button color="gray" size="sm" wire:click="mountAction('switchOff', @js(['code' => $card['code']]))">{{ __('modules.card.turn_off') }}</x-filament::button>
+                        <x-filament::button color="gray" size="sm" wire:click="mountAction('switchOff', { code: '{{ $card['code'] }}' })">{{ __('modules.card.turn_off') }}</x-filament::button>
                     @else
-                        <x-filament::button size="sm" wire:click="turnOn(@js($card['code']))">{{ __('modules.card.turn_on') }}</x-filament::button>
+                        <x-filament::button size="sm" wire:click="turnOn('{{ $card['code'] }}')">{{ __('modules.card.turn_on') }}</x-filament::button>
                     @endif
                 </div>
 
@@ -64,9 +64,9 @@
                         <p class="mt-1 text-xs text-gray-500">{{ __('modules.licence.field_help') }}</p>
                     </div>
                     <div class="mt-3 flex flex-wrap gap-3">
-                        <x-filament::button size="sm" x-on:click="$wire.saveKey(@js($card['code']), key).then(() => key = '')">{{ __('modules.licence.save') }}</x-filament::button>
+                        <x-filament::button size="sm" x-on:click="$wire.saveKey('{{ $card['code'] }}', key).then(() => key = '')">{{ __('modules.licence.save') }}</x-filament::button>
                         @if ($licence['stored'])
-                            <x-filament::button size="sm" color="danger" outlined wire:click="mountAction('removeKey', @js(['code' => $card['code']]))">{{ __('modules.licence.remove') }}</x-filament::button>
+                            <x-filament::button size="sm" color="danger" outlined wire:click="mountAction('removeKey', { code: '{{ $card['code'] }}' })">{{ __('modules.licence.remove') }}</x-filament::button>
                         @endif
                     </div>
                     </div>

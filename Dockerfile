@@ -17,6 +17,20 @@ COPY packages ./packages
 # The composer image has no intl / gd etc.; the final image has them, so the platform check is skipped here only.
 RUN composer install --no-dev --prefer-dist --optimize-autoloader --no-scripts --no-interaction --ignore-platform-reqs
 
+# Optional modules (MOD-5, deploy-docker.md «Installing a module»). EASYCO_MODULES is a JSON list of packages and repositories (NOT a secret: no credentials in it);
+# unset or empty = this step does nothing and the image is the same as without it. The repository access (a token) comes ONLY from a BuildKit secret:
+# `--secret id=composer_auth,env=COMPOSER_AUTH` (a COMPOSER_AUTH json). It is mounted for this one RUN, read into the environment of this one command and is
+# never an ARG or ENV, so it is in no layer and not in `docker history`. This stage is not shipped anyway: the final image only copies /app/vendor.
+ARG EASYCO_MODULES=
+COPY scripts/install-modules.php scripts/install-modules.php
+RUN --mount=type=secret,id=composer_auth,required=false \
+    set -eu; \
+    if [ -n "${EASYCO_MODULES}" ]; then \
+        if [ -s /run/secrets/composer_auth ]; then COMPOSER_AUTH="$(cat /run/secrets/composer_auth)"; export COMPOSER_AUTH; fi; \
+        php scripts/install-modules.php -- --no-dev --optimize-autoloader --ignore-platform-reqs; \
+        rm -f composer.modules.json composer.modules.lock; \
+    fi
+
 # ---- 2. front-end build (Vite -> public/build) ------------------------------------------------------------------------------------
 FROM node:${NODE_VERSION}-alpine AS assets
 WORKDIR /app
