@@ -17,16 +17,22 @@ COPY packages ./packages
 # The composer image has no intl / gd etc.; the final image has them, so the platform check is skipped here only.
 RUN composer install --no-dev --prefer-dist --optimize-autoloader --no-scripts --no-interaction --ignore-platform-reqs
 
-# Optional modules (MOD-5, deploy-docker.md «Installing a module»). EASYCO_MODULES is a JSON list of packages and repositories (NOT a secret: no credentials in it);
-# unset or empty = this step does nothing and the image is the same as without it. The repository access (a token) comes ONLY from a BuildKit secret:
-# `--secret id=composer_auth,env=COMPOSER_AUTH` (a COMPOSER_AUTH json). It is mounted for this one RUN, read into the environment of this one command and is
-# never an ARG or ENV, so it is in no layer and not in `docker history`. This stage is not shipped anyway: the final image only copies /app/vendor.
+# Optional modules (MOD-5 / MOD-5.2, deploy-docker.md «Installing a module»). EASYCO_MODULES is a JSON list of packages and repositories (NOT a secret: no credentials in it);
+# unset or empty = this step does nothing and the image is the same as without it.
+# The repository access (a COMPOSER_AUTH json) reaches this one RUN in one of two ways, chosen only by which variable the owner sets:
+#   A (preferred) a BuildKit secret `composer_auth` (docker-compose.yml: `secrets: [composer_auth]` on every service that builds): mounted for this RUN only, in no layer.
+#   B (fallback)  the build arg EASYCO_MODULES_AUTH, declared in THIS stage only: it is in this stage's build cache and history, never in the final images
+#                 (app, web, varnish only COPY from this stage). Used only when no non-empty secret file exists.
+# RULES (tests/Feature/Modules/DockerModuleBuildTest.php): the Dockerfile NEVER declares `ARG COMPOSER_AUTH` or `ENV COMPOSER_AUTH` (a platform that injects it as a build
+# arg then has it unused and in no layer), and EASYCO_MODULES_AUTH is never an ENV and never declared outside this stage. The value is never echoed.
 ARG EASYCO_MODULES=
+ARG EASYCO_MODULES_AUTH=
 COPY scripts/install-modules.php scripts/install-modules.php
 RUN --mount=type=secret,id=composer_auth,required=false \
     set -eu; \
     if [ -n "${EASYCO_MODULES}" ]; then \
-        if [ -s /run/secrets/composer_auth ]; then COMPOSER_AUTH="$(cat /run/secrets/composer_auth)"; export COMPOSER_AUTH; fi; \
+        if [ -s /run/secrets/composer_auth ]; then COMPOSER_AUTH="$(cat /run/secrets/composer_auth)"; export COMPOSER_AUTH; \
+        elif [ -n "${EASYCO_MODULES_AUTH}" ]; then COMPOSER_AUTH="${EASYCO_MODULES_AUTH}"; export COMPOSER_AUTH; fi; \
         php scripts/install-modules.php -- --no-dev --optimize-autoloader --ignore-platform-reqs; \
         rm -f composer.modules.json composer.modules.lock; \
     fi
