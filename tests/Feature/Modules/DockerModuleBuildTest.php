@@ -116,6 +116,32 @@ class DockerModuleBuildTest extends TestCase
         $this->assertFileDoesNotExist(dirname(__DIR__, 3).'/docker-compose.modules.yml', 'the main compose covers it');
     }
 
+    /** MOD-5.3: a key config/easyco.php reads but x-laravel-env does not pass never reaches the containers (the licence keys once did not). */
+    public function test_every_env_key_read_in_config_easyco_is_passed_to_the_containers(): void
+    {
+        $root = dirname(__DIR__, 3);
+        preg_match_all('/env\(\s*[\'"]([A-Z0-9_]+)[\'"]/', (string) file_get_contents($root.'/config/easyco.php'), $m);
+        $keys = array_unique($m[1]);
+        $this->assertContains('EASYCO_LICENCE_PUBLIC_KEYS', $keys, 'the pattern finds the keys');
+
+        preg_match('/^x-laravel-env: &laravel-env\n(.*?)(?=^\S)/ms', $this->compose(), $block);
+        $passed = [];
+        foreach (preg_split('/\R/', $block[1] ?? '') as $line) {
+            if (preg_match('/^  ([A-Z0-9_]+):/', $line, $k)) {
+                $passed[] = $k[1];
+            }
+        }
+
+        // Build-time only keys: none is read by config/easyco.php today (EASYCO_MODULES is a build arg of the installer, not read by the app); listed so a future one needs a reason.
+        $buildOnly = ['EASYCO_MODULES'];
+        foreach ($keys as $key) {
+            if (! in_array($key, $buildOnly, true)) {
+                $this->assertContains($key, $passed, "config/easyco.php reads $key but x-laravel-env does not pass it");
+            }
+        }
+        $this->assertStringContainsString("\nEASYCO_LICENCE_PUBLIC_KEYS=\n", (string) file_get_contents($root.'/.env.docker.example'));
+    }
+
     public function test_every_service_that_builds_gets_the_secret_and_the_arg(): void
     {
         $services = $this->services();
