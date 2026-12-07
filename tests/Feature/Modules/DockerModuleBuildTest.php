@@ -56,7 +56,7 @@ class DockerModuleBuildTest extends TestCase
             }
             if (str_contains($line, 'EASYCO_MODULES_AUTH')) {
                 $this->assertDoesNotMatchRegularExpression('/^ENV\b/i', $line, 'never an ENV');
-                $this->assertDoesNotMatchRegularExpression('/\becho\b|\bprintf\b|\bset -x\b/', $line, 'never echoed');
+                $this->assertDoesNotMatchRegularExpression('/\bset -x\b/', $line, 'never traced');
                 $declaredIn[$stage][] = $line;
             }
         }
@@ -85,6 +85,31 @@ class DockerModuleBuildTest extends TestCase
         $this->assertLessThan(strpos($run, 'EASYCO_MODULES_AUTH'), strpos($run, '/run/secrets/composer_auth'), 'the secret file is tried first');
         $this->assertStringContainsString('[ -s /run/secrets/composer_auth ]', $run, 'a non-empty secret only');
         $this->assertStringContainsString('elif [ -n "${EASYCO_MODULES_AUTH}" ]', $run);
+    }
+
+    public function test_the_token_branch_builds_the_json_in_the_shell_checks_the_characters_and_never_echoes_the_value(): void
+    {
+        $run = implode("\n", array_filter($this->instructions(), static fn (string $l): bool => str_starts_with($l, 'RUN') && str_contains($l, 'install-modules.php')));
+
+        // a bare token: only [A-Za-z0-9_] after trimming space, CR, LF; the shell builds COMPOSER_AUTH itself
+        $this->assertStringContainsString('tr -d \' \r\n\'', $run);
+        $this->assertStringContainsString("grep -q '[^A-Za-z0-9_]'", $run);
+        $this->assertStringContainsString('COMPOSER_AUTH=\'{"github-oauth":{"github.com":"\'"$T"\'"}}\'', $run);
+        // a JSON object (starts with `{`) is used as is
+        $this->assertStringContainsString('COMPOSER_AUTH="$AUTH"', $run);
+        // anything else: exit 3 with a message that contains no variable
+        $this->assertMatchesRegularExpression('/echo "[^"$`]*" >&2; exit 3;/', $run);
+        // the only printf/echo uses: a printf of the value into a pipe (tr / grep), and constant messages
+        preg_match_all('/\bprintf\b[^|;]*/', $run, $printfs);
+        foreach ($printfs[0] as $p) {
+            $this->assertMatchesRegularExpression('/^printf \'%s\' "\$(AUTH|T)" $/', $p, 'printf only feeds a pipe: '.$p);
+        }
+        preg_match_all('/\becho\b[^;]*/', $run, $echos);
+        foreach ($echos[0] as $e) {
+            $this->assertDoesNotMatchRegularExpression('/[$`]/', $e, 'echo never prints a variable: '.$e);
+        }
+        $this->assertDoesNotMatchRegularExpression('/\bset -x\b|\benv\b|\bprintenv\b/', $run);
+        $this->assertStringNotContainsString('COMPOSER_AUTH' . '=$(', $run);
     }
 
     /** @return array<string, string> service => its text */

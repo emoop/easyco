@@ -28,11 +28,20 @@ RUN composer install --no-dev --prefer-dist --optimize-autoloader --no-scripts -
 ARG EASYCO_MODULES=
 ARG EASYCO_MODULES_AUTH=
 COPY scripts/install-modules.php scripts/install-modules.php
+# The token may be given as a BARE GitHub token ([A-Za-z0-9_] only; the shell builds {"github-oauth":{"github.com":"<token>"}} itself, so a platform that mangles
+# JSON quotes cannot break it) or as a JSON object (starts with `{`, used as is). Anything else: exit 3, a message that never contains the value.
+# Exit codes of the installer: scripts/install-modules.php (header) and deploy-docker.md.
 RUN --mount=type=secret,id=composer_auth,required=false \
     set -eu; \
     if [ -n "${EASYCO_MODULES}" ]; then \
-        if [ -s /run/secrets/composer_auth ]; then COMPOSER_AUTH="$(cat /run/secrets/composer_auth)"; export COMPOSER_AUTH; \
-        elif [ -n "${EASYCO_MODULES_AUTH}" ]; then COMPOSER_AUTH="${EASYCO_MODULES_AUTH}"; export COMPOSER_AUTH; fi; \
+        AUTH=""; \
+        if [ -s /run/secrets/composer_auth ]; then AUTH="$(cat /run/secrets/composer_auth)"; \
+        elif [ -n "${EASYCO_MODULES_AUTH}" ]; then AUTH="${EASYCO_MODULES_AUTH}"; fi; \
+        T="$(printf '%s' "$AUTH" | tr -d ' \r\n')"; \
+        if [ -z "$T" ]; then :; \
+        elif [ "${T%"${T#?}"}" = "{" ]; then COMPOSER_AUTH="$AUTH"; export COMPOSER_AUTH; \
+        elif printf '%s' "$T" | grep -q '[^A-Za-z0-9_]'; then echo "the module token is neither a bare token (letters, digits, underscore) nor a JSON object; the value is not shown" >&2; exit 3; \
+        else COMPOSER_AUTH='{"github-oauth":{"github.com":"'"$T"'"}}'; export COMPOSER_AUTH; fi; \
         php scripts/install-modules.php -- --no-dev --optimize-autoloader --ignore-platform-reqs; \
         rm -f composer.modules.json composer.modules.lock; \
     fi
