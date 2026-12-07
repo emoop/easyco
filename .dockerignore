@@ -49,3 +49,5 @@ Thumbs.db
 .DS_Store
 docker-compose*.yml
 Dockerfile
+composer.modules.json
+composer.modules.lock

@@ -8,6 +8,7 @@ use App\Services\PhoneNumbers;
 use App\Settings\StoreTimezone;
 use DateTimeImmutable;
 use EasyCo\Order\Contracts\OrderRepository;
+use EasyCo\Order\Enums\OrderDeliveryType;
 use EasyCo\Order\Enums\OrderStatus;
 use EasyCo\Modules\ModulePoints;
 use EasyCo\Shipments\Contracts\ShipmentRepository;
@@ -57,6 +58,16 @@ final class VoucherBlock
         }
 
         return $code;
+    }
+
+    /**
+     * Whether the block is shown for this order at all: the courier creates the waybill with one click, and a street-address order only while a voucher is still
+     * live on it (to print or cancel it; design §H 13). The order page's section and the page's data both ask THIS, so nothing is built for an order without a block.
+     */
+    public function appliesTo(?string $storedCourier, ?string $deliveryType, string $orderId): bool
+    {
+        return $this->courierFor($storedCourier) !== null
+            && ($deliveryType !== OrderDeliveryType::STREET_ADDRESS->value || $this->shipments->findLiveByOrderId($orderId) !== null);
     }
 
     /**
@@ -161,30 +172,30 @@ final class VoucherBlock
     }
 
     /**
-     * Draws a module's panel to HTML, or null when it fails: the order page never breaks because of a module's view (the size buttons are drawn instead).
+     * The block's data and, when a module's panel applies, its HTML: both built in ONE place, to be called BEFORE the page that shows them starts rendering
+     * (ViewOrder::render()). `block` is [] when the block does not apply.
+     *
+     * @return array{block: array<string, mixed>, panelHtml: ?string}
+     */
+    public function forOrderWithPanel(string $orderId, ?string $storedCourier, string $orderStatus): array
+    {
+        $block = $this->forOrder($orderId, $storedCourier, $orderStatus) ?? [];
+        $view = $block['panel'] ?? null;
+
+        return ['block' => $block, 'panelHtml' => is_string($view) ? $this->renderPanel($view, ['block' => $block, 'courier' => $block['courier']]) : null];
+    }
+
+    /**
+     * Draws a module's panel to HTML, or null when it fails: the order page never breaks because of a module's view (the size buttons are drawn instead; the
+     * failure is logged). Called while no other view is rendering, so a throwing view has nothing half-drawn to leave behind.
      *
      * @param  array<string, mixed>  $data
      */
     public function renderPanel(string $view, array $data): ?string
     {
-        // This runs INSIDE the order page's own render. A view that throws leaves the shared view factory's bookkeeping (render depth, component stack, slots) and the
-        // engine's stack of compiled paths half-unwound, which breaks the page that is still being drawn: so they are saved first and put back on failure.
-        $factory = app('view');
-        $engine = $factory->getEngineResolver()->resolve('blade');
-        $saved = \Closure::bind(fn (): array => array_intersect_key(get_object_vars($this), array_flip(['renderCount', 'componentStack', 'componentData', 'currentComponentData', 'slots', 'slotStack'])), $factory, $factory)();
-        $compiled = \Closure::bind(fn (): array => $this->lastCompiled ?? [], $engine, $engine)();
-
         try {
-            return $factory->make($view, $data)->render();
+            return view($view, $data)->render();
         } catch (\Throwable $e) {
-            \Closure::bind(function () use ($saved): void {
-                foreach ($saved as $name => $value) {
-                    $this->{$name} = $value;
-                }
-            }, $factory, $factory)();
-            \Closure::bind(function () use ($compiled): void {
-                $this->lastCompiled = $compiled;
-            }, $engine, $engine)();
             report($e);
 
             return null;

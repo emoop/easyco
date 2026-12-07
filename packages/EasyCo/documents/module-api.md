@@ -233,4 +233,8 @@ $points->provide('courier-pro', ModulePoints::PANEL, 'econt', 'waybills.create')
 Hook::filter('shipping.method.form_fields', fn (array $f): array => [...$f, /* components */]); // X5
 ```
 
+**X3: `voucherInput` is untrusted browser input.** The values a panel's form holds (`voucherInput.*` on the order page) come straight from the browser. The core passes them **untouched** to the courier's assembler as `$input`: it does not check types, ranges, lengths or keys. The module's assembler **MUST validate every value** (type, range, length, allowed set; unknown keys ignored) before it uses any of them, and refuse with `ShipmentRefusedException` or `InvalidCarrierDataException` when one is wrong. The panel's own form checks are comfort, not protection.
+
+**X3: when the panel is drawn.** The order page draws a module's panel in `ViewOrder::render()`, **before** the page's own view starts to render (`VoucherBlock::forOrderWithPanel()`). A panel view that throws is logged and the size buttons are drawn; it cannot disturb the rest of the page.
+
 **Compatibility.** A module that asks for `^1.0` or `^1.1` still loads on 1.2 (nothing it uses changed); a module that uses a point of this section asks for `^1.2`.

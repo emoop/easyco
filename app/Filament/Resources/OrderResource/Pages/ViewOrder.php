@@ -18,6 +18,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Support\Facades\FilamentView;
 use Filament\View\PanelsRenderHook;
+use Illuminate\Contracts\View\View;
 use Illuminate\Support\HtmlString;
 
 /**
@@ -82,6 +83,41 @@ class ViewOrder extends ViewRecord
 
     /** X3: the values of a courier's own panel (a module's), as the form holds them; handed to that courier's assembler. Empty for BOX NOW. */
     public array $voucherInput = [];
+
+    /** @var array{applies: bool, block: array<string, mixed>, panelHtml: ?string}|null the block's data and a module panel's HTML, built once per render by render() */
+    protected ?array $voucherPrepared = null;
+
+    /**
+     * A module's panel is drawn HERE, before the page's own view starts to render, never from inside it: a panel view that throws then cannot leave the page's
+     * own render half-unwound (MOD-5 / A4). The page's view reads the result through voucherBlockData().
+     */
+    public function render(): View
+    {
+        $this->voucherPrepared = null;
+        $this->voucherBlockData();
+
+        return parent::render();
+    }
+
+    /**
+     * `applies`: whether the block is shown for this order at all (asked ONCE per render, by the page's section too); the data and the panel are built only then, so
+     * an order without a block costs no extra query.
+     *
+     * @return array{applies: bool, block: array<string, mixed>, panelHtml: ?string}
+     */
+    public function voucherBlockData(): array
+    {
+        if ($this->voucherPrepared !== null) {
+            return $this->voucherPrepared;
+        }
+
+        $blocks = app(VoucherBlock::class);
+        $id = (string) $this->record->id;
+
+        return $this->voucherPrepared = $blocks->appliesTo($this->record->carrier_code, $this->record->delivery_type, $id)
+            ? ['applies' => true] + $blocks->forOrderWithPanel($id, $this->record->carrier_code, (string) $this->record->status)
+            : ['applies' => false, 'block' => [], 'panelHtml' => null];
+    }
 
     private function authorizeVoucher(): void
     {
