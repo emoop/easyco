@@ -282,7 +282,14 @@ php artisan migrate
 
 В `Dockerfile` степента `vendor` пуска инсталатора след обикновения `composer install`, **само** ако `EASYCO_MODULES` е зададена (build аргумент, без пароли). Без нея образът е същият като преди; другите търговци не задават нищо. · In the `Dockerfile` the `vendor` stage runs the installer after the plain `composer install`, **only** if `EASYCO_MODULES` is set (a build argument, no credentials). Without it the image is the same as before; other merchants set nothing.
 
-Токенът (`COMPOSER_AUTH`, JSON) стига до тази една `RUN` по един от два начина; кой, решава само коя променлива зададете. `docker-compose.yml` дава на **всяка** услуга с `build:` (app, web, varnish, queue, scheduler) и аргумента `EASYCO_MODULES`, и secret-а `composer_auth`. `Dockerfile` **никога** не обявява `ARG COMPOSER_AUTH` / `ENV COMPOSER_AUTH` (тест го пази). · The token (`COMPOSER_AUTH`, a JSON) reaches that one `RUN` in one of two ways; which one is decided only by the variable you set. `docker-compose.yml` gives **every** service with `build:` both the `EASYCO_MODULES` argument and the `composer_auth` secret. The `Dockerfile` **never** declares `ARG COMPOSER_AUTH` / `ENV COMPOSER_AUTH` (a test guards it).
+Токенът (`COMPOSER_AUTH`, JSON) стига до тази една `RUN` по един от два начина; кой, решава само коя променлива зададете. `docker-compose.yml` дава на **всяка** услуга с `build:` (app, web, varnish, queue, scheduler) аргументите `EASYCO_MODULES` и `EASYCO_MODULES_AUTH` и secret-а `composer_auth`. `Dockerfile` **никога** не обявява `ARG COMPOSER_AUTH` / `ENV COMPOSER_AUTH` (тест го пази). · The token (`COMPOSER_AUTH`, a JSON) reaches that one `RUN` in one of two ways; which one is decided only by the variable you set. `docker-compose.yml` gives **every** service with `build:` the `EASYCO_MODULES` and `EASYCO_MODULES_AUTH` arguments and the `composer_auth` secret. The `Dockerfile` **never** declares `ARG COMPOSER_AUTH` / `ENV COMPOSER_AUTH` (a test guards it).
+
+**На Coolify (Compose build pack, v4.7.10; проверено на сървъра) работи вариант B. · On Coolify (Compose build pack, v4.7.10; verified on the server) way B works.** Научено · What was learned:
+* «Build arguments: Inject build args automatically» кара Coolify да **вмъква `ARG` ред в Dockerfile** за всяка build променлива (APP_KEY, DB_PASSWORD, пароли за поща, токена) — те влизат в историята на build. · makes Coolify **insert an `ARG` line into the Dockerfile** for every build-time variable (APP_KEY, DB_PASSWORD, mail passwords, the token), so they end up in the build history.
+* Голо `--build-arg NAME` (без стойност), което Coolify добавя, **не** взема стойността от своя `--env-file`: пристига празно. Стойност, **посочена в `docker-compose.yml`** (`args: EASYCO_MODULES: ${EASYCO_MODULES:-}`), пристига. Затова `EASYCO_MODULES_AUTH` е изброена там. · The bare `--build-arg NAME` (no value) that Coolify adds does **not** get its value from Coolify's `--env-file`: it arrives empty. A value **referenced in `docker-compose.yml`** arrives. That is why `EASYCO_MODULES_AUTH` is listed there.
+* Compose build secret от `environment: COMPOSER_AUTH` (вариант A) **не донесе токена** на Coolify v4.7.10. · The Compose build secret from `environment: COMPOSER_AUTH` (way A) **did not deliver the token** on Coolify v4.7.10.
+
+**ЗАДЪЛЖИТЕЛНО · REQUIRED (Coolify):** Advanced → Build → «Build arguments» = **«Managed manually in Dockerfile»**. Иначе Coolify вмъква `ARG` за всяка build променлива, тайните включени, в историята на build. · Otherwise Coolify inserts an `ARG` for every build variable, secrets included, into the build history.
 
 `EASYCO_MODULES` за vcs хранилище в GitHub (само заместители) · `EASYCO_MODULES` for a vcs repository on GitHub (placeholders only):
 
@@ -300,33 +307,27 @@ php artisan migrate
 
 Променлива `EASYCO_LICENCE_PUBLIC_KEYS` · variable `EASYCO_LICENCE_PUBLIC_KEYS`: **Runtime: Available in the container — да · on**; Build time: не е нужно · not needed. Стойност · value: `{"<key id>":"<base64 публичен ключ · public key>"}` (изход на `tools/licence.php keygen`). Без нея няма валиден лиценз. · Without it no licence is valid. Полето в `/admin/modules` приема **лицензния ключ**, издаден с `tools/licence.php issue`, никога секретния ключ за подписване. · The field on `/admin/modules` takes the **licence key** issued with `tools/licence.php`, never the secret signing key.
 
-#### Вариант A (препоръчан) — Compose build secret · Way A (preferred) — Compose build secret
+#### Вариант B — build аргумент (работи на Coolify) · Way B — build argument (works on Coolify)
 
-В Coolify → ресурса → **Environment Variables** добавете две променливи · In Coolify → the resource → **Environment Variables** add two:
+В Coolify → ресурса → **Environment Variables** · In Coolify → the resource → **Environment Variables**:
 
 | Име · Name | Стойност · Value | Build time: Available during build | Runtime: Available in the container |
 |---|---|---|---|
-| `EASYCO_MODULES` | JSON отгоре · the JSON above | да · on | не е нужно · not needed (off) |
-| `COMPOSER_AUTH` | JSON с токена · the token JSON | **да · on** | **НЕ · OFF** |
+| `EASYCO_MODULES` | JSON отгоре · the JSON above | **да · on** | **НЕ · OFF** |
+| `EASYCO_MODULES_AUTH` | JSON с токена · the token JSON (`COMPOSER_AUTH` формат · format) | **да · on** | **НЕ · OFF** |
+| `EASYCO_LICENCE_PUBLIC_KEYS` | вж. «Лицензен ключ» · see «Licence key» | не е нужно · not needed | **да · on** |
 
-Със Runtime изключен токенът не влиза в средата на контейнерите. «Advanced → Build → Inject build args automatically» може да остане включено: `COMPOSER_AUTH` ще е подаден и като build arg, но `Dockerfile` не го обявява, така че не се използва и не е в никой слой. · With Runtime off the token is not in the containers' environment. «Advanced → Build → Inject build args automatically» may stay on: `COMPOSER_AUTH` is then also passed as a build arg, but the `Dockerfile` does not declare it, so it is unused and in no layer.
-
-Compose го чете от тази променлива (`secrets: composer_auth: environment: COMPOSER_AUTH`) и я монтира във файл за времето на една `RUN`. · Compose reads it from that variable and mounts it as a file for the time of one `RUN`.
-
-**Не е проверено без Docker (вж. отчета на MOD-5.2) · Not verified without Docker (see the MOD-5.2 report):** какво прави `docker compose build`, когато `COMPOSER_AUTH` **не е** зададена (без модули); дали Coolify подава променлива, зададена само в `.env`, на `secrets.environment`. От изходния код на Compose: непразната липса става празна стойност, не грешка; но поведението на BuildKit при празна env-secret не е потвърдено. **При първия deploy проверете и без модули (без `EASYCO_MODULES` и `COMPOSER_AUTH`), че build минава.** Ако не минава или модулът не се инсталира (грешка за липсващ достъп) → вариант B. · From Compose's source an unset variable becomes an empty value, not an error; BuildKit's handling of an empty env secret is not confirmed. **On the first deploy, check that a build WITHOUT modules (neither variable set) still passes.** If it fails, or the module does not install (an access error), use way B.
-
-#### Вариант B (резервен) — build аргумент · Way B (fallback) — build argument
-
-Само ако A не работи на сървъра. Вместо `COMPOSER_AUTH` задайте · Only if A does not work on the server. Instead of `COMPOSER_AUTH` set:
-
-| Име · Name | Стойност · Value | Build time | Runtime |
-|---|---|---|---|
-| `EASYCO_MODULES` | JSON отгоре · the JSON above | да · on | off |
-| `EASYCO_MODULES_AUTH` | JSON с токена · the token JSON | **да · on** | **НЕ · OFF** |
-
-`EASYCO_MODULES_AUTH` е `ARG` **само** в степента `vendor`, никога `ENV`; `RUN` я ползва само ако няма непразен secret файл, и я не печата. Крайните образи (app, web, varnish) само копират от `vendor` и не я съдържат. · `EASYCO_MODULES_AUTH` is an `ARG` in the `vendor` stage **only**, never an `ENV`; the `RUN` uses it only when there is no non-empty secret file, and never prints it. The final images (app, web, varnish) only copy from `vendor` and do not contain it.
+`EASYCO_MODULES_AUTH` е `ARG` **само** в степента `vendor`, никога `ENV`; `RUN` я ползва само ако няма непразен secret файл, и не я печата. Крайните образи (app, web, varnish) само копират от `vendor` и не я съдържат. · `EASYCO_MODULES_AUTH` is an `ARG` in the `vendor` stage **only**, never an `ENV`; the `RUN` uses it only when there is no non-empty secret file, and never prints it. The final images (app, web, varnish) only copy from `vendor` and do not contain it.
 
 **Какво B оставя · What B leaves behind:** стойността е (1) в build кеша на степента `vendor` на build сървъра (и в `docker history` на този кеш/междинен образ, не на работещия), и (2) в запазените променливи на Coolify (в явен вид на хоста). Не е в работещия образ. Ако токенът е изтекъл по някой от тези пътища, го отменете в GitHub. · the value is (1) in the `vendor` stage's build cache on the build server (and in the history of that cache/intermediate image, not of the running one), and (2) in Coolify's stored variables (in plain text on the host). It is not in the running image. If the token may have leaked through either, revoke it on GitHub.
+
+**След смяна на токена · After a token change:** на build сървъра `docker builder prune`, за да не остане старата стойност в кеша. · run `docker builder prune` on the build server so the old value does not stay in the cache.
+
+#### Вариант A — Compose build secret (не работи на Coolify v4.7.10) · Way A — Compose build secret (did not work on Coolify v4.7.10)
+
+**Не донесе токена на Coolify v4.7.10 · Did not deliver the token on Coolify v4.7.10.** Остава в `docker-compose.yml`, безвреден, за хостове, където Compose build secrets работят (напр. ръчно `docker compose build`). · It stays in `docker-compose.yml`, harmless, for hosts where Compose build secrets work (e.g. a hand-run `docker compose build`).
+
+Променлива `COMPOSER_AUTH` (JSON с токена) вместо `EASYCO_MODULES_AUTH`; Build time: **да**, Runtime: **НЕ**. Compose я чете от `secrets: composer_auth: environment: COMPOSER_AUTH` и я монтира като файл за една `RUN`; тя е в никой слой. От изходния код на Compose v5.8.0: непозададена променлива става празна стойност, не грешка. · Variable `COMPOSER_AUTH` (the token JSON) instead of `EASYCO_MODULES_AUTH`; Build time: **on**, Runtime: **OFF**. Compose reads it from `secrets: composer_auth: environment: COMPOSER_AUTH` and mounts it as a file for one `RUN`; it is in no layer. From Compose v5.8.0's source: an unset variable becomes an empty value, not an error.
 
 #### Проверка след deploy · Check after a deploy (the owner runs these)
 
