@@ -124,7 +124,7 @@ class ModuleInstallerTest extends TestCase
     }
 
     #[DataProvider('refused')]
-    public function test_a_package_that_would_do_more_than_install_itself_is_refused(array $json, string $needle): void
+    public function test_a_package_that_would_do_more_than_install_itself_is_refused(array $json, string $needle, int $exit): void
     {
         $this->module('fixture/mod', $json);
         $json0 = file_get_contents($this->dir.'/composer.json');
@@ -132,24 +132,24 @@ class ModuleInstallerTest extends TestCase
 
         [$code, $out] = $this->install($this->list('mod'));
 
-        $this->assertSame(1, $code, $out);
+        $this->assertSame($exit, $code, $out);
         $this->assertStringContainsString($needle, $out);
         $this->assertDirectoryDoesNotExist($this->dir.'/vendor/fixture/mod');
         $this->assertFileDoesNotExist($this->dir.'/composer.modules.json', 'the working copies are removed');
         $this->assertSame([$json0, $lock0], [file_get_contents($this->dir.'/composer.json'), file_get_contents($this->dir.'/composer.lock')]);
     }
 
-    /** @return array<string, array{array<string, mixed>, string}> */
+    /** @return array<string, array{array<string, mixed>, string, int}> */
     public static function refused(): array
     {
         return [
-            'composer scripts' => [['scripts' => ['post-install-cmd' => 'echo hi']], 'declares composer scripts'],
-            'a composer plugin (type)' => [['type' => 'composer-plugin', 'extra' => ['class' => 'X\\Plugin']], 'not "easyco-module"'],
-            'a plugin through composer-plugin-api' => [['require' => ['composer-plugin-api' => '^2.0']], 'composer plugin'],
-            'an executable' => [['bin' => ['bin/tool']], 'ships executables'],
-            'another new package pulled in' => [['require' => ['fixture/dep-c' => '^1.0']], 'also add "fixture/dep-c"'],
-            'a changed locked version' => [['require' => ['fixture/dep-a' => '^2.0']], 'resolve'],
-            'not a module type' => [['type' => 'library'], 'not "easyco-module"'],
+            'composer scripts' => [['scripts' => ['post-install-cmd' => 'echo hi']], 'declares composer scripts', 5],
+            'a composer plugin (type)' => [['type' => 'composer-plugin', 'extra' => ['class' => 'X\\Plugin']], 'not "easyco-module"', 5],
+            'a plugin through composer-plugin-api' => [['require' => ['composer-plugin-api' => '^2.0']], 'composer plugin', 5],
+            'an executable' => [['bin' => ['bin/tool']], 'ships executables', 5],
+            'another new package pulled in' => [['require' => ['fixture/dep-c' => '^1.0']], 'also add "fixture/dep-c"', 5],
+            'a changed locked version' => [['require' => ['fixture/dep-a' => '^2.0']], 'resolve', 4],
+            'not a module type' => [['type' => 'library'], 'not "easyco-module"', 5],
         ];
     }
 
@@ -159,7 +159,7 @@ class ModuleInstallerTest extends TestCase
         $this->module('fixture/mod', ['require' => ['ext-doesnotexist' => '*']]);
 
         [$code, $out] = $this->install($this->list('mod'));
-        $this->assertSame(1, $code, 'a missing extension refuses without the flag: '.$out);
+        $this->assertSame(4, $code, 'a missing extension (composer cannot resolve) refuses without the flag: '.$out);
         $this->assertDirectoryDoesNotExist($this->dir.'/vendor/fixture/mod');
 
         [$code, $out] = $this->install($this->list('mod'), [$flag]);
@@ -194,6 +194,50 @@ class ModuleInstallerTest extends TestCase
         ];
     }
 
+    #[DataProvider('badAuth')]
+    public function test_a_composer_auth_that_is_not_a_json_object_exits_3_before_composer_runs_and_is_never_printed(string $auth): void
+    {
+        $this->module('fixture/mod');
+
+        [$code, $out] = $this->installWith(['COMPOSER_AUTH' => $auth], $this->list('mod'));
+
+        $this->assertSame(3, $code, $out);
+        $this->assertStringContainsString('COMPOSER_AUTH', $out);
+        $this->assertStringNotContainsString(trim($auth, '"{}:, '), $out, 'the value is not printed');
+        $this->assertFileDoesNotExist($this->dir.'/composer.modules.json', 'composer was not called');
+    }
+
+    /** @return array<string, array{string}> */
+    public static function badAuth(): array
+    {
+        return [
+            'a bare token' => ['ghp_SecretLookingValue123456'],
+            'a mangled json (quotes stripped)' => ['{github-oauth:{github.com:ghp_SecretLookingValue123456}}'],
+            'a json string, not an object' => ['"ghp_SecretLookingValue123456"'],
+        ];
+    }
+
+    public function test_a_valid_or_empty_composer_auth_does_not_stop_the_install(): void
+    {
+        $this->module('fixture/mod');
+
+        foreach (['', '   ', '{"github-oauth":{"github.com":"x"}}'] as $auth) {
+            [$code, $out] = $this->installWith(['COMPOSER_AUTH' => $auth], $this->list('mod'));
+            $this->assertSame(0, $code, $out);
+            $this->composer(['install', '--no-interaction', '--no-scripts'], ['COMPOSER' => 'composer.json']);
+        }
+    }
+
+    public function test_input_that_cannot_be_resolved_exits_4(): void
+    {
+        $this->module('fixture/mod');
+
+        [$code, $out] = $this->install($this->list('mod', 'fixture/mod', '^9.0'));
+
+        $this->assertSame(4, $code, $out);
+        $this->assertFileDoesNotExist($this->dir.'/composer.modules.json', 'the working copies are removed');
+    }
+
     public function test_nothing_that_looks_like_a_token_is_printed(): void
     {
         $this->module('fixture/mod', ['scripts' => ['post-install-cmd' => 'echo hi']]);
@@ -207,7 +251,7 @@ class ModuleInstallerTest extends TestCase
             $this->assertStringNotContainsString($token, $text);
             $this->assertDoesNotMatchRegularExpression('~gh[pousr]_[A-Za-z0-9]{8,}|github_pat_|Bearer\s+\S{10,}~', $text);
         }
-        $this->assertSame(1, $code2);
+        $this->assertSame(5, $code2);
         $this->assertStringNotContainsString($token, (string) @file_get_contents($this->dir.'/composer.modules.json'));
     }
 

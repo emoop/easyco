@@ -314,8 +314,24 @@ php artisan migrate
 | Име · Name | Стойност · Value | Build time: Available during build | Runtime: Available in the container |
 |---|---|---|---|
 | `EASYCO_MODULES` | JSON отгоре · the JSON above | **да · on** | **НЕ · OFF** |
-| `EASYCO_MODULES_AUTH` | JSON с токена · the token JSON (`COMPOSER_AUTH` формат · format) | **да · on** | **НЕ · OFF** |
+| `EASYCO_MODULES_AUTH` | **само токенът** · **only the token** (`github_pat_…`) | **да · on** | **НЕ · OFF** |
 | `EASYCO_LICENCE_PUBLIC_KEYS` | вж. «Лицензен ключ» · see «Licence key» | не е нужно · not needed | **да · on** |
+
+**`EASYCO_MODULES_AUTH` на Coolify = САМО токенът** (`github_pat_…`, без JSON, без кавички), с **Literal** включено, **Build time** включено, **Runtime** изключено и **Lock** (скрита стойност) на променливата. `Dockerfile` сам прави `{"github-oauth":{"github.com":"<токен>"}}` и не го печата; допустими са само букви, цифри и `_` (интервали, CR и LF в краищата се махат). Coolify може да променя кавичките/скобите на JSON стойност по пътя към build; токенът без JSON не страда от това. · **`EASYCO_MODULES_AUTH` on Coolify = ONLY the token** (`github_pat_…`, no JSON, no quotes), with **Literal** on, **Build time** on, **Runtime** off and the variable **Locked** (hidden value). The `Dockerfile` itself builds `{"github-oauth":{"github.com":"<token>"}}` and never prints it; only letters, digits and `_` are allowed (spaces, CR and LF at the ends are trimmed). Coolify may alter the quotes/braces of a JSON value on its way to the build; a bare token is not affected.
+
+JSON формата (`{"github-oauth":{"github.com":"<token>"}}`) остава за ръчен build: започва с `{` и се ползва както е. · The JSON form (`{"github-oauth":{"github.com":"<token>"}}`) stays for a hand build: it starts with `{` and is used as is. Всичко друго → exit 3. · Anything else → exit 3.
+
+**Кодове на изход на инсталатора · Installer exit codes** (Coolify показва само «exit code: N» на неуспялата стъпка · Coolify shows only «exit code: N» of the failed step):
+
+| Код · Code | Значение · Meaning |
+|---|---|
+| 0 | готово или няма какво да се прави · done / nothing to do |
+| 2 | лош `EASYCO_MODULES` (не е JSON списък, лоша стойност), липсващ `composer.json`/`composer.lock` · bad `EASYCO_MODULES` input, or composer.json/lock missing |
+| 3 | токенът не е нито чист токен, нито JSON обект (`Dockerfile`), или `COMPOSER_AUTH` е зададена, но не е валиден JSON обект (инсталатор; не се печата) · the token is neither a bare token nor a JSON object (`Dockerfile`), or `COMPOSER_AUTH` is set but not a valid JSON object (installer; never printed) |
+| 4 | composer не можа да реши: мрежа, достъп до хранилището / токен, версии · composer could not resolve: network, repository access / token, versions |
+| 5 | отказ от проверката за безопасност (друг пакет би се променил; модулът не е `easyco-module`, има scripts, плъгин или `bin`) · refused by the safety check |
+| 6 | `composer install` не успя (или `composer.modules.*` не може да се запише) · `composer install` failed (or the work files could not be written) |
+| 7 | проследяваните `composer.json`/`composer.lock` са се променили (не трябва да се случва) · the tracked composer.json/lock changed (must never happen) |
 
 `EASYCO_MODULES_AUTH` е `ARG` **само** в степента `vendor`, никога `ENV`; `RUN` я ползва само ако няма непразен secret файл, и не я печата. Крайните образи (app, web, varnish) само копират от `vendor` и не я съдържат. · `EASYCO_MODULES_AUTH` is an `ARG` in the `vendor` stage **only**, never an `ENV`; the `RUN` uses it only when there is no non-empty secret file, and never prints it. The final images (app, web, varnish) only copy from `vendor` and do not contain it.
 

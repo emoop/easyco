@@ -11,14 +11,21 @@ declare(strict_types=1);
  *
  *   - EASYCO_MODULES empty or absent: does nothing, exit 0.
  *   - It copies composer.json -> composer.modules.json and composer.lock -> composer.modules.lock (both gitignored), adds the repositories and the
- *     requirements THERE, resolves with COMPOSER=composer.modules.json, and refuses (exit 1, nothing installed) when the resolution would change anything
+ *     requirements THERE, resolves with COMPOSER=composer.modules.json, and refuses (exit 5, nothing installed) when the resolution would change anything
  *     but the listed packages, or when a listed package is not of type easyco-module, declares composer scripts, or is/needs a composer plugin.
  *   - Then `composer install --no-scripts` against composer.modules.lock: vendor/ gets the module, InstalledVersions sees it.
  *   - Credentials: only composer's own mechanisms (COMPOSER_AUTH, auth.json in COMPOSER_HOME). This script never reads, prints, logs or writes a token; the
  *     output of composer is passed through a redactor first. A repository URL that carries credentials is refused.
  *   - A later plain `composer install` (composer.json + composer.lock) returns vendor/ to the core-only state.
  *
- * Exit codes: 0 done / nothing to do; 1 refused or composer failed; 2 bad input.
+ * Exit codes (a platform often shows only «exit code: N» of the failing step, so each cause has its own number; the text printed never contains a token):
+ *   0 done / nothing to do
+ *   2 bad input: EASYCO_MODULES is not the expected JSON list, an unknown argument, or composer.json / composer.lock are missing or unreadable
+ *   3 COMPOSER_AUTH is set but is not a valid JSON object (checked BEFORE composer is called; the value is never printed)
+ *   4 composer could not resolve the modules (network, repository access / token, versions)
+ *   5 refused by the safety check (something other than the listed packages would change, or the module is not of type easyco-module / has scripts, a plugin or bin)
+ *   6 composer install failed (or the work files composer.modules.* could not be written)
+ *   7 the tracked composer.json / composer.lock changed (must never happen)
  */
 
 const MODULE_TYPE = 'easyco-module';
@@ -64,12 +71,17 @@ function main(array $argv): int
         return fail(2, 'composer.json and composer.lock are needed in the project folder.');
     }
 
+    $auth = getenv('COMPOSER_AUTH');
+    if ($auth !== false && trim($auth) !== '' && ! is_array(json_decode($auth, true))) {
+        return fail(3, 'COMPOSER_AUTH is set but is not a valid JSON object, e.g. {"github-oauth":{"github.com":"<token>"}} (the value is not shown).');
+    }
+
     $tracked = ['composer.json' => hash_file('sha256', $root.'/composer.json'), 'composer.lock' => hash_file('sha256', $root.'/composer.lock')];
     $code = run($root, $modules, $composerArgs);
 
     foreach ($tracked as $file => $hash) {
         if (hash_file('sha256', $root.'/'.$file) !== $hash) {
-            return fail(1, $file.' changed while installing the modules. This must never happen; check the working tree before going on.');
+            return fail(7, $file.' changed while installing the modules. This must never happen; check the working tree before going on.');
         }
     }
 
@@ -134,7 +146,7 @@ function run(string $root, array $modules, array $composerArgs): int
     ksort($composer['require']);
 
     if (! copy($root.'/composer.lock', $lock) || file_put_contents($json, encode($composer)) === false) {
-        return fail(1, 'could not write composer.modules.json / composer.modules.lock.');
+        return fail(6, 'could not write composer.modules.json / composer.modules.lock.');
     }
 
     $discard = static function () use ($json, $lock): void {
@@ -150,7 +162,7 @@ function run(string $root, array $modules, array $composerArgs): int
     if ($status !== 0) {
         $discard();
 
-        return fail(1, 'composer could not resolve the modules; nothing was installed.');
+        return fail(4, 'composer could not resolve the modules; nothing was installed.');
     }
 
     $problems = check((array) json_decode((string) file_get_contents($root.'/composer.lock'), true), (array) json_decode((string) file_get_contents($lock), true), $names);
@@ -160,13 +172,13 @@ function run(string $root, array $modules, array $composerArgs): int
             say('REFUSED: '.$problem);
         }
 
-        return fail(1, 'the modules were not installed (see above); vendor/ is unchanged.');
+        return fail(5, 'the modules were not installed (see above); vendor/ is unchanged.');
     }
 
     // 2. install exactly that lock; the module's own scripts never run
     $status = composer($root, ['install', '--no-scripts', '--no-interaction', '--prefer-dist', ...$composerArgs]);
     if ($status !== 0) {
-        return fail(1, 'composer install failed.');
+        return fail(6, 'composer install failed.');
     }
 
     say('Installed: '.implode(', ', $names).'. A plain `composer install` returns vendor/ to the core-only state.');
@@ -257,7 +269,10 @@ function composer(string $root, array $args): int
     $env = getenv();
     $env['COMPOSER'] = 'composer.modules.json';
     $env['COMPOSER_NO_INTERACTION'] = '1';
-    // a stray `COMPOSER_AUTH` stays as the caller set it: composer reads it itself
+    // a stray `COMPOSER_AUTH` stays as the caller set it: composer reads it itself (but a blank one is dropped: composer rejects it as malformed)
+    if (isset($env['COMPOSER_AUTH']) && trim((string) $env['COMPOSER_AUTH']) === '') {
+        unset($env['COMPOSER_AUTH']);
+    }
 
     $process = proc_open($command, [0 => ['pipe', 'r'], 1 => ['file', $out, 'w'], 2 => ['file', $out, 'a']], $pipes, $root, $env);
     if (! is_resource($process)) {
