@@ -65,6 +65,9 @@ final class ShipmentResult
 
     public const REFUSAL_BAD_SIZE = 'bad_size';
 
+    /** module_api 1.3: a value of a module's own panel (`voucherInput.*`) is not valid. Neutral: it names no courier and no field. */
+    public const REFUSAL_BAD_INPUT = 'bad_input';
+
     /** The order already has a live shipment (the database guard, `live_key`): `shipment` is that one. */
     public const REFUSAL_ALREADY_LIVE = 'already_live';
 

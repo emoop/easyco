@@ -340,7 +340,7 @@ class OrderVoucherLifecycleRulesTest extends TestCase
 
         Livewire::test(ViewOrder::class, ['record' => $orderId])
             ->callAction('cancel', data: ['reason' => 'changed mind'])
-            ->assertNotified(__('shipments.notify.cancelled'));
+            ->assertNotified(\App\Shipments\VoucherMessages::text('shipments.notify.cancelled', 'boxnow'));
 
         $this->assertSame('cancelled', $this->statusOf($orderId));
         $this->assertSame('cancelled', DB::table('shipments')->where('order_id', $orderId)->value('state'));
@@ -356,7 +356,7 @@ class OrderVoucherLifecycleRulesTest extends TestCase
 
         Livewire::test(ViewOrder::class, ['record' => $orderId])
             ->callAction('cancel', data: ['reason' => 'changed mind'])
-            ->assertNotified(__('shipments.auto_cancel.refused', ['reason' => __('shipments.reason.cannot_cancel')]));
+            ->assertNotified(\App\Shipments\VoucherMessages::text('shipments.auto_cancel.refused', 'boxnow', ['reason' => \App\Shipments\VoucherMessages::text('shipments.reason.cannot_cancel', 'boxnow')]));
 
         $this->assertSame('cancelled', $this->statusOf($orderId));
         $this->assertSame('created', DB::table('shipments')->where('order_id', $orderId)->value('state'));
@@ -370,7 +370,7 @@ class OrderVoucherLifecycleRulesTest extends TestCase
 
         Livewire::test(ViewOrder::class, ['record' => $orderId])
             ->callAction('cancel', data: ['reason' => 'x'])
-            ->assertNotified(__('shipments.auto_cancel.pending'));
+            ->assertNotified(\App\Shipments\VoucherMessages::text('shipments.auto_cancel.pending', 'boxnow'));
 
         $this->assertSame('cancelled', $this->statusOf($orderId));
         $this->assertSame('cancel_requested', DB::table('shipments')->where('order_id', $orderId)->value('state'));
@@ -384,7 +384,7 @@ class OrderVoucherLifecycleRulesTest extends TestCase
 
             Livewire::test(ViewOrder::class, ['record' => $orderId])
                 ->callAction('cancel', data: ['reason' => 'x'])
-                ->assertNotified(__('shipments.auto_cancel.unclear'));
+                ->assertNotified(\App\Shipments\VoucherMessages::text('shipments.auto_cancel.unclear', 'boxnow'));
 
             $this->assertSame('cancelled', $this->statusOf($orderId));
         }
@@ -402,7 +402,7 @@ class OrderVoucherLifecycleRulesTest extends TestCase
         $this->assertSame('cancelled', $this->statusOf($orderId));
         $this->assertSame([], $this->gateway->cancels);
         $this->assertSame('created', DB::table('shipments')->where('order_id', $orderId)->value('state'));
-        $page->assertNotNotified(__('shipments.notify.cancelled'));
+        $page->assertNotNotified(\App\Shipments\VoucherMessages::text('shipments.notify.cancelled', 'boxnow'));
     }
 
     public function test_a_delivered_order_cannot_be_refused_by_the_changer_today_and_nothing_is_called(): void

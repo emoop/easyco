@@ -75,16 +75,16 @@
     @if ($state === 'failed' && $shipment !== null)
         <div class="vb-warn" data-voucher-note="failed">
             <strong>{{ __('shipments.block.failed_title') }}</strong>
-            <span data-voucher-reason>{{ VoucherMessages::reason($shipment['errorCode']) }}</span>
-            <span class="vb-muted">{{ __('shipments.block.failed_todo') }}</span>
+            <span data-voucher-reason>{{ VoucherMessages::reason($shipment['errorCode'], $courier) }}</span>
+            <span class="vb-muted">{{ VoucherMessages::text('shipments.block.failed_todo', $courier) }}</span>
         </div>
     @endif
 
     {{-- 6: unknown --}}
     @if ($state === 'unknown')
         <div class="vb-warn" data-voucher-note="unknown">
-            <strong>{{ __('shipments.block.unknown_title') }}</strong>
-            <span>{{ __('shipments.block.unknown_text') }}</span>
+            <strong>{{ VoucherMessages::text('shipments.block.unknown_title', $courier) }}</strong>
+            <span>{{ VoucherMessages::text('shipments.block.unknown_text', $courier) }}</span>
         </div>
     @endif
 
@@ -92,7 +92,7 @@
     @if ($state === 'cancel_requested')
         <div class="vb-warn" data-voucher-note="cancel_requested">
             <strong>{{ __('shipments.block.cancel_requested_title') }}</strong>
-            <span>{{ __('shipments.block.cancel_requested_text') }}</span>
+            <span>{{ VoucherMessages::text('shipments.block.cancel_requested_text', $courier) }}</span>
         </div>
     @endif
 
@@ -107,7 +107,7 @@
     @if (! $block['showForm'] && $block['why'] !== null)
         <p class="vb-line" data-voucher-why="{{ $block['why'] }}">
             @if ($block['why'] === 'sender_missing')
-                {{ __('shipments.block.sender_missing') }}
+                {{ VoucherMessages::text('shipments.block.sender_missing', $courier) }}
                 <a class="vb-link" href="{{ CouriersSettings::getUrl(['courier' => $courier]) }}">{{ __('shipments.block.sender_link') }}</a>
             @else
                 {{ __('shipments.block.why.'.$block['why']) }}
@@ -126,10 +126,13 @@
                     <dd data-voucher-phone>{{ $block['recipient']['phone'] }}</dd>
                 </dl>
                 @if (! $block['recipient']['phoneValid'])
-                    <p class="vb-warn" data-voucher-phone-warning>{{ VoucherMessages::reason('phone_invalid') }}</p>
+                    <p class="vb-warn" data-voucher-phone-warning>{{ VoucherMessages::reason('phone_invalid', $courier) }}</p>
                 @endif
+                {{-- module_api 1.3: the SMS line is BOX NOW's own: another courier's block does not say it --}}
                 <p class="vb-muted">
-                    {{ __('shipments.block.sms') }}
+                    @if ($courier === 'boxnow')
+                        {{ __('shipments.block.sms') }}
+                    @endif
                     {!! InfoHint::make((string) __('shipments.block.phone_hint'), 'voucher_phone') !!}
                 </p>
             @endif
@@ -140,7 +143,7 @@
                 @elseif ($block['collect']['kind'] === 'prepaid')
                     <p class="vb-line" data-voucher-collect="prepaid">{{ __('shipments.block.collect_prepaid') }}</p>
                 @else
-                    <p class="vb-warn" data-voucher-collect="unclear">{{ VoucherMessages::reason('cod_state_unclear') }}</p>
+                    <p class="vb-warn" data-voucher-collect="unclear">{{ VoucherMessages::reason('cod_state_unclear', $courier) }}</p>
                 @endif
             @endif
 
@@ -183,7 +186,7 @@
                 @foreach ($block['history'] as $row)
                     <li>
                         <span class="vb-muted">{{ $row['when'] }}</span>
-                        {{ __('shipments.event.'.$row['event']) }}
+                        {{ VoucherMessages::text('shipments.event.'.$row['event'], $courier) }}
                         <span class="vb-muted">· {{ __('shipments.source.'.$row['source']) }}@if ($row['attempt'] > 1) · {{ __('shipments.block.attempt', ['n' => $row['attempt']]) }}@endif</span>
                     </li>
                 @endforeach

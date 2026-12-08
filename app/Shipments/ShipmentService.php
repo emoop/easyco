@@ -25,6 +25,7 @@ use EasyCo\Shipments\Shipment;
 use EasyCo\Shipments\ShipmentSnapshot;
 use EasyCo\Shipping\Carrier\CarrierRegistration;
 use EasyCo\Shipping\Carrier\CourierCredentials;
+use EasyCo\Shipping\Carrier\LabelDocument;
 use EasyCo\Shipping\Carrier\OutcomeStatus;
 use EasyCo\Shipping\Carrier\ShipmentError;
 use EasyCo\Shipping\Carrier\ShipmentOutcome;
@@ -469,8 +470,15 @@ final class ShipmentService
             return ShipmentResult::labelUnavailable(ShipmentError::LABEL_UNAVAILABLE);
         }
 
-        return $outcome->isOk() && $outcome->label !== null
-            ? ShipmentResult::label($outcome->label)
+        $label = $outcome->isOk() && $outcome->label !== null ? $this->checkedLabel($shipment->carrierCode(), $outcome->label) : null;
+
+        if ($outcome->isOk() && $outcome->label !== null && $label === null) {
+            // a link that points anywhere but at the courier's own host: refused, and the link is not kept
+            return ShipmentResult::labelUnavailable(ShipmentError::LABEL_UNAVAILABLE);
+        }
+
+        return $label !== null
+            ? ShipmentResult::label($label)
             : ShipmentResult::labelUnavailable($this->code($outcome, ShipmentError::LABEL_UNAVAILABLE));
     }
 
@@ -497,6 +505,38 @@ final class ShipmentService
         } catch (CourierSecretUnreadableException) {
             throw new ShipmentRefusedException(ShipmentResult::REFUSAL_NOT_CONFIGURED);
         }
+    }
+
+    /**
+     * module_api 1.3: bytes pass as they are. A LINK passes only when its host is one of the courier's allowed hosts for the stored environment (no user, no other
+     * port, no look-alike); an `http` link is upgraded to `https` then, and only then. The link is rebuilt from its checked parts, never logged, never stored.
+     */
+    private function checkedLabel(string $courier, LabelDocument $label): ?LabelDocument
+    {
+        if (! $label->isLink()) {
+            return $label;
+        }
+
+        $parts = parse_url((string) $label->url);
+
+        if (! is_array($parts) || ! isset($parts['host']) || isset($parts['user']) || isset($parts['pass'])) {
+            return null;
+        }
+
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+        $port = $parts['port'] ?? null;
+
+        if (! in_array($scheme, ['http', 'https'], true) || ($port !== null && $port !== ($scheme === 'https' ? 443 : 80))) {
+            return null;
+        }
+
+        $host = strtolower($parts['host']);
+
+        if (! in_array($host, $this->couriers->allowedHosts($courier), true)) {
+            return null;
+        }
+
+        return LabelDocument::link('https://'.$host.($parts['path'] ?? '/').(isset($parts['query']) ? '?'.$parts['query'] : ''));
     }
 
     /** The prefix the shipment was created with, from its OWN snapshot: a later change of the setting never reaches an old shipment. */

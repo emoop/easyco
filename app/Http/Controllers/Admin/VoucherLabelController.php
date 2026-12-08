@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Couriers\CourierDirectory;
 use App\Shipments\ShipmentResult;
 use App\Shipments\ShipmentService;
 use App\Shipments\VoucherBlock;
@@ -21,6 +22,9 @@ use Throwable;
  * COUR-3a.7: the courier's label of an order's voucher, shown IN THE BROWSER (a new tab, `Content-Disposition: inline`) so it can be printed straight away.
  * Behind the panel's login and `staff.can:order_manage` (the same permission as the block's buttons), throttled by the `voucher-label` limiter.
  *
+ * module_api 1.3: a courier whose label lives on its own page gives a LINK instead of bytes. The service has already checked it (an allowed host of the courier, https);
+ * the browser is sent to it (302, a new tab), and the link is not logged, not stored, not cached.
+ *
  * NOTHING IS STORED: the bytes are fetched from the courier on every request (ShipmentService::label()) and never written, cached or logged (a label holds
  * the recipient's name and phone). Nothing in our data changes: no order status, no shipment state.
  *
@@ -35,6 +39,7 @@ final class VoucherLabelController
         private readonly ShipmentService $service,
         private readonly VoucherBlock $block,
         private readonly CarrierRegistry $carriers,
+        private readonly CourierDirectory $couriers,
     ) {}
 
     public function __invoke(string $order): Response
@@ -49,6 +54,9 @@ final class VoucherLabelController
         }
     }
 
+    /** @var string|null the courier of the order being printed, for the words of a refusal */
+    private ?string $courierName = null;
+
     private function label(string $orderId): Response
     {
         $found = ctype_digit($orderId) ? $this->orders->findById($orderId) : null;
@@ -56,6 +64,8 @@ final class VoucherLabelController
         if ($found === null) {
             return $this->refuse(ShipmentResult::refused(ShipmentResult::REFUSAL_ORDER_NOT_FOUND), 404);
         }
+
+        $this->courierName = $this->couriers->canonicalCode($found->carrierCode());
 
         // The LIVE shipment of THIS order only (the URL names no shipment, so another order's cannot be asked for).
         $shipment = $this->shipments->findLiveByOrderId($orderId);
@@ -77,6 +87,15 @@ final class VoucherLabelController
             $notReady = $result->isRefused() || $result->code === ShipmentError::LABEL_UNAVAILABLE;
 
             return $this->refuse($result, $notReady ? 409 : 502);
+        }
+
+        if ($result->label->isLink()) {
+            return new Response('', 302, [
+                'Location' => (string) $result->label->url,
+                'Cache-Control' => 'private, no-store',
+                'Referrer-Policy' => 'no-referrer',
+                'X-Content-Type-Options' => 'nosniff',
+            ]);
         }
 
         $bytes = $result->label->pdf;
@@ -101,7 +120,7 @@ final class VoucherLabelController
         // the closed code only: never the bytes, a courier's text, a name or a phone
         Log::info('Voucher label not shown.', ['code' => $result->code ?? $result->kind]);
 
-        return new Response(view('admin.voucher-label-refused', ['message' => VoucherMessages::forResult($result)])->render(), $status, [
+        return new Response(view('admin.voucher-label-refused', ['message' => VoucherMessages::forResult($result, $this->courierName)])->render(), $status, [
             'Content-Type' => 'text/html; charset=UTF-8',
             'Cache-Control' => 'private, no-store',
             'X-Content-Type-Options' => 'nosniff',

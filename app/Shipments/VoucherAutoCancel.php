@@ -70,7 +70,7 @@ final class VoucherAutoCancel
 
         Log::info('Voucher auto-cancel after an order refusal.', ['order_id' => $order->id(), 'shipment_id' => $live->id(), 'state' => $state->value, 'result' => $result->kind, 'code' => $result->code]);
 
-        [$level, $text] = VoucherMessages::forAutoCancel($result, $state === ShipmentState::REQUESTING || $state === ShipmentState::UNKNOWN);
+        [$level, $text] = VoucherMessages::forAutoCancel($result, $state === ShipmentState::REQUESTING || $state === ShipmentState::UNKNOWN, $live->carrierCode());
         $this->tell($staffId, $level, $text);
     }
 
