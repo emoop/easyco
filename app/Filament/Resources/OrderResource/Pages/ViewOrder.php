@@ -145,7 +145,7 @@ class ViewOrder extends ViewRecord
     private function voucherNotify(ShipmentResult $result): void
     {
         $good = in_array($result->kind, [ShipmentResult::CREATED, ShipmentResult::CANCELLED, ShipmentResult::ALREADY_CANCELLED], true);
-        $notice = Notification::make()->title(VoucherMessages::forResult($result));
+        $notice = Notification::make()->title(VoucherMessages::forResult($result, $this->voucherCourier()));
 
         match (true) {
             $good => $notice->success(),
@@ -173,7 +173,7 @@ class ViewOrder extends ViewRecord
         $hasPanel = ($blockData['panel'] ?? null) !== null;
 
         if (! $hasPanel && ($this->voucherSize === null || ! in_array($this->voucherSize, $blockData['sizes'], true))) {
-            Notification::make()->title(VoucherMessages::reason('size_missing'))->warning()->send();
+            Notification::make()->title(VoucherMessages::reason('size_missing', $courier))->warning()->send();
 
             return;
         }
@@ -181,7 +181,7 @@ class ViewOrder extends ViewRecord
         $sender = app(SenderProfile::class)->for($courier);
 
         if ($sender['missing'] !== []) {
-            Notification::make()->title(VoucherMessages::reason('sender_missing'))->warning()->send();
+            Notification::make()->title(VoucherMessages::reason('sender_missing', $courier))->warning()->send();
 
             return;
         }
@@ -202,7 +202,7 @@ class ViewOrder extends ViewRecord
     public function resolveVoucherAction(): Action
     {
         return Action::make('resolveVoucher')
-            ->label(fn (): string => __('shipments.block.resolve'))
+            ->label(fn (): string => VoucherMessages::text('shipments.block.resolve', $this->voucherCourier()))
             ->size('sm')
             ->color('gray')
             ->visible(fn (): bool => OrderResource::staffHasPermission(Permission::ORDER_MANAGE))
@@ -233,7 +233,7 @@ class ViewOrder extends ViewRecord
             ->outlined()
             ->requiresConfirmation()
             ->modalHeading(fn (): string => __('shipments.block.cancel_heading'))
-            ->modalDescription(fn (): string => __('shipments.block.cancel_description'))
+            ->modalDescription(fn (): string => VoucherMessages::text('shipments.block.cancel_description', $this->voucherCourier()))
             ->modalSubmitActionLabel(fn (): string => __('shipments.block.cancel_submit'))
             ->modalCancelActionLabel(fn (): string => __('orders.modal.close'))
             ->visible(fn (): bool => OrderResource::staffHasPermission(Permission::ORDER_MANAGE))

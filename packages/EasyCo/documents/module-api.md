@@ -1,6 +1,6 @@
 # Module API
 
-*(MOD-1, extended in MOD-2 (1.1) and MOD-4 (1.2); the design is `paid-modules-design.md` §1.3, §4.4. This file is generic: it names no module.)*
+*(MOD-1, extended in MOD-2 (1.1), MOD-4 (1.2) and MOD-7a (1.3); the design is `paid-modules-design.md` §1.3, §4.4. This file is generic: it names no module.)*
 
 A **module** is a composer package of type `easyco-module` that plugs into the core through a manifest (`EasyCo\Modules\ModuleManifest`). This file lists **every class a module may rely on**. Anything not listed here is **private to the core**, whatever its visibility: it may change or disappear in any release, and a module that uses it has no claim.
 
@@ -11,7 +11,7 @@ The core states its module API version in `config/easyco.php`:
 | Key | Meaning |
 |---|---|
 | `version` | the core's own release (`1.0.0`) |
-| `module_api` | the version of **this file** (`1.2`) |
+| `module_api` | the version of **this file** (`1.3`) |
 
 A module's manifest says which range of `module_api` it works with (`requiresModuleApi()`: `^1.0`, `~1.2` or an exact `1.0`). At boot the core registers the module only when the range fits; otherwise the module is **incompatible** and nothing of it is registered (one log line; the «Модули» page, MOD-3, says why).
 
@@ -180,6 +180,126 @@ App\Shipments\ShipmentResult
 App\Services\OrderTrackingRecorder
 App\Services\OrderTrackingRecorder::record
 
+# --- 1.3 (MOD-7a): what a courier module needs to build a gateway and an assembler ---
+# the closed error codes, the shapes a gateway returns, the way it talks to a courier
+EasyCo\Shipping\Carrier\ShipmentError
+EasyCo\Shipping\Carrier\ShipmentError::NOT_CONFIGURED
+EasyCo\Shipping\Carrier\ShipmentError::AUTH_FAILED
+EasyCo\Shipping\Carrier\ShipmentError::COURIER_UNAVAILABLE
+EasyCo\Shipping\Carrier\ShipmentError::ACCOUNT_DISABLED
+EasyCo\Shipping\Carrier\ShipmentError::ACCOUNT_OVERDUE
+EasyCo\Shipping\Carrier\ShipmentError::RATE_LIMITED
+EasyCo\Shipping\Carrier\ShipmentError::PHONE_INVALID
+EasyCo\Shipping\Carrier\ShipmentError::CURRENCY_UNSUPPORTED
+EasyCo\Shipping\Carrier\ShipmentError::COD_NOT_ALLOWED
+EasyCo\Shipping\Carrier\ShipmentError::LOCKER_UNAVAILABLE
+EasyCo\Shipping\Carrier\ShipmentError::INVALID_ORIGIN
+EasyCo\Shipping\Carrier\ShipmentError::REJECTED
+EasyCo\Shipping\Carrier\ShipmentError::CANNOT_CANCEL
+EasyCo\Shipping\Carrier\ShipmentError::UNKNOWN_OUTCOME
+EasyCo\Shipping\Carrier\ShipmentError::LABEL_UNAVAILABLE
+EasyCo\Shipping\Carrier\ShipmentOutcome::ok
+EasyCo\Shipping\Carrier\ShipmentOutcome::failed
+EasyCo\Shipping\Carrier\ShipmentOutcome::unknown
+EasyCo\Shipping\Carrier\ShipmentOutcome::isOk
+EasyCo\Shipping\Carrier\CreatedShipment
+EasyCo\Shipping\Carrier\LabelDocument
+EasyCo\Shipping\Carrier\LabelDocument::link
+EasyCo\Shipping\Carrier\LabelDocument::isLink
+EasyCo\Shipping\Carrier\CallKind
+EasyCo\Shipping\Carrier\CallKind::SYNC
+EasyCo\Shipping\Carrier\CallKind::ADMIN
+EasyCo\Shipping\Carrier\CallKind::BACKGROUND
+EasyCo\Shipping\Carrier\CallKind::timeoutSeconds
+EasyCo\Shipping\Carrier\CallKind::maxResponseBytes
+EasyCo\Shipping\Carrier\CourierRedactor
+EasyCo\Shipping\Carrier\CourierRedactor::redact
+EasyCo\Shipping\Carrier\CourierRedactor::KEYS
+EasyCo\Shipping\Carrier\CourierRedactor::MASK
+EasyCo\Shipping\Exceptions\CourierHttpException
+EasyCo\Shipping\Exceptions\CourierHttpException::storedCode
+EasyCo\Shipping\Exceptions\CourierHttpException::HOST_NOT_ALLOWED
+EasyCo\Shipping\Exceptions\CourierHttpException::SCHEME_NOT_ALLOWED
+EasyCo\Shipping\Exceptions\CourierHttpException::REDIRECT
+EasyCo\Shipping\Exceptions\CourierHttpException::TOO_LARGE
+EasyCo\Shipping\Exceptions\CourierHttpException::TIMEOUT
+EasyCo\Shipping\Exceptions\CourierHttpException::CONNECTION
+EasyCo\Shipping\Exceptions\CourierHttpException::UNAVAILABLE
+EasyCo\Shipping\Exceptions\CourierHttpException::INVALID_REQUEST
+EasyCo\Shipping\Exceptions\CourierHttpException::NOT_CONFIGURED
+EasyCo\Shipping\Exceptions\CourierHttpException::AUTH_FAILED
+EasyCo\Shipping\Exceptions\CourierHttpException::INVALID_RESPONSE
+EasyCo\Shipping\Exceptions\CourierHttpException::COURIER_ERROR
+EasyCo\Shipping\Exceptions\InvalidCarrierDataException
+EasyCo\Shipping\Exceptions\InvalidCarrierDataException::field
+# courier connection facts: hosts, paths and the way a call is signed, as the core's own descriptors state them
+EasyCo\CourierEcont\EcontDescriptor::HOSTS
+EasyCo\CourierEcont\EcontDescriptor::path
+EasyCo\CourierEcont\EcontDescriptor::authHeaders
+EasyCo\CourierSpeedy\SpeedyDescriptor::HOST
+EasyCo\CourierSpeedy\SpeedyDescriptor::COUNTRY_ID
+EasyCo\CourierSpeedy\SpeedyDescriptor::authBody
+# the shipment spec a prepared shipment returns
+EasyCo\Shipments\ShipmentSpec
+EasyCo\Shipments\ShipmentParcelSpec
+EasyCo\Shipments\Enums\DestinationKind
+EasyCo\Shipments\Enums\DestinationKind::ADDRESS
+EasyCo\Shipments\Enums\DestinationKind::OFFICE
+EasyCo\Shipments\Enums\DestinationKind::LOCKER
+EasyCo\Shipments\Enums\ShipmentPayer
+EasyCo\Shipments\Enums\ShipmentPayer::SENDER
+EasyCo\Shipments\Enums\ShipmentPayer::RECIPIENT
+EasyCo\Shipments\Enums\ShipmentPayer::THIRD_PARTY
+# the order, read by an assembler: exactly these getters
+EasyCo\Order\Order
+EasyCo\Order\Order::id
+EasyCo\Order\Order::editRevision
+EasyCo\Order\Order::currency
+EasyCo\Order\Order::recipientFullName
+EasyCo\Order\Order::recipientEmail
+EasyCo\Order\Order::email
+EasyCo\Order\Order::phone
+EasyCo\Order\Order::country
+EasyCo\Order\Order::settlement
+EasyCo\Order\Order::city
+EasyCo\Order\Order::postalCode
+EasyCo\Order\Order::addressLine1
+EasyCo\Order\Order::addressLine2
+EasyCo\Order\Order::deliveryType
+EasyCo\Order\Order::carrierCode
+EasyCo\Order\Order::pickupPointReference
+EasyCo\Order\Order::subtotal
+EasyCo\Order\Order::parcelWeightGrams
+EasyCo\Order\Enums\OrderDeliveryType
+EasyCo\Order\Enums\OrderDeliveryType::STREET_ADDRESS
+EasyCo\Order\Enums\OrderDeliveryType::PICKUP_POINT
+# the rules of the core an assembler must not repeat
+App\Services\PhoneNumbers
+App\Services\PhoneNumbers::parse
+App\Services\PhoneNumbers::e164
+App\Services\PhoneParse
+App\Shipments\CollectOnDelivery
+App\Shipments\CollectOnDelivery::minor
+App\Shipments\ShipmentRefusedException
+App\Shipments\ShipmentResult::REFUSAL_NOT_CONFIGURED
+App\Shipments\ShipmentResult::REFUSAL_PHONE_INVALID
+App\Shipments\ShipmentResult::REFUSAL_COD_STATE_UNCLEAR
+App\Shipments\ShipmentResult::REFUSAL_ORDER_INCOMPLETE
+App\Shipments\ShipmentResult::REFUSAL_BAD_INPUT
+# a module's own settings, the admin journal, the pickup-point lists, the permission of module pages
+App\Settings\Contracts\SiteSettingsRepository
+App\Settings\Contracts\SiteSettingsRepository::get
+App\Settings\Contracts\SiteSettingsRepository::getMany
+App\Settings\Contracts\SiteSettingsRepository::set
+App\Settings\Contracts\SiteSettingsRepository::forget
+App\Services\ActivityLogger
+App\Services\ActivityLogger::logFieldChanged
+App\Couriers\PickupPointLists
+App\Couriers\PickupPointLists::settlements
+App\Couriers\PickupPointLists::points
+App\Couriers\PickupPointLists::one
+App\Modules\ModuleAccess
+App\Modules\ModuleAccess::canManage
 # --- Hooks ---
 EasyCo\Extensibility\HookRegistry
 EasyCo\Extensibility\HookRegistry::addAction
@@ -238,3 +358,17 @@ Hook::filter('shipping.method.form_fields', fn (array $f): array => [...$f, /* c
 **X3: when the panel is drawn.** The order page draws a module's panel in `ViewOrder::render()`, **before** the page's own view starts to render (`VoucherBlock::forOrderWithPanel()`). A panel view that throws is logged and the size buttons are drawn; it cannot disturb the rest of the page.
 
 **Compatibility.** A module that asks for `^1.0` or `^1.1` still loads on 1.2 (nothing it uses changed); a module that uses a point of this section asks for `^1.2`.
+
+## 6. Additions of 1.3 (MOD-7a)
+
+All of them are **minor** additions (nothing that a `^1.0`, `^1.1` or `^1.2` module relies on changed). They are what a courier module needed to build a gateway and an assembler through the list alone (the module reported the classes it had to reach by other means).
+
+- **The list.** The block «1.3» in §3. For `EasyCo\Order\Order` a module may use **exactly the getters listed**; the others stay private. `PickupPointLists` and `ActivityLogger` list only the methods named. «Courier connection facts» (`EcontDescriptor::HOSTS/path/authHeaders`, `SpeedyDescriptor::HOST/COUNTRY_ID/authBody`) are the hosts, paths and signing of the core's own descriptors: a module takes them from there, never writes a host itself.
+- **The COD rule.** `CollectOnDelivery::minor($orderId)` (the amount to collect in minor units, or `null` for a prepaid order; throws `ShipmentRefusedException` `cod_state_unclear`). `ShipmentRequestAssembler` itself stays private.
+- **A permission check for module pages.** `ModuleAccess::canManage()` is the «Модули» permission; a module's page uses it in its `canAccess()` and names no core page class.
+- **A neutral refusal `bad_input`.** `ShipmentResult::REFUSAL_BAD_INPUT` («Невалидна стойност във формата за товарителница.»): a value of the module's panel (`voucherInput.*`) is not valid. It names no courier and no field.
+- **Texts per courier.** The order block's sentences that named BOX NOW (`shipments.reason.*`, `notify.*`, `auto_cancel.*` and the block's own lines) now say `:courier` and show the name of the order's courier. What is BOX NOW's alone (the SMS line, the locker-order refusal) is shown for `boxnow` only.
+- **What a panel gets.** `$block` now also has `orderId` (string) and `destination`: `['kind' => 'pickup_point'|'address', 'name', 'code', 'address']`, read-only, built while the create form is shown, otherwise `null`. It holds **no** phone and no e-mail; it is not a promise about the rest of `$block`, which stays private.
+- **A label as a link.** A gateway may return `LabelDocument::link($url)` instead of bytes (a courier whose label lives on its own page). The core checks the link in `ShipmentService::label()`: its host must be one of the courier's **allowed hosts** for the stored environment (no user name, no other port); an `http` link is upgraded to `https` **only** for such a host; anything else is refused as `label_unavailable`. The order page's «Етикет» button then sends the browser to the link in the new tab. The link is never logged and never stored. A gateway that returns bytes works exactly as before (BOX NOW is unchanged).
+
+**Compatibility.** A module that asks for `^1.0`–`^1.2` still loads on 1.3; a module that uses an addition of this section asks for `^1.3`.

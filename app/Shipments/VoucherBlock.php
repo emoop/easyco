@@ -97,13 +97,18 @@ final class VoucherBlock
             $why = 'sender_missing';
         }
 
+        $showForm = $isFree && $why === null;
+
         return [
+            // module_api 1.3: what a module's panel may read: the order's id and a read-only destination (never a phone or an e-mail)
+            'orderId' => $orderId,
+            'destination' => $showForm ? $this->destination($orderId) : null,
             'courier' => $code,
             'courierName' => CourierDirectory::label($code),
             'state' => $state,
             'attempt' => $latest?->attempt(),
             'shipment' => $latest === null ? null : $this->shipmentFacts($latest),
-            'showForm' => $isFree && $why === null,
+            'showForm' => $showForm,
             'why' => $why,
             'senderMissing' => $senderData['missing'],
             'sizes' => $this->sizes($code),
@@ -112,6 +117,28 @@ final class VoucherBlock
             'collect' => $isFree && $confirmed ? $this->collect($orderId) : null,
             'history' => $this->history($all),
         ];
+    }
+
+    /**
+     * Where the parcel goes, for a panel to SHOW: an office or locker (its name, its code, its address line) or an address line. No name of a person, no phone, no e-mail.
+     *
+     * @return array{kind: string, name: ?string, code: ?string, address: ?string}|null
+     */
+    private function destination(string $orderId): ?array
+    {
+        $order = $this->orders->findById($orderId);
+
+        if ($order === null) {
+            return null;
+        }
+
+        if ($order->deliveryType() === OrderDeliveryType::PICKUP_POINT) {
+            return ['kind' => 'pickup_point', 'name' => $order->pickupPointName(), 'code' => $order->pickupPointReference(), 'address' => $order->pickupPointAddress()];
+        }
+
+        $line = trim(implode(', ', array_filter([$order->addressLine1(), $order->addressLine2(), trim((string) $order->postalCode().' '.(string) $order->city())], static fn (?string $part): bool => $part !== null && $part !== '')));
+
+        return ['kind' => 'address', 'name' => null, 'code' => null, 'address' => $line === '' ? null : $line];
     }
 
     private function stateOf(?Shipment $shipment): string

@@ -308,7 +308,7 @@ class ModuleMechanismTest extends TestCase
     public function test_with_no_module_installed_the_shop_boots_as_before_and_touches_nothing(): void
     {
         $this->assertSame('1.0.0', config('easyco.version'));
-        $this->assertSame('1.2', config('easyco.module_api'));
+        $this->assertSame('1.3', config('easyco.module_api'));
         $this->assertInstanceOf(ComposerModuleSource::class, $this->app->make(ModuleSource::class));
 
         $queries = 0;

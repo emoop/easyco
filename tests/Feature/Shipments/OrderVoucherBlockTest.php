@@ -212,7 +212,7 @@ class OrderVoucherBlockTest extends TestCase
         $block = $this->block($this->page($orderId));
 
         $this->assertStringContainsString('data-voucher-why="sender_missing"', $block);
-        $this->assertStringContainsString(e(__('shipments.block.sender_missing')), $block);
+        $this->assertStringContainsString(e(\App\Shipments\VoucherMessages::text('shipments.block.sender_missing', 'boxnow')), $block);
         $this->assertStringNotContainsString('data-voucher-form', $block);
     }
 
@@ -232,8 +232,8 @@ class OrderVoucherBlockTest extends TestCase
     {
         $orderId = $this->order();
 
-        $this->page($orderId)->call('createVoucher')->assertNotified(__('shipments.reason.size_missing'));
-        $this->page($orderId)->set('voucherSize', '9')->call('createVoucher')->assertNotified(__('shipments.reason.size_missing'));
+        $this->page($orderId)->call('createVoucher')->assertNotified(\App\Shipments\VoucherMessages::text('shipments.reason.size_missing', 'boxnow'));
+        $this->page($orderId)->set('voucherSize', '9')->call('createVoucher')->assertNotified(\App\Shipments\VoucherMessages::text('shipments.reason.size_missing', 'boxnow'));
 
         $this->assertNull($this->row($orderId));
         $this->assertSame([], $this->gateway->creates);
@@ -244,7 +244,7 @@ class OrderVoucherBlockTest extends TestCase
         $orderId = $this->order();
         $this->gateway->answerCreate(FakeVoucherGateway::created(['1234567890']));
 
-        $page = $this->page($orderId)->set('voucherSize', '3')->call('createVoucher')->assertNotified(__('shipments.notify.created'));
+        $page = $this->page($orderId)->set('voucherSize', '3')->call('createVoucher')->assertNotified(\App\Shipments\VoucherMessages::text('shipments.notify.created', 'boxnow'));
 
         $this->assertSame('created', $this->row($orderId)->state);
         $this->assertSame('1234567890', DB::table('orders')->where('id', $orderId)->value('tracking_number'));
@@ -277,7 +277,7 @@ class OrderVoucherBlockTest extends TestCase
 
         $this->assertSame(1, DB::table('shipments')->where('order_id', $orderId)->count());
         $this->assertCount(1, $this->gateway->creates, 'the courier was asked once');
-        $page->assertNotified(__('shipments.reason.already_live'));
+        $page->assertNotified(\App\Shipments\VoucherMessages::text('shipments.reason.already_live', 'boxnow'));
     }
 
     /** @return array<string, array{string, string}> */
@@ -298,16 +298,16 @@ class OrderVoucherBlockTest extends TestCase
         $orderId = $this->order();
         $this->gateway->answerCreate(ShipmentOutcome::failed($code));
 
-        $page = $this->page($orderId)->set('voucherSize', '1')->call('createVoucher')->assertNotified(__('shipments.notify.failed', ['reason' => __('shipments.reason.'.$key)]));
+        $page = $this->page($orderId)->set('voucherSize', '1')->call('createVoucher')->assertNotified(\App\Shipments\VoucherMessages::text('shipments.notify.failed', 'boxnow', ['reason' => \App\Shipments\VoucherMessages::text('shipments.reason.'.$key, 'boxnow')]));
         $block = $this->block($page);
 
         $this->assertSame('failed', $this->row($orderId)->state);
         $this->assertStringContainsString('data-voucher-state="failed"', $block);
-        $this->assertStringContainsString(e(__('shipments.reason.'.$key)), $block);
+        $this->assertStringContainsString(e(\App\Shipments\VoucherMessages::text('shipments.reason.'.$key, 'boxnow')), $block);
         $this->assertStringContainsString('data-voucher-form', $block, 'a new attempt is offered');
 
         $this->gateway->answerCreate(FakeVoucherGateway::created());
-        $this->page($orderId)->set('voucherSize', '1')->call('createVoucher')->assertNotified(__('shipments.notify.created'));
+        $this->page($orderId)->set('voucherSize', '1')->call('createVoucher')->assertNotified(\App\Shipments\VoucherMessages::text('shipments.notify.created', 'boxnow'));
         $this->assertSame('created', $this->row($orderId)->state);
         $this->assertSame(2, (int) $this->row($orderId)->attempt);
     }
@@ -318,7 +318,7 @@ class OrderVoucherBlockTest extends TestCase
         $bad = $this->order(['phone' => '123']);
         $page = $this->page($bad);
         $this->assertStringContainsString('data-voucher-phone-warning', $this->block($page));
-        $page->set('voucherSize', '2')->call('createVoucher')->assertNotified(__('shipments.reason.phone_invalid'));
+        $page->set('voucherSize', '2')->call('createVoucher')->assertNotified(\App\Shipments\VoucherMessages::text('shipments.reason.phone_invalid', 'boxnow'));
         $this->assertNull($this->row($bad));
 
         // an unclear cash on delivery: two pending payments
@@ -326,11 +326,11 @@ class OrderVoucherBlockTest extends TestCase
         $this->payment($unclear, 'cash_on_delivery', 1000);
         $page = $this->page($unclear);
         $this->assertStringContainsString('data-voucher-collect="unclear"', $this->block($page));
-        $page->set('voucherSize', '2')->call('createVoucher')->assertNotified(__('shipments.reason.cod_state_unclear'));
+        $page->set('voucherSize', '2')->call('createVoucher')->assertNotified(\App\Shipments\VoucherMessages::text('shipments.reason.cod_state_unclear', 'boxnow'));
 
         // a bank transfer that is not paid
         $transfer = $this->order(['method' => 'bank_transfer']);
-        $this->page($transfer)->set('voucherSize', '2')->call('createVoucher')->assertNotified(__('shipments.reason.bank_transfer_unpaid'));
+        $this->page($transfer)->set('voucherSize', '2')->call('createVoucher')->assertNotified(\App\Shipments\VoucherMessages::text('shipments.reason.bank_transfer_unpaid', 'boxnow'));
 
         $this->assertSame([], $this->gateway->creates, 'none of them reached the courier');
         $this->assertSame(0, DB::table('shipments')->count());
@@ -372,7 +372,7 @@ class OrderVoucherBlockTest extends TestCase
         $this->assertStringNotContainsString('resolveVoucher', $block);
 
         // the action called anyway is a friendly «still requesting», not an error and not a lookup
-        $page->callAction('resolveVoucher')->assertNotified(__('shipments.reason.still_requesting'));
+        $page->callAction('resolveVoucher')->assertNotified(\App\Shipments\VoucherMessages::text('shipments.reason.still_requesting', 'boxnow'));
         $this->assertSame([], $this->gateway->finds);
         $this->assertSame('requesting', $this->row($orderId)->state);
     }
@@ -387,7 +387,7 @@ class OrderVoucherBlockTest extends TestCase
         $this->assertStringContainsString('resolveVoucher', $this->block($page));
 
         $this->gateway->answerFind(ShipmentOutcome::ok(200, null, ['5551234567']));
-        $page->callAction('resolveVoucher')->assertNotified(__('shipments.notify.created'));
+        $page->callAction('resolveVoucher')->assertNotified(\App\Shipments\VoucherMessages::text('shipments.notify.created', 'boxnow'));
 
         $this->assertSame('created', $this->row($orderId)->state);
         $this->assertSame('5551234567', DB::table('orders')->where('id', $orderId)->value('tracking_number'));
@@ -397,23 +397,23 @@ class OrderVoucherBlockTest extends TestCase
     {
         $orderId = $this->order();
         $this->gateway->answerCreate(ShipmentOutcome::unknown('timeout'));
-        $page = $this->page($orderId)->set('voucherSize', '2')->call('createVoucher')->assertNotified(__('shipments.notify.unknown'));
+        $page = $this->page($orderId)->set('voucherSize', '2')->call('createVoucher')->assertNotified(\App\Shipments\VoucherMessages::text('shipments.notify.unknown', 'boxnow'));
         $block = $this->block($page);
 
         $this->assertSame('unknown', $this->row($orderId)->state);
         $this->assertStringContainsString('data-voucher-state="unknown"', $block);
-        $this->assertStringContainsString(e(__('shipments.block.unknown_title')), $block);
+        $this->assertStringContainsString(e(\App\Shipments\VoucherMessages::text('shipments.block.unknown_title', 'boxnow')), $block);
         $this->assertStringContainsString('resolveVoucher', $block);
         $this->assertStringNotContainsString('data-voucher-form', $block, 'no second voucher while this one is unclear');
 
         // nothing found: it stays unknown
         $this->gateway->answerFind(ShipmentOutcome::ok(200, null, []));
-        $page->callAction('resolveVoucher')->assertNotified(__('shipments.notify.still_unknown'));
+        $page->callAction('resolveVoucher')->assertNotified(\App\Shipments\VoucherMessages::text('shipments.notify.still_unknown', 'boxnow'));
         $this->assertSame('unknown', $this->row($orderId)->state);
 
         // found
         $this->gateway->answerFind(ShipmentOutcome::ok(200, null, ['7777777777']));
-        $page->callAction('resolveVoucher')->assertNotified(__('shipments.notify.created'));
+        $page->callAction('resolveVoucher')->assertNotified(\App\Shipments\VoucherMessages::text('shipments.notify.created', 'boxnow'));
         $this->assertSame('created', $this->row($orderId)->state);
     }
 
@@ -441,7 +441,7 @@ class OrderVoucherBlockTest extends TestCase
         $this->gateway->answerLabel(ShipmentOutcome::failed(ShipmentError::LABEL_UNAVAILABLE));
 
         $this->get($this->labelUrl($orderId))->assertStatus(409)
-            ->assertSee(__('shipments.notify.label_unavailable', ['reason' => __('shipments.reason.label_unavailable')]));
+            ->assertSee(\App\Shipments\VoucherMessages::text('shipments.notify.label_unavailable', 'boxnow', ['reason' => \App\Shipments\VoucherMessages::text('shipments.reason.label_unavailable', 'boxnow')]));
     }
 
     public function test_cancelling_asks_first_cancels_and_offers_a_new_attempt_for_a_confirmed_order(): void
@@ -455,7 +455,7 @@ class OrderVoucherBlockTest extends TestCase
         $page->mountAction('cancelVoucher')->assertActionMounted('cancelVoucher');
         $this->assertSame([], $this->gateway->cancels, 'the modal asks first: nothing was sent');
 
-        $page->callMountedAction()->assertNotified(__('shipments.notify.cancelled'));
+        $page->callMountedAction()->assertNotified(\App\Shipments\VoucherMessages::text('shipments.notify.cancelled', 'boxnow'));
 
         $this->assertSame('cancelled', $this->row($orderId)->state);
         $this->assertSame('confirmed', $this->statusOf($orderId));
@@ -471,11 +471,11 @@ class OrderVoucherBlockTest extends TestCase
         $page = $this->page($orderId);
 
         $this->gateway->answerCancel(ShipmentOutcome::failed(ShipmentError::CANNOT_CANCEL));
-        $page->callAction('cancelVoucher')->assertNotified(__('shipments.notify.cancel_refused', ['reason' => __('shipments.reason.cannot_cancel')]));
+        $page->callAction('cancelVoucher')->assertNotified(\App\Shipments\VoucherMessages::text('shipments.notify.cancel_refused', 'boxnow', ['reason' => \App\Shipments\VoucherMessages::text('shipments.reason.cannot_cancel', 'boxnow')]));
         $this->assertSame('created', $this->row($orderId)->state);
 
         $this->gateway->answerCancel(ShipmentOutcome::unknown('timeout'));
-        $page->callAction('cancelVoucher')->assertNotified(__('shipments.notify.cancel_pending'));
+        $page->callAction('cancelVoucher')->assertNotified(\App\Shipments\VoucherMessages::text('shipments.notify.cancel_pending', 'boxnow'));
         $this->assertSame('cancel_requested', $this->row($orderId)->state);
 
         $block = $this->block($this->page($orderId));
@@ -570,8 +570,8 @@ class OrderVoucherBlockTest extends TestCase
     {
         \Illuminate\Support\Facades\Log::spy();
 
-        $this->assertSame(__('shipments.reason.generic'), \App\Shipments\VoucherMessages::reason('some_new_code_9'));
-        $this->assertSame(__('shipments.reason.generic'), \App\Shipments\VoucherMessages::reason('Bad Code <script>'));
+        $this->assertSame(\App\Shipments\VoucherMessages::text('shipments.reason.generic', 'boxnow'), \App\Shipments\VoucherMessages::reason('some_new_code_9'));
+        $this->assertSame(\App\Shipments\VoucherMessages::text('shipments.reason.generic', 'boxnow'), \App\Shipments\VoucherMessages::reason('Bad Code <script>'));
 
         \Illuminate\Support\Facades\Log::shouldHaveReceived('warning')->with(\Mockery::any(), ['code' => 'some_new_code_9'])->once();
         \Illuminate\Support\Facades\Log::shouldHaveReceived('warning')->with(\Mockery::any(), ['code' => 'malformed'])->once();

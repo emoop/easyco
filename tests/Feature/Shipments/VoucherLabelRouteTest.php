@@ -179,7 +179,7 @@ class VoucherLabelRouteTest extends TestCase
             $this->shipment($orderId, $state);
         }
 
-        $this->get($this->url($orderId))->assertStatus(409)->assertSee(__('shipments.reason.not_created'));
+        $this->get($this->url($orderId))->assertStatus(409)->assertSee(\App\Shipments\VoucherMessages::text('shipments.reason.not_created', 'boxnow'));
         $this->assertSame([], $this->gateway->labels);
     }
 
@@ -203,7 +203,7 @@ class VoucherLabelRouteTest extends TestCase
         $this->shipment($orderId);
         app(SiteSettingsRepository::class)->set('couriers.boxnow.waybills', 'manual');
 
-        $this->get($this->url($orderId))->assertStatus(409)->assertSee(__('shipments.reason.courier_not_ready'));
+        $this->get($this->url($orderId))->assertStatus(409)->assertSee(\App\Shipments\VoucherMessages::text('shipments.reason.courier_not_ready', 'boxnow'));
         $this->assertSame([], $this->gateway->labels);
     }
 
@@ -217,7 +217,7 @@ class VoucherLabelRouteTest extends TestCase
             $this->gateway->answerLabel($this->pdf($bytes));
             $response = $this->get($this->url($orderId))->assertStatus(502);
             $this->assertStringStartsWith('text/html', (string) $response->headers->get('Content-Type'));
-            $response->assertSee(__('shipments.notify.label_unavailable', ['reason' => __('shipments.reason.label_unavailable')]));
+            $response->assertSee(\App\Shipments\VoucherMessages::text('shipments.notify.label_unavailable', 'boxnow', ['reason' => \App\Shipments\VoucherMessages::text('shipments.reason.label_unavailable', 'boxnow')]));
             $response->assertDontSee('SECRET');
         }
     }
@@ -232,7 +232,7 @@ class VoucherLabelRouteTest extends TestCase
         $this->get($this->url($orderId))->assertStatus(409);
 
         $this->gateway->answerLabel(ShipmentOutcome::failed(ShipmentError::AUTH_FAILED));
-        $this->get($this->url($orderId))->assertStatus(502)->assertSee(__('shipments.reason.auth_failed'));
+        $this->get($this->url($orderId))->assertStatus(502)->assertSee(\App\Shipments\VoucherMessages::text('shipments.reason.auth_failed', 'boxnow'));
     }
 
     public function test_the_page_is_in_the_stores_language(): void
