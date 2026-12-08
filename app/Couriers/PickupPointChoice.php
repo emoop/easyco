@@ -42,7 +42,7 @@ final class PickupPointChoice
      * The snapshot of the chosen point, or null when it cannot be chosen for this method: unknown id, another courier's point, inactive,
      * not offerable, a kind the method does not serve, or a kind other than the one the customer asked for.
      *
-     * @return array{point_id: int, carrier_code: string, external_ref: string, kind: string, name: string, address_line: string, settlement_name: string, postcode: ?string}|null
+     * @return array{point_id: int, carrier_code: string, external_ref: string, kind: string, name: ?string, address_line: ?string, settlement_name: string, postcode: ?string}|null
      */
     public function resolve(string $carrier, ?string $methodId, int $pointId, ?string $claimedKind): ?array
     {
@@ -75,11 +75,19 @@ final class PickupPointChoice
             'carrier_code' => $carrier,
             'external_ref' => (string) $point->external_ref,
             'kind' => (string) $point->kind,
-            'name' => (string) $point->name,
-            'address_line' => (string) $point->address_line,
+            // CHK-fix-1: a point whose name or address is empty in our table is still a valid point (its code identifies it): null, never '' (an order refuses an empty text)
+            'name' => self::textOrNull($point->name),
+            'address_line' => self::textOrNull($point->address_line),
             'settlement_name' => (string) $point->settlement_name,
             'postcode' => $point->postcode === null ? null : (string) $point->postcode,
         ];
+    }
+
+    private static function textOrNull(mixed $value): ?string
+    {
+        $text = trim((string) $value);
+
+        return $text === '' ? null : $text;
     }
 
     /** One row of the method (an unknown id, or one that is not a plain integer, is null). */

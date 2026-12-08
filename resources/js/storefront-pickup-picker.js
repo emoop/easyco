@@ -222,7 +222,7 @@ export function createPickupPicker(host, hooks) {
         pointsBox.hidden = points.length === 0 || chosen !== null;
 
         points.forEach(function (point) {
-            if (needle !== '' && plain(point.name + ' ' + point.address).indexOf(needle) === -1) {
+            if (needle !== '' && plain((point.name || '') + ' ' + (point.address || '')).indexOf(needle) === -1) {
                 return;
             }
 
@@ -245,7 +245,7 @@ export function createPickupPicker(host, hooks) {
                 text.appendChild(el('span', 'sf-pickup-badge', t(point.kind === 'locker' ? 'ck_pick_kind_locker' : 'ck_pick_kind_office')));
             }
 
-            text.appendChild(el('span', 'sf-pickup-point-address', point.address + (point.postcode ? ', ' + point.postcode : '')));
+            text.appendChild(el('span', 'sf-pickup-point-address', (point.address || '') + (point.postcode ? (point.address ? ', ' : '') + point.postcode : '')));
             label.appendChild(radio);
             label.appendChild(text);
             radios.appendChild(label);
@@ -256,7 +256,7 @@ export function createPickupPicker(host, hooks) {
         chosen = point;
         idInput.value = String(point.id);
         pointsBox.hidden = true;
-        summaryText.textContent = t('ck_pick_chosen', { name: point.name, address: point.address });
+        summaryText.textContent = point.address ? t('ck_pick_chosen', { name: point.name, address: point.address }) : point.name;
         summary.hidden = false;
         errorLine.hidden = true;
         errorLine.textContent = '';
