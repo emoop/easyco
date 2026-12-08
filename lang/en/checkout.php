@@ -35,6 +35,7 @@ return [
     'shipping_price_changed' => 'The delivery price has changed. Check the new price and confirm the order again.',
     // COUR-2a: choosing an office or locker from the courier's list (courier-integration-design.md 4.3, 4.5)
     'pickup' => [
+        'choose' => 'Choose an office or locker from the list.',
         'unavailable_choice' => 'The office or locker you chose is no longer available. Please choose another.',
         'unavailable' => 'There are no offices or lockers available for this courier.',
         'bad_request' => 'The request is not valid.',

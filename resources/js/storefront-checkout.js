@@ -208,6 +208,21 @@ function initCheckout(root) {
      * `required`, `aria-required` and the label's asterisk all follow ONE state, so the marker can never disagree with the rule
      * (checkout form v2, section 4). The always-required fields carry their marker in the server-rendered markup.
      */
+    /**
+     * CHK-fix-1: the browser's own check cannot focus a control that is not on screen («An invalid form control ... is not focusable») and then blocks the
+     * submit silently. Whatever state the page was left in, a field the customer cannot see is never `required`; the server validates every field anyway.
+     */
+    function releaseHiddenRequired() {
+        Array.prototype.forEach.call(form.elements, function (input) {
+            if (input.name && input.required && input.type !== 'hidden' && input.offsetParent === null && typeof input.getClientRects === 'function' && input.getClientRects().length === 0) {
+                setRequired(input.name, false);
+            }
+        });
+    }
+
+    // the browser validates BEFORE it fires `submit`: the guard has to run on the button's own click (and so also on Enter, which clicks the default button)
+    placeOrder.addEventListener('click', releaseHiddenRequired, true);
+
     function setRequired(name, on) {
         var input = form.elements[name];
         var label = input && input.id ? root.querySelector('label[for="' + input.id + '"]') : null;
@@ -371,6 +386,11 @@ function initCheckout(root) {
             // the chosen point is no longer offered: forget it and show the list again (the message stands beside the picker)
             if (name === 'pickup_point_id' && picker !== null) {
                 picker.invalidate(text);
+
+                // the message is at the picker: bring the picker into view
+                if (pickerHost !== null && typeof pickerHost.scrollIntoView === 'function') {
+                    pickerHost.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                }
             }
         });
 
@@ -1344,7 +1364,7 @@ function initCheckout(root) {
             },
             onManual: function (on, note) {
                 pickupManual.hidden = ! on;
-                setRequired('pickup_point_address', on && isPickupKind(deliveryKind()));
+                setRequired('pickup_point_address', on && isPickupKind(deliveryKind()) && savedMode !== 'saved');
                 manualNoteLine.textContent = on && note ? note : '';
                 manualNoteLine.hidden = ! (on && note);
                 syncMap();
@@ -1382,7 +1402,8 @@ function initCheckout(root) {
             picker.useFreeText();
         }
         pickupManual.hidden = picker.available() && picker.active();
-        setRequired('pickup_point_address', pickup && ! pickerOn());
+        // CHK-fix-1: required ONLY while the free-text field is on screen (the same state that shows it), never on a field the customer cannot see
+        setRequired('pickup_point_address', pickup && ! pickupManual.hidden && savedMode !== 'saved');
         syncMap();
     }
 
@@ -2210,6 +2231,8 @@ function initCheckout(root) {
 
             return;
         }
+
+        releaseHiddenRequired();
 
         if (! form.checkValidity()) {
             form.reportValidity();

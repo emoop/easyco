@@ -229,7 +229,10 @@ class CheckoutController extends Controller
                     : null;
 
                 if ($pickupPoint === null) {
-                    throw ValidationException::withMessages(['pickup_point_id' => [__('checkout.pickup.unavailable_choice')]]);
+                    // nothing was chosen at all (no id, no typed text): say so at the picker; an id that cannot be used is «not available any more»
+                    $nothingChosen = ! isset($validated['pickup_point_id']) && trim((string) ($validated['pickup_point_address'] ?? '')) === '';
+
+                    throw ValidationException::withMessages(['pickup_point_id' => [__($nothingChosen ? 'checkout.pickup.choose' : 'checkout.pickup.unavailable_choice')]]);
                 }
 
                 // What the order records about the point is OURS, read from our table just now; the courier's code is the method's.
@@ -519,6 +522,16 @@ class CheckoutController extends Controller
     // the claim and the live cart are checked against it.
 
     /**
+     * The method has a list of the courier's points and the page did not switch to the free-text field: the customer chooses a point (its id), they do not type
+     * one, so the free-text field is not asked for (a missing choice is answered at the picker, field `pickup_point_id`).
+     */
+    private function listApplies(): bool
+    {
+        return $this->pickupChoice->pickerCarrier(request()->input('shipping_method_id')) !== null
+            && ! filter_var(request()->input('pickup_point_manual'), FILTER_VALIDATE_BOOLEAN);
+    }
+
+    /**
      * The address fields are only required when NO address_id is given.
      *
      * NOTE ON prohibited_with: verified against this project's actual
@@ -597,7 +610,7 @@ class CheckoutController extends Controller
             // the page showed the free-text field instead (the courier is off, has no points, or a list failed to load): today's behaviour for it.
             'pickup_point_id' => ['nullable', 'prohibited_if:delivery_type,street_address', 'string', 'regex:/^\d{1,18}$/D'],
             'pickup_point_manual' => ['nullable', 'prohibited_if:delivery_type,street_address', 'boolean'],
-            'pickup_point_address' => [\Illuminate\Validation\Rule::requiredIf(fn (): bool => request()->input('delivery_type') === 'pickup_point' && trim((string) request()->input('pickup_point_id', '')) === ''), 'nullable', 'prohibited_if:delivery_type,street_address', 'string', 'max:255', new PlainText()],
+            'pickup_point_address' => [\Illuminate\Validation\Rule::requiredIf(fn (): bool => request()->input('delivery_type') === 'pickup_point' && trim((string) request()->input('pickup_point_id', '')) === '' && ! $this->listApplies()), 'nullable', 'prohibited_if:delivery_type,street_address', 'string', 'max:255', new PlainText()],
             'settlement' => ['required_if:delivery_type,pickup_point', 'prohibited_if:delivery_type,street_address', 'string', 'max:255', new PlainText()],
             // The KIND of the pickup point (stage 5g-2a, design 9.3.6): office | locker, OPTIONAL in this stage (a pickup order with none is
             // priced as "kind unspecified", never cheaper than a stated kind). Today a CLAIM, read once through PickupKindSource.

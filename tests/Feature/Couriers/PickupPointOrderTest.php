@@ -203,6 +203,73 @@ class PickupPointOrderTest extends TestCase
         $this->assertSame('4002', DB::table('order_pickup_points')->where('order_id', $orderId)->value('postcode'));
     }
 
+    // --- CHK-fix-1: a point with no address, a missing choice, no `required` on a hidden input ---------------------------------------------
+
+    public function test_an_office_with_no_address_and_no_name_still_places_the_order_with_its_code(): void
+    {
+        $cartId = $this->cart();
+        $id = $this->method('Locker with list', 'boxnow');
+        $pointId = $this->point('boxnow', 'locker', ['external_ref' => 'NOADDR-1', 'name' => '', 'address_line' => '']);
+        $quoted = $this->quote();
+
+        $this->postJson('/api/checkout', $this->payload($cartId, $quoted, $id, ['pickup_point_id' => (string) $pointId]))
+            ->assertStatus(201)
+            ->assertJsonPath('order.pickup_point_reference', 'NOADDR-1')
+            ->assertJsonPath('order.pickup_point_address', null)
+            ->assertJsonPath('order.pickup_point_name', null)
+            ->assertJsonPath('order.settlement', 'Пловдив');
+
+        $snapshot = (array) DB::table('order_pickup_points')->first();
+        $this->assertSame('NOADDR-1', $snapshot['external_ref']);
+        $this->assertNull($snapshot['address_line']);
+        $this->assertSame(1, DB::table('orders')->count());
+    }
+
+    public function test_no_point_chosen_is_a_visible_error_at_the_picker_not_on_the_hidden_text_field(): void
+    {
+        $cartId = $this->cart();
+        $id = $this->method('Locker with list', 'boxnow');
+        $this->point();
+        $quoted = $this->quote();
+
+        $response = $this->postJson('/api/checkout', $this->payload($cartId, $quoted, $id))->assertStatus(422);
+
+        $response->assertJsonValidationErrors('pickup_point_id')->assertJsonMissingValidationErrors('pickup_point_address');
+        $this->assertSame('Изберете офис или автомат от списъка.', $response->json('errors.pickup_point_id.0'));
+        $this->assertSame(0, DB::table('orders')->count());
+
+        app(SiteSettingsRepository::class)->set('site.locale', 'en');
+        $this->assertSame('Choose an office or locker from the list.', __('checkout.pickup.choose', [], 'en'));
+    }
+
+    public function test_the_free_text_field_is_still_asked_for_when_the_page_showed_it(): void
+    {
+        $cartId = $this->cart();
+        $id = $this->method('Locker with list', 'boxnow');
+        $this->point();
+        $quoted = $this->quote();
+
+        $this->postJson('/api/checkout', $this->payload($cartId, $quoted, $id, ['pickup_point_manual' => true]))
+            ->assertStatus(422)->assertJsonValidationErrors('pickup_point_address');
+    }
+
+    public function test_the_checkout_markup_never_puts_required_on_a_hidden_input(): void
+    {
+        $html = $this->get('/checkout')->assertOk()->getContent();
+
+        preg_match_all('/<input[^>]*>/i', $html, $inputs);
+        $this->assertNotEmpty($inputs[0]);
+
+        foreach ($inputs[0] as $input) {
+            if (preg_match('/type="hidden"/i', $input)) {
+                $this->assertDoesNotMatchRegularExpression('/\srequired[\s>=\/]/i', $input, 'a hidden input cannot be filled in: '.$input);
+            }
+            if (str_contains($input, 'name="pickup_point_address"') || str_contains($input, 'name="pickup_point_id"')) {
+                $this->assertDoesNotMatchRegularExpression('/\srequired[\s>=\/]/i', $input, 'the pick-up fields get their requirement from the script, only while shown: '.$input);
+            }
+        }
+    }
+
     public function test_a_replay_of_the_same_order_does_not_write_a_second_snapshot(): void
     {
         $cartId = $this->cart();
