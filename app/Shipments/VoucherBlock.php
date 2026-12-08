@@ -66,8 +66,22 @@ final class VoucherBlock
      */
     public function appliesTo(?string $storedCourier, ?string $deliveryType, string $orderId): bool
     {
-        return $this->courierFor($storedCourier) !== null
-            && ($deliveryType !== OrderDeliveryType::STREET_ADDRESS->value || $this->shipments->findLiveByOrderId($orderId) !== null);
+        $code = $this->courierFor($storedCourier);
+
+        return $code !== null
+            && ($deliveryType !== OrderDeliveryType::STREET_ADDRESS->value || $this->addressCapable($code) || $this->shipments->findLiveByOrderId($orderId) !== null);
+    }
+
+    /**
+     * module_api 1.4: a booted module declared an assembler for this courier that builds address waybills too (ModulePoints::ADDRESS_ORDERS), and both points are
+     * usable now (module active, feature licensed). Nothing else makes a street-address order offer a new voucher: BOX NOW and every courier without such a module
+     * are as before.
+     */
+    private function addressCapable(string $code): bool
+    {
+        return $this->points !== null
+            && $this->points->usable(ModulePoints::ASSEMBLER, $code)
+            && $this->points->usable(ModulePoints::ADDRESS_ORDERS, $code);
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace App\Shipments;
 
+use App\Services\ActivityLogger;
 use EasyCo\Modules\ModulePoints;
 use EasyCo\Order\Order;
 use EasyCo\Shipping\Carrier\CarrierRegistration;
@@ -51,10 +52,25 @@ final class ShipmentAssemblers
                 throw $refusal;
             } catch (Throwable $e) {
                 $this->log?->error('A module\'s shipment assembler for "'.$carrierCode.'" failed and the core\'s was used: '.$e::class);
+                $this->journalFailure($order, $carrierCode, $e);
             }
         }
 
         return $this->default->assemble($order, $carrierCode, $sizeCode, $originRef, $sender, $prefix, $input);
+    }
+
+    /**
+     * One journal entry per fallback (MOD-7b): the module's code, the carrier, the order and the exception CLASS. Never the message (it may hold anything the
+     * module put in it), a payload or a credential. The journal must never break the create: its own failure is swallowed.
+     */
+    private function journalFailure(Order $order, string $carrierCode, Throwable $e): void
+    {
+        try {
+            $module = $this->points->moduleOf(ModulePoints::ASSEMBLER, $carrierCode) ?? 'unknown';
+            $this->container->make(ActivityLogger::class)->logFieldChanged('order', (string) $order->id(), 'module_assembler_failed', null, 'module='.$module.'; carrier='.$carrierCode.'; exception='.$e::class);
+        } catch (Throwable) {
+            // nothing: the fallback is what matters
+        }
     }
 
     private function moduleAssembler(string $carrierCode): ?ShipmentDraftAssembler

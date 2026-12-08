@@ -26,6 +26,9 @@ final class PointsProvider extends ServiceProvider
     /** The courier code X1 adds `label` to (null = X1 not used). */
     public static ?string $capabilityFor = null;
 
+    /** module_api 1.4: also declare ModulePoints::ADDRESS_ORDERS for the courier. */
+    public static bool $addressOrders = false;
+
     public static int $assembled = 0;
 
     /** @var array<string, mixed> */
@@ -39,6 +42,7 @@ final class PointsProvider extends ServiceProvider
         self::$capabilityFor = null;
         self::$assembled = 0;
         self::$lastInput = [];
+        self::$addressOrders = false;
     }
 
     public function register(): void
@@ -53,6 +57,10 @@ final class PointsProvider extends ServiceProvider
         $points = $this->app->make(ModulePoints::class);
         $points->provide('fake-module', ModulePoints::ASSEMBLER, self::$courier, 'things.make');
         $points->provide('fake-module', ModulePoints::PANEL, self::$courier, 'things.make');
+
+        if (self::$addressOrders) {
+            $points->provide('fake-module', ModulePoints::ADDRESS_ORDERS, self::$courier, 'things.make'); // 1.4
+        }
 
         Hook::filter('shipping.method.form_fields', static fn (array $fields): array => [...$fields, TextInput::make('fake_module_field')]); // X5 slot
     }
