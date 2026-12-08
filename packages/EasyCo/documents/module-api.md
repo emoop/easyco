@@ -1,6 +1,6 @@
 # Module API
 
-*(MOD-1, extended in MOD-2 (1.1), MOD-4 (1.2) and MOD-7a (1.3); the design is `paid-modules-design.md` §1.3, §4.4. This file is generic: it names no module.)*
+*(MOD-1, extended in MOD-2 (1.1), MOD-4 (1.2), MOD-7a (1.3) and MOD-7b (1.4); the design is `paid-modules-design.md` §1.3, §4.4. This file is generic: it names no module.)*
 
 A **module** is a composer package of type `easyco-module` that plugs into the core through a manifest (`EasyCo\Modules\ModuleManifest`). This file lists **every class a module may rely on**. Anything not listed here is **private to the core**, whatever its visibility: it may change or disappear in any release, and a module that uses it has no claim.
 
@@ -11,7 +11,7 @@ The core states its module API version in `config/easyco.php`:
 | Key | Meaning |
 |---|---|
 | `version` | the core's own release (`1.0.0`) |
-| `module_api` | the version of **this file** (`1.3`) |
+| `module_api` | the version of **this file** (`1.4`) |
 
 A module's manifest says which range of `module_api` it works with (`requiresModuleApi()`: `^1.0`, `~1.2` or an exact `1.0`). At boot the core registers the module only when the range fits; otherwise the module is **incompatible** and nothing of it is registered (one log line; the «Модули» page, MOD-3, says why).
 
@@ -300,6 +300,9 @@ App\Couriers\PickupPointLists::points
 App\Couriers\PickupPointLists::one
 App\Modules\ModuleAccess
 App\Modules\ModuleAccess::canManage
+# --- 1.4 (MOD-7b): an assembler that also builds address waybills ---
+EasyCo\Modules\ModulePoints::ADDRESS_ORDERS
+
 # --- Hooks ---
 EasyCo\Extensibility\HookRegistry
 EasyCo\Extensibility\HookRegistry::addAction
@@ -372,3 +375,19 @@ All of them are **minor** additions (nothing that a `^1.0`, `^1.1` or `^1.2` mod
 - **A label as a link.** A gateway may return `LabelDocument::link($url)` instead of bytes (a courier whose label lives on its own page). The core checks the link in `ShipmentService::label()`: its host must be one of the courier's **allowed hosts** for the stored environment (no user name, no other port); an `http` link is upgraded to `https` **only** for such a host; anything else is refused as `label_unavailable`. The order page's «Етикет» button then sends the browser to the link in the new tab. The link is never logged and never stored. A gateway that returns bytes works exactly as before (BOX NOW is unchanged).
 
 **Compatibility.** A module that asks for `^1.0`–`^1.2` still loads on 1.3; a module that uses an addition of this section asks for `^1.3`.
+
+## 7. Additions of 1.4 (MOD-7b)
+
+A **minor** addition: nothing that a `^1.0`–`^1.3` module relies on changed, and a module that does not use it behaves exactly as before.
+
+- **`ModulePoints::ADDRESS_ORDERS` (`'address_orders'`).** A module whose assembler (X2) can build a waybill for a **street-address** order, not only for an office or a locker, declares it next to X2, with the same feature:
+
+  ```php
+  $points->provide('courier-pro', ModulePoints::ASSEMBLER, 'econt', 'waybills.create');
+  $points->provide('courier-pro', ModulePoints::ADDRESS_ORDERS, 'econt', 'waybills.create'); // 1.4
+  ```
+
+  The order page then offers the courier's one-click panel (X3, or the size buttons) for an address order **that has no live voucher yet**, while both points are usable (module active, feature licensed). Without the declaration, or while the module is off, incompatible or unlicensed, an address order shows the block only once a voucher is live on it (to print or cancel it), exactly as before. Printing and cancelling never depend on it. BOX NOW and any courier without such a module are unchanged.
+- **A failing module assembler is journalled.** When a module's assembler throws something other than a refusal (X2 above), the core still falls back to its own assembler and now also writes **one** admin-journal entry (entity `order`, field `module_assembler_failed`): the module's code, the carrier code and the exception **class**. Never the message, a payload or a credential. (The journal obeys the shop's «activity log» switch.)
+
+**Compatibility.** A module that asks for `^1.0`–`^1.3` still loads on 1.4; a module that declares `ADDRESS_ORDERS` asks for `^1.4`.
