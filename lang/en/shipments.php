@@ -124,7 +124,7 @@ return [
         'bad_size' => 'The compartment size is not valid. Pick one of the offered sizes.',
         'bad_input' => 'A value in the waybill form is not valid.',
         'size_missing' => 'Pick a compartment size.',
-        'sender_missing' => 'Sender details are missing — set them in Couriers → :courier.',
+        'sender_missing' => 'Sender details are missing (office or address, name and phone) — set them in the sender settings for :courier.',
         'already_live' => 'This order already has a voucher. Reload the page to see it.',
         'shipment_not_found' => 'The voucher was not found. Reload the page.',
         'not_unknown' => 'This voucher is no longer in an unclear state. Reload the page.',
