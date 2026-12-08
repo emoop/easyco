@@ -576,7 +576,9 @@ final class CheckoutOrchestrator
             addressLine1: $address->addressLine1(),
             addressLine2: $address->addressLine2(),
             // COUR-2a.6: the ORDER records what the request said (as before); only the saved ADDRESS is stored under the courier's code
-            carrierCode: $input->carrierCode ?? $address->carrierCode(),
+            // COUR-fix-2: a street-address order has no client-supplied courier (the request forbids it); it is the chosen method's own
+            // courier (the method row's `carrier_code`, canonical), or null for a method without one. Never the client's word.
+            carrierCode: $input->carrierCode ?? $address->carrierCode() ?? $this->addressOrderCourier($address, $selection),
             pickupPointReference: $address->pickupPointReference(),
             settlement: $address->settlement(),
             pickupPointName: $address->pickupPointName(),
@@ -804,5 +806,15 @@ final class CheckoutOrchestrator
     private function noteFor(CheckoutInput $input): ?string
     {
         return $input->customerNote === null || trim($input->customerNote) === '' ? null : $input->customerNote;
+    }
+
+    /** COUR-fix-2: the courier of an ADDRESS order = the chosen method's courier (canonical code); null for a pickup point or a method without one. */
+    private function addressOrderCourier(Address $address, ShippingSelection $selection): ?string
+    {
+        if ($address->deliveryType()->value !== 'street_address' || $selection->integrationCarrier === null || trim($selection->integrationCarrier) === '') {
+            return null;
+        }
+
+        return app(\App\Couriers\CourierDirectory::class)->canonicalCode($selection->integrationCarrier);
     }
 }

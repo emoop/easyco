@@ -137,6 +137,7 @@ final class CheckoutShippingResolver
             $quote->kind,
             $offers->zoneId,
             $offers->pricingHash,
+            $quote->integrationCarrier,
         );
     }
 }
