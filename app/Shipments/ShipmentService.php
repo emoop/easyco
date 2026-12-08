@@ -94,6 +94,19 @@ final class ShipmentService
      */
     public function create(string $orderId, string $carrierCode, string $sizeCode, ?string $originRef = null, array $sender = [], ?int $staffId = null, array $input = []): ShipmentResult
     {
+        $result = $this->attemptCreate($orderId, $carrierCode, $sizeCode, $originRef, $sender, $staffId, $input);
+
+        // COUR-fix-1: a refusal is never silent. ONE line with the carrier, the order id and the closed reason: no credential, no name, no phone, no courier text.
+        if ($result->isRefused()) {
+            Log::warning('Shipment create refused.', ['carrier' => $carrierCode, 'order_id' => $orderId, 'reason' => $result->code]);
+        }
+
+        return $result;
+    }
+
+    /** @param  array<string, mixed>  $sender @param  array<string, mixed>  $input */
+    private function attemptCreate(string $orderId, string $carrierCode, string $sizeCode, ?string $originRef, array $sender, ?int $staffId, array $input): ShipmentResult
+    {
         try {
             $live = $this->shipments->findLiveByOrderId($orderId);
 
