@@ -27,6 +27,8 @@ final class ShippingSelection
         // since the shipping was resolved.
         public readonly string $zoneId = '',
         public readonly string $pricingHash = '',
+        // COUR-fix-2: the courier the method row names (its `carrier_code`), or null: what an address order is recorded under, server-side only
+        public readonly ?string $integrationCarrier = null,
     ) {
     }
 
