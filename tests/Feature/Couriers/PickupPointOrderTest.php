@@ -249,8 +249,9 @@ class PickupPointOrderTest extends TestCase
         $this->point();
         $quoted = $this->quote();
 
+        // SEC-1: while the list applies the typed path is closed: the picker is what is asked for
         $this->postJson('/api/checkout', $this->payload($cartId, $quoted, $id, ['pickup_point_manual' => true]))
-            ->assertStatus(422)->assertJsonValidationErrors('pickup_point_address');
+            ->assertStatus(422)->assertJsonValidationErrors('pickup_point_id');
     }
 
     public function test_the_checkout_markup_never_puts_required_on_a_hidden_input(): void
@@ -365,9 +366,13 @@ class PickupPointOrderTest extends TestCase
 
         $this->assertRefused($cartId, $this->postJson('/api/checkout', $this->payload($cartId, $quoted, $id, ['pickup_point_address' => 'Somewhere I typed'])));
 
-        // the page fell back to the free-text field (a list did not load, or the customer chose it): today's behaviour
+        // SEC-1: the typed path is closed while the list applies (a client cannot switch the picker off)
+        $this->assertRefused($cartId, $this->postJson('/api/checkout', $this->payload($cartId, $quoted, $id, ['pickup_point_manual' => true, 'pickup_point_address' => 'Somewhere I typed'])));
+
+        // ... and it is open when the list is genuinely unavailable (the courier switched off): the courier is the METHOD's
+        app(SiteSettingsRepository::class)->set('couriers.boxnow.enabled', '0');
         $this->postJson('/api/checkout', $this->payload($cartId, $quoted, $id, ['pickup_point_manual' => true, 'pickup_point_address' => 'Somewhere I typed']))
-            ->assertStatus(201)->assertJsonPath('order.pickup_point_address', 'Somewhere I typed')->assertJsonPath('order.pickup_point_reference', null)->assertJsonPath('order.carrier_code', 'BOX NOW');
+            ->assertStatus(201)->assertJsonPath('order.pickup_point_address', 'Somewhere I typed')->assertJsonPath('order.pickup_point_reference', null)->assertJsonPath('order.carrier_code', 'boxnow');
         $this->assertSame(0, DB::table('order_pickup_points')->count(), 'a described point has no snapshot');
     }
 

@@ -66,7 +66,9 @@ class CourierNameDisplayTest extends TestCase
     #[DataProvider('stored')]
     public function test_the_admin_order_view_shows_the_name_and_the_stored_text_is_not_rewritten(string $stored, string $bg, string $en): void
     {
-        $orderId = (string) $this->checkout($this->pickupFields(['carrier_code' => $stored]))->assertStatus(201)->json('order.id');
+        $orderId = (string) $this->checkout($this->pickupFields())->assertStatus(201)->json('order.id');
+        // SEC-1: a checkout no longer stores the client's courier, so the stored value this test is about is put in place directly
+        DB::table('orders')->where('id', $orderId)->update(['carrier_code' => trim($stored, " \t\n\r\0\x0B\u{00A0}")]);
         $this->actingAsAdministrator();
         $this->app->forgetScopedInstances();
         app()->setLocale('bg');   // the panel's language; the name follows it

@@ -56,7 +56,7 @@ final class ShipmentRequestAssembler implements ShipmentDraftAssembler
         }
 
         $country = $order->country();
-        $settlement = $this->text($order->settlement()) ?? $this->text($point->settlement_name) ?? $this->text($order->city());
+        $settlement = $this->text($point->settlement_name) ?? $this->text($order->settlement()) ?? $this->text($order->city());
 
         if ($country === null || $settlement === null) {
             throw new ShipmentRefusedException(ShipmentResult::REFUSAL_ORDER_INCOMPLETE);

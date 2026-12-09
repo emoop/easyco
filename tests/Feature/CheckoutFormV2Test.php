@@ -200,7 +200,8 @@ class CheckoutFormV2Test extends TestCase
         $component = $this->deliveryDialog($orderId);
         $this->assertSame('Speedy office', $this->deliveryState($component)['point_text']);
         $component->fillForm(['point_text' => 'Econt locker, Mall'])->callMountedAction()->assertHasNoFormErrors();
-        $this->assertSame([null, 'Econt locker, Mall', 'econt'], [DB::table('orders')->value('pickup_point_reference'), DB::table('orders')->value('pickup_point_address'), DB::table('orders')->value('carrier_code')]);
+        // SEC-1: the order's courier was set by the SERVER at checkout (this method names none: 'other'), and an edit of the text keeps it
+        $this->assertSame([null, 'Econt locker, Mall', 'other'], [DB::table('orders')->value('pickup_point_reference'), DB::table('orders')->value('pickup_point_address'), DB::table('orders')->value('carrier_code')]);
 
         // The action closed after saving: mount it again for the refusal.
         $this->deliveryDialog($orderId)->fillForm(['point_text' => ''])->callMountedAction()->assertHasFormErrors();

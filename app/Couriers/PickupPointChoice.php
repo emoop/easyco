@@ -29,6 +29,35 @@ final class PickupPointChoice
         return is_string($carrier) && $carrier !== '' && $this->offerable->hasAny($carrier) ? $carrier : null;
     }
 
+    /**
+     * SEC-1: what the SERVER knows about a pickup order whose point is typed (no list applies). A claim of the client is never read:
+     * The courier is the method's, never the client's. A method WITH a courier code: the kind is the method's too when it serves exactly one;
+     * when it serves several it stays UNSTATED, which the rate calculator never prices cheaper than a stated one (the most expensive kind the
+     * method serves). A method WITHOUT a courier code (the merchant handles these orders by hand): the courier is the merchant's own label for the
+     * method, else 'other' (the Address and Order domain refuse an empty courier on a pickup point, so NULL is not possible), and there is NO
+     * 'kind' key: the kind the customer chose is stored and priced as it was, quote and checkout agree.
+     *
+     * @return array{carrier_code: string, kind?: ?string}
+     */
+    public function typedPointFacts(?string $methodId): array
+    {
+        $row = $this->method($methodId);
+
+        if ($row === null || ! is_string($row->carrier_code) || $row->carrier_code === '') {
+            $label = $row !== null && is_string($row->courier) ? trim($row->courier) : '';
+
+            return ['carrier_code' => $label !== '' ? mb_substr($label, 0, 100) : 'other'];
+        }
+
+        $served = ShippingMethod::servedKindsFor(
+            $row->delivery_type === null ? null : ShippingDeliveryType::tryFrom((string) $row->delivery_type),
+            ShippingDestinationScope::tryFrom((string) $row->destination_scope) ?? ShippingDestinationScope::ADDRESS,
+        );
+        $pickupKinds = array_values(array_filter($served, static fn (ShippingDeliveryType $kind): bool => in_array($kind, ShippingDeliveryType::pickupKinds(), true)));
+
+        return ['carrier_code' => (string) $row->carrier_code, 'kind' => count($pickupKinds) === 1 ? $pickupKinds[0]->value : null];
+    }
+
     /** @var array<string, bool> */
     private array $lists = [];
 
@@ -97,7 +126,7 @@ final class PickupPointChoice
             return null;
         }
 
-        return DB::table('shipping_methods')->where('id', (int) $methodId)->where('is_active', 1)->first(['carrier_code', 'delivery_type', 'destination_scope']);
+        return DB::table('shipping_methods')->where('id', (int) $methodId)->where('is_active', 1)->first(['carrier_code', 'courier', 'delivery_type', 'destination_scope']);
     }
 
     /** Removes an order's point snapshot, when an edit moved the order away from it (called INSIDE the edit transaction). */
