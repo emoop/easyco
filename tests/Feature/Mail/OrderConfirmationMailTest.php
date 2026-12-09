@@ -457,17 +457,28 @@ First: {{ customer_first_name }}
         $this->assertCount(0, $this->sent());
     }
 
-    /** An order for a pick-up point whose `carrier_code` is exactly what the request names (typed point: the order keeps the request's own value). */
+    /**
+     * An order for a pick-up point whose `carrier_code` is exactly `$carrier`. SEC-1: a checkout no longer stores the client's courier for a typed
+     * point, so the stored value (an older order, or one placed through the list) is put on the order directly, and the queued mail is then built.
+     */
     private function placePickupMailOrder(string $carrier, string $point = 'Office Test 1'): void
     {
         $item = $this->mailVariation('Blue Shirt', '10.00', 20);
         $cartId = (string) $this->postJson('/api/cart/lines', ['variation_id' => $item['variationId'], 'quantity' => 1])->assertStatus(201)->json('cart_id');
 
-        $this->postJson('/api/checkout', array_merge([
+        Bus::fake([SendMailJob::class]);
+
+        $orderId = $this->postJson('/api/checkout', array_merge([
             'cart_id' => $cartId, 'email' => 'buyer@example.com', 'recipient_first_name' => 'Guest', 'recipient_last_name' => 'Buyer', 'phone' => '+359888000000',
             'payment_method' => 'cash_on_delivery', 'delivery_type' => 'pickup_point', 'country' => 'BG', 'carrier_code' => $carrier,
             'pickup_point_address' => $point, 'settlement' => 'Харманли',
-        ], $this->shippingPayload(true)))->assertStatus(201);
+        ], $this->shippingPayload(true)))->assertStatus(201)->json('order.id');
+
+        DB::table('orders')->where('id', $orderId)->update(['carrier_code' => $carrier]);
+
+        foreach ($this->logRows() as $row) {
+            $this->runJob((int) $row->id);
+        }
     }
 
     /** @return array<string, array{0: string, 1: string, 2: string}> stored carrier, what the mail shows, what it must not show */

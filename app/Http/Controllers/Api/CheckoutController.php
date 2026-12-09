@@ -223,7 +223,9 @@ class CheckoutController extends Controller
         if (($validated['delivery_type'] ?? null) === 'pickup_point' && ! isset($validated['address_id'])) {
             $carrier = $this->pickupChoice->pickerCarrier($validated['shipping_method_id'] ?? null);
 
-            if ($carrier !== null && ! (($validated['pickup_point_manual'] ?? false) && ! isset($validated['pickup_point_id']))) {
+            // SEC-1: while the list applies (the courier is on and has points) a typed point is NOT accepted: the picker must be answered.
+            // `pickup_point_manual` is honoured only when the list is genuinely unavailable (the branch below).
+            if ($carrier !== null) {
                 $pickupPoint = isset($validated['pickup_point_id'])
                     ? $this->pickupChoice->resolve($carrier, $validated['shipping_method_id'] ?? null, (int) $validated['pickup_point_id'], $validated['pickup_point_kind'] ?? null)
                     : null;
@@ -241,11 +243,25 @@ class CheckoutController extends Controller
                 $validated['pickup_point_name'] = $pickupPoint['name'];
                 $validated['pickup_point_address'] = $pickupPoint['address_line'];
                 $validated['pickup_point_kind'] = $pickupPoint['kind'];
-                $validated['settlement'] = $validated['settlement'] ?? $pickupPoint['settlement_name'];
+                // SEC-1: the settlement is the POINT's (our table), never the client's: shipping is priced for it, and a quote taken for
+                // another settlement is refused by the shipping resolver (method unavailable / price changed).
+                $validated['settlement'] = $pickupPoint['settlement_name'];
             } elseif ($carrier === null && trim((string) ($validated['pickup_point_address'] ?? '')) === '') {
                 // COUR-2a.1: no list applies (the courier is off, its points are gone, or the method has none) and nothing was typed: an id alone
                 // never places an order without a point. The page re-quotes and shows the free-text field.
                 throw ValidationException::withMessages(['pickup_point_id' => [__('checkout.pickup.unavailable_choice')]]);
+            }
+
+            // SEC-1: a typed point (no list applies): the courier is the method's, never the client's; for a method WITH a courier code the kind
+            // is the method's too (unspecified when it serves several, priced as the dearest). A method without a courier code keeps the kind the
+            // customer chose (quote and checkout agree). What the customer typed stays only in the free text.
+            if ($pickupPoint === null) {
+                $facts = $this->pickupChoice->typedPointFacts($validated['shipping_method_id'] ?? null);
+                $validated['carrier_code'] = $facts['carrier_code'];
+
+                if (array_key_exists('kind', $facts)) {
+                    $validated['pickup_point_kind'] = $facts['kind'];
+                }
             }
         }
 
@@ -527,8 +543,8 @@ class CheckoutController extends Controller
      */
     private function listApplies(): bool
     {
-        return $this->pickupChoice->pickerCarrier(request()->input('shipping_method_id')) !== null
-            && ! filter_var(request()->input('pickup_point_manual'), FILTER_VALIDATE_BOOLEAN);
+        // SEC-1: `pickup_point_manual` no longer switches the list off: while it applies, the picker is what is answered
+        return $this->pickupChoice->pickerCarrier(request()->input('shipping_method_id')) !== null;
     }
 
     /**

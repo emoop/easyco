@@ -277,7 +277,7 @@ class OrderAnonymisationTest extends TestCase
         $p = DB::table('orders')->where('id', $pickup)->first();
         $this->assertSame('Анонимизиран', $p->pickup_point_address, 'a pick-up point keeps one description: the database requires it');
         $this->assertNull($p->pickup_point_reference);
-        $this->assertSame('econt', $p->carrier_code);
+        $this->assertSame('other', $p->carrier_code); // SEC-1: the server's courier for a typed point of a method with no courier code (the client's 'econt' is not stored); anonymisation leaves it
 
         $snapshot = DB::table('order_placement_snapshots')->where('order_id', $street)->first();
         $this->assertSame(['Анонимизиран', null, null], [$snapshot->phone, $snapshot->address_line_1, $snapshot->customer_note]);

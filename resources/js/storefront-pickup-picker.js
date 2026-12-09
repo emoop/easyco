@@ -89,21 +89,26 @@ export function createPickupPicker(host, hooks) {
     summary.appendChild(summaryText);
     summary.appendChild(change);
 
-    var manualButton = el('button', 'sf-link-button sf-pickup-manual', t('ck_pick_manual'));
+    // SEC-1: there is NO «I cannot find the office, I will type the address» button here. This picker is shown only while the courier's list applies,
+    // and then the server refuses a typed point; the free-text field is shown by the page itself when the list is genuinely unavailable.
     var backButton = el('button', 'sf-link-button sf-pickup-back', t('ck_pick_back'));
     var errorLine = el('p', 'sf-field-error');
+    var retryButton = el('button', 'sf-link-button sf-pickup-retry', t('ck_pick_retry'));
+    var loadError = false;    // SEC-1: the error shown is "the list did not load" (cleared by a new load), not a server refusal
 
-    manualButton.setAttribute('type', 'button');
     backButton.setAttribute('type', 'button');
     errorLine.setAttribute('id', 'sf-err-pickup_point_id');
     errorLine.setAttribute('data-sf-error-for', 'pickup_point_id');
     errorLine.hidden = true;
+    retryButton.setAttribute('type', 'button');
+    retryButton.setAttribute('data-sf-picker-retry', '');
+    retryButton.hidden = true;
 
     wrap.appendChild(status);
     wrap.appendChild(pointsBox);
     wrap.appendChild(summary);
     wrap.appendChild(errorLine);
-    wrap.appendChild(manualButton);
+    wrap.appendChild(retryButton);
     wrap.appendChild(idInput);
     host.appendChild(wrap);
     host.hidden = true;
@@ -150,14 +155,20 @@ export function createPickupPicker(host, hooks) {
         clearPoint(true);
         errorLine.hidden = true;
         errorLine.textContent = '';
+        retryButton.hidden = true;
+        loadError = false;
     }
 
     var manualNote = '';
 
     function failed() {
-        // the list could not be read: the free-text field takes over, and says why
-        manualNote = t('ck_pick_failed');
-        setManual(true);
+        // SEC-1: the list could not be read. The server accepts no typed point while the courier's list applies, so there is no silent
+        // fall-back to the free-text field: the error stands at the picker with a button to try again.
+        loadError = true;
+        say('');
+        errorLine.textContent = t('ck_pick_failed');
+        errorLine.hidden = false;
+        retryButton.hidden = false;
     }
 
     function setManual(on) {
@@ -177,6 +188,13 @@ export function createPickupPicker(host, hooks) {
     async function loadPoints() {
         var mine = ++pointsSeq;
 
+        if (loadError) {
+            loadError = false;
+            errorLine.hidden = true;
+            errorLine.textContent = '';
+        }
+
+        retryButton.hidden = true;
         clear(radios);
         pointsBox.hidden = true;
         say(t('ck_pick_loading'));
@@ -285,9 +303,10 @@ export function createPickupPicker(host, hooks) {
         }
     });
     change.addEventListener('click', changePoint);
-    manualButton.addEventListener('click', function () {
-        manualNote = '';
-        setManual(true);
+    retryButton.addEventListener('click', function () {
+        if (settlement !== null) {
+            loadPoints();
+        }
     });
     /** From the free-text field back to the list: always something to see (the points, or what to do to get them). */
     function backToList() {
@@ -434,6 +453,11 @@ export function createPickupPicker(host, hooks) {
 
         /** The server refused the chosen point: forget it and show the list again. */
         invalidate: function (text) {
+            // SEC-1: the refusal is shown AT THE PICKER: when the page is on the free-text field the list comes back so it can be seen
+            if (manual) {
+                backToList();
+            }
+
             clearPoint(true);
             // the page re-checks its button first (it also clears this field's old error), then the message is put back
             notify();

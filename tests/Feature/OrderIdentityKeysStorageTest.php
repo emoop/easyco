@@ -89,7 +89,7 @@ class OrderIdentityKeysStorageTest extends TestCase
     {
         $order = $this->place(['pickup_point_name' => 'Econt Mladost'], $this->pickupFields(['carrier_code' => 'econt', 'pickup_point_address' => 'Mladost 1, Sofia']));
 
-        $this->assertSame(IdentityKeys::place(true, 'BG', null, null, 'econt', 'Mladost 1, Sofia'), $this->keys($order)->place_key);
+        $this->assertSame(IdentityKeys::place(true, 'BG', null, null, 'other', 'Mladost 1, Sofia') /* SEC-1: the courier of a typed point of a method with no courier code is the server's 'other', never the client's 'econt' */, $this->keys($order)->place_key);
     }
 
     public function test_an_old_row_with_a_short_phone_has_no_phone_key(): void

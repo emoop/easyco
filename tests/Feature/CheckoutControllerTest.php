@@ -813,9 +813,17 @@ class CheckoutControllerTest extends TestCase
         $response = $this->postJson('/api/checkout', $this->pickupPayload([$field => $value]));
 
         $response->assertStatus(201);
-        $response->assertJsonPath("order.{$field}", $value);
 
         $order = OrderModel::findOrFail($response->json('order.id'));
+
+        if ($field === 'carrier_code') {
+            // SEC-1: the width is still validated, but the client's courier is never stored (the order's courier is the method's)
+            $this->assertNotSame($value, $order->carrier_code);
+
+            return;
+        }
+
+        $response->assertJsonPath("order.{$field}", $value);
 
         $this->assertSame($value, $order->{$field});
         $this->assertSame($limit, mb_strlen($order->{$field}), 'The bound is in characters, not bytes.');

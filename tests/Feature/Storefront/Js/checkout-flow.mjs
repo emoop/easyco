@@ -986,6 +986,8 @@ const scenarios = {
         chooseKind('4:office');
         assert.equal(host.hidden, true, 'a method without a list shows none');
         assert.equal(q('[data-sf-pickup-manual]').hidden, false);
+        // SEC-1: the list is genuinely unavailable for this method: the free-text field is the way, and there is no «I cannot find the office» button
+        assert.equal(form.all().some((n) => n.tag === 'button' && n.textContent === T('ck_pick_manual')), false, 'no such button without a list');
         assert.equal(city.value, 'Пловдив', 'the place stays');
 
         choose(courierRows()[1].radio);
@@ -1071,13 +1073,13 @@ const scenarios = {
         await flush();
 
         assert.equal(city.attrs.role, 'combobox', 'the place search still works');
-        assert.equal(q('[data-sf-pickup-manual]').hidden, false);
-        assert.equal(q('[data-sf-pickup-note]').textContent, T('ck_pick_failed'));
-        fillContact();
-        fillPoint('S-4');
-        await submit();
-        assert.equal(lastCheckout().body.pickup_point_manual, true);
-        assert.equal(lastCheckout().body.settlement, 'Пловдив');
+        // SEC-1: no silent fall-back to typing (the server accepts no typed point while the list applies): the error stands at the
+        // picker, with a button to try again
+        assert.equal(q('[data-sf-pickup-manual]').hidden, true);
+        assert.equal(q('[data-sf-error-for="pickup_point_id"]').textContent, T('ck_pick_failed'));
+        assert.equal(q('[data-sf-error-for="pickup_point_id"]').hidden, false);
+        assert.equal(q('[data-sf-picker-retry]').hidden, false);
+        assert.equal(q('[data-sf-picker-retry]').textContent, T('ck_pick_retry'));
     },
 
     // The server says the chosen point is gone: the point is dropped, the list is shown again, nothing is lost.
@@ -2842,13 +2844,8 @@ const scenarios = {
         assert.equal(q('[data-sf-pickup-manual]').hidden, true, 'the office area is the list again, so a place can be chosen: no loop');
         assert.notEqual(globalThis.__focused, city);
 
-        // the office area's own way: to the typed office and back
-        const pickerButton = (key) => form.all().find((n) => n.tag === 'button' && n.textContent === T(key));
-        pickerButton('ck_pick_manual').dispatch('click');
-        assert.equal(q('[data-sf-pickup-manual]').hidden, false);
-        pickerButton('ck_pick_back').dispatch('click');
-        await flush();
-        assert.equal(q('[data-sf-pickup-manual]').hidden, true);
+        // SEC-1: while the courier's list applies the office area has NO «I cannot find the office, I will type the address» button (the server refuses a typed point then)
+        assert.equal(form.all().some((n) => n.tag === 'button' && n.textContent === T('ck_pick_manual')), false);
         assert.ok(q('[data-sf-picker]').textContent.includes(T('ck_pick_choose_from_list')));
 
         // a chosen place has no link at all
