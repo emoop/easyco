@@ -400,7 +400,9 @@ function requestCardSizes() {
 
     sizesRequested = true;
 
-    fetch('/storefront/card-sizes?ids=' + ids.join(','), { headers: { Accept: 'application/json' }, credentials: 'omit' })
+    // CARD-fix-1: 'same-origin', never 'omit': a site behind HTTP basic auth (a staging server) answers 401 to a request that carries no Authorization header, and
+    // 'omit' drops it. The cache is not affected: the cache layer removes the cookies of this request and keys it by Authorization only when there is one.
+    fetch('/storefront/card-sizes?ids=' + ids.join(','), { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
         .then(function (response) {
             if (! response.ok) {
                 throw new Error('status ' + response.status);
