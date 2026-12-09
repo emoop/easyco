@@ -181,6 +181,34 @@ class CardSizesTest extends TestCase
         $this->assertStringNotContainsString('Cookie', (string) $response->headers->get('Vary'));
     }
 
+    public function test_it_answers_without_a_session_and_a_cookie_sent_with_the_request_changes_nothing(): void
+    {
+        $this->dressWith(19, ['S' => 1]);
+
+        // CARD-fix-1: the browser now sends the site's cookies with this fetch ('same-origin'); the answer is the same body, still no Set-Cookie, no session started
+        $plain = $this->sizes('19')->assertOk();
+        $withCookie = $this->withUnencryptedCookie('easyco_cart', 'whatever')->withUnencryptedCookie('laravel_session', 'abc')->get('/storefront/card-sizes?ids=19')->assertOk();
+
+        $this->assertSame($plain->getContent(), $withCookie->getContent());
+        $this->assertFalse($withCookie->headers->has('Set-Cookie'));
+        $this->assertSame(0, DB::table('sessions')->count(), 'no session row');
+    }
+
+    public function test_behind_the_site_password_the_fetch_needs_the_authorization_header_and_with_it_answers_as_before(): void
+    {
+        $this->dressWith(19, ['S' => 1]);
+        config(['easyco.basic_auth.user' => 'site', 'easyco.basic_auth.password' => 'secret-for-tests']);
+
+        $denied = $this->sizes('19');
+        $denied->assertStatus(401);
+        $this->assertStringContainsString('Basic', (string) $denied->headers->get('WWW-Authenticate'));
+        $this->assertStringContainsString('no-store', (string) $denied->headers->get('Cache-Control'));
+
+        $allowed = $this->withHeader('Authorization', 'Basic '.base64_encode('site:secret-for-tests'))->get('/storefront/card-sizes?ids=19')->assertOk();
+        $this->assertFalse($allowed->headers->has('Set-Cookie'));
+        $this->assertNotSame('', $allowed->getContent());
+    }
+
     public function test_the_query_count_is_the_same_for_one_product_and_for_forty_eight(): void
     {
         $this->dressWith(20, ['S' => 1]);
