@@ -76,6 +76,7 @@ class AssignMissingShippingClassesCommandTest extends TestCase
         self::$counter++;
         $n = self::$counter;
         $product = Product::createSimple("Missing Product {$n}", "MP-{$n}", "missing-product-{$n}");
+        $product->publish(); // SEC-2: only an ACTIVE product can be sold
         $product->variations()[0]->setShippingClass($stored);
         app(ProductRepository::class)->save($product);
         $id = (string) $product->variations()[0]->id();

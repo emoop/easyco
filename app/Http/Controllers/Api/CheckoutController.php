@@ -13,6 +13,7 @@ use App\Services\CheckoutOrchestrator;
 use App\Services\CheckoutResult;
 use App\Services\Exceptions\AddressIncompleteForCheckoutException;
 use App\Services\Exceptions\AddressNotFoundForCheckoutException;
+use App\Services\Exceptions\CartLineNotPurchasableException;
 use App\Services\Exceptions\CartNotFoundForCheckoutException;
 use App\Services\Exceptions\CheckoutCurrencyMismatchException;
 use App\Services\CheckoutRequestFacts;
@@ -336,6 +337,10 @@ class CheckoutController extends Controller
             return $this->refusal('insufficient_stock', 409);
         } catch (PriceNotConfiguredException) {
             return $this->refusal('price_not_available', 409);
+        } catch (CartLineNotPurchasableException) {
+            // SEC-2: a line's product was archived or made draft since it was added. The existing retryable «your cart
+            // changed» answer: the storefront reloads the cart, which shows the line as no longer available. Nothing was written.
+            return $this->refusal('checkout_state_changed', 409);
         } catch (SaleLineOrderReconciliationException $e) {
             // The cart's lines no longer add up to the order built from them: the state moved under the request.
             $this->logFailure('checkout.state_changed', $input, $e);

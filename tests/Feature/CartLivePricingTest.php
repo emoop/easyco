@@ -37,6 +37,7 @@ class CartLivePricingTest extends TestCase
     private function variationId(): string
     {
         $product = Product::createSimple('Product 1', 'SKU-1', 'product-slug-1');
+        $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
 
         return $product->variations()[0]->id();

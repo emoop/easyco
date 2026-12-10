@@ -68,6 +68,7 @@ class CartCheckoutPricingCharacterizationTest extends TestCase
         $n = self::$counter;
 
         $product = Product::createSimple("Char Product {$n}", "CHAR-{$n}", "char-product-{$n}");
+        $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
         $variationId = $product->variations()[0]->id();
 

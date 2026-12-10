@@ -163,6 +163,7 @@ class OrderViewSnapshotPageTest extends TestCase
         $suffix = (string) self::$counter;
 
         $product = Product::createSimple("Simple {$suffix}", "SKU-S{$suffix}", "simple-{$suffix}");
+        $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
         $variationId = $product->variations()[0]->id();
 
@@ -194,6 +195,7 @@ class OrderViewSnapshotPageTest extends TestCase
         $product->declareVariationAxes([new VariationAxis($definition, [$value])]);
         $variation = $product->addStandardVariation([$definition->id() => $value->id()], "SKU-V{$suffix}-0");
         $variation->activate();
+        $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
 
         $this->addPriceItem('Regular Prices', $variation->id(), $regular);

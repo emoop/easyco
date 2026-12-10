@@ -420,6 +420,7 @@ class PromotionResourceFormTest extends TestCase
         $this->withHeader('Referer', 'http://localhost/');
 
         $product = Product::createSimple('E2E Product', 'E2E-1', 'e2e-product');
+        $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
         $id = $product->variations()[0]->id();
         $list = PriceList::createSystemList('Regular Prices', PriceListMode::FIXED_ITEMS, priority: 0);

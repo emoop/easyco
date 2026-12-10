@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Services\Exceptions\OrderAddLineRefusedException;
 use EasyCo\Catalog\Contracts\ProductRepository;
 use EasyCo\Catalog\Contracts\VariationRepository;
-use EasyCo\Catalog\Enums\ProductStatus;
 use EasyCo\Pricing\Currency;
 use EasyCo\Pricing\Exceptions\PriceNotConfiguredException;
 use EasyCo\Pricing\Money;
@@ -46,12 +45,13 @@ use InvalidArgumentException;
  * Passing a hand-computed share here would be a second, diverging
  * implementation of §7's redistribution.
  *
- * NOT SELLABLE IS REFUSED, NOT PRICED: the variation is re-read from
- * Catalog and gated by the domain's own Variation::isEffectivelyPurchasable()
- * plus its product's ProductStatus::ACTIVE — the same two facts
- * OrderLineProductSearch filters on — so a crafted or stale submission
- * naming an archived product can never become a line, whatever the picker
- * happened to show.
+ * NOT SELLABLE IS REFUSED, NOT PRICED: the decision is PurchasableVariations
+ * (SEC-2), the ONE «can this line be bought now» rule the cart and checkout
+ * use too — variation effectively purchasable and not deleted, product ACTIVE
+ * and not deleted; the same facts OrderLineProductSearch filters on — so a
+ * crafted or stale submission naming an archived product can never become a
+ * line, whatever the picker happened to show. The variation is still read to
+ * say WHICH refusal it is (logs/tests); it never decides.
  *
  * THE QUANTITY HAS NO STOCK CEILING HERE, AND MUST NOT: the real check is
  * StockLevelRepository's own InsufficientStockException, raised inside
@@ -65,6 +65,7 @@ final class OrderAddLinePricer
         private readonly VariationRepository $variations,
         private readonly ProductRepository $products,
         private readonly CheckoutLinePricer $linePricer,
+        private readonly PurchasableVariations $purchasable,
     ) {}
 
     /**
@@ -95,15 +96,13 @@ final class OrderAddLinePricer
             throw OrderAddLineRefusedException::variationNotFound($variationId);
         }
 
-        if (! $variation->isEffectivelyPurchasable()) {
-            throw OrderAddLineRefusedException::variationNotSellable($variationId);
+        if (! $this->purchasable->isPurchasable($variationId)) {
+            throw ! $variation->isEffectivelyPurchasable()
+                ? OrderAddLineRefusedException::variationNotSellable($variationId)
+                : OrderAddLineRefusedException::productNotSellable($variationId);
         }
 
         $product = $this->products->findById((string) $variation->productId());
-
-        if ($product === null || $product->status() !== ProductStatus::ACTIVE) {
-            throw OrderAddLineRefusedException::productNotSellable($variationId);
-        }
 
         $result = $this->linePricer->priceLine($variationId, $quantity, $currency->code());
 

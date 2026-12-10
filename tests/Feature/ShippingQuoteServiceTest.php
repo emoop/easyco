@@ -83,6 +83,7 @@ class ShippingQuoteServiceTest extends TestCase
         $n = self::$counter;
 
         $product = Product::createSimple("Quote Product {$n}", "QP-{$n}", "quote-product-{$n}");
+        $product->publish(); // SEC-2: only an ACTIVE product can be sold
         $variation = $product->variations()[0];
 
         if ($class !== null) {
@@ -655,7 +656,8 @@ class ShippingQuoteServiceTest extends TestCase
 
         // P5: CartPricing's line pricer now prices ALL the lines in one grouped read (CatalogScopeResolver::forVariations(): ONE `in (?, ?, ?)` query naming all three lines), which this counter also sees; it used to
         // read each variation singly (`where id = ?`), which it did not. So the count is that one grouped read of the shared calculation PLUS this service's own ONE read of the shipping classes: two, whatever the number of lines.
-        $this->assertSame(2, $variationReads, 'VariationRepository::findByIds: ONE query naming all three lines for the pricing + ONE for the shipping classes');
+        // SEC-2: + ONE grouped «can these lines be bought now» read of CartPricing (PurchasableVariations, all three lines in one `in (?, ?, ?)`): three, still whatever the number of lines.
+        $this->assertSame(3, $variationReads, 'VariationRepository::findByIds: ONE query naming all three lines for the pricing + ONE purchasability read (SEC-2) + ONE for the shipping classes');
     }
 
     /** @return array<string, int> */

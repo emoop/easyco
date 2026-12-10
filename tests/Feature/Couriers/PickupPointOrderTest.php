@@ -63,6 +63,7 @@ class PickupPointOrderTest extends TestCase
     {
         self::$counter++;
         $product = Product::createSimple('Pick product '.self::$counter, 'PK-'.self::$counter, 'pick-product-'.self::$counter);
+        $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
         $variationId = $product->variations()[0]->id();
 

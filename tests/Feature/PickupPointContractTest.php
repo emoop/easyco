@@ -90,6 +90,7 @@ class PickupPointContractTest extends TestCase
         self::$counter++;
         $n = self::$counter;
         $product = Product::createSimple("Pickup Product {$n}", "PU-{$n}", "pickup-product-{$n}");
+        $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
         $variationId = $product->variations()[0]->id();
         $list = PriceList::createSystemList('Regular Prices', PriceListMode::FIXED_ITEMS, priority: 0);
