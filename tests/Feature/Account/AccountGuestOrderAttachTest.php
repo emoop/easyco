@@ -205,8 +205,8 @@ class AccountGuestOrderAttachTest extends TestCase
 
     /** ★ a guest checkout with a VERIFIED account's email is attached at placement; with an UNVERIFIED account's email it is not */
     /**
-     * SEC-4a (owner decision 2, replaces «attached at placement»): a guest order with a verified account's email is NOT attached; the owner is asked once
-     * (one open `order_attach_requests` row and one mail, PromoAndGuestAttachTest covers the mail and the link). An unverified account: nothing, as before.
+     * SEC-4a.1 (owner decision 2, replaces «attached at placement»): a guest order with a verified account's email is NOT attached and nothing is mailed;
+     * one `pending` row in `order_attach_requests` puts it in the owner's band (GuestOrderBandAndEmailCheckTest covers the band). An unverified account: nothing.
      */
     public function test_a_guest_order_with_a_verified_accounts_email_is_not_attached_at_placement_the_owner_is_asked_an_unverified_one_is_not(): void
     {
@@ -223,7 +223,7 @@ class AccountGuestOrderAttachTest extends TestCase
         $this->assertSame([], $this->attached, 'no account.orders_attached at placement');
         $this->assertSame(
             [[(string) $mine, (string) $verified->getKey()]],
-            \Illuminate\Support\Facades\DB::table('order_attach_requests')->whereNull('confirmed_at')->get(['order_id', 'account_id'])->map(fn ($r) => [(string) $r->order_id, (string) $r->account_id])->all(),
+            \Illuminate\Support\Facades\DB::table('order_attach_requests')->where('status', 'pending')->get(['order_id', 'account_id'])->map(fn ($r) => [(string) $r->order_id, (string) $r->account_id])->all(),
         );
     }
 

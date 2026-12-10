@@ -15,9 +15,10 @@ use Illuminate\Support\Facades\DB;
  *  - redemptions(): this promotion's unreleased redemptions that are the account's, or whose order carries the email key or the phone key.
  *  - hasPreviousOrders(): a not-cancelled order that is the account's, or carries the email key or the phone key.
  *
- * Owner decision 2: a guest order placed with the email of a verified account and NOT YET CONFIRMED by its owner (an open row in
- * `order_attach_requests` for that account) does not change THAT account's «new customer» status: hasPreviousOrders() leaves it out when
- * the customer is that account. It still counts for anyone else who names the same email or phone, and for the per-customer limit.
+ * Owner decision 2 (SEC-4a.1): a guest order placed with the email of a verified account that its owner has NOT added (its row in
+ * `order_attach_requests` for that account is `pending`, or `dismissed`: «Не е моя») does not change THAT account's «new customer» status:
+ * hasPreviousOrders() leaves it out when the customer is that account. It still counts for anyone else who names the same email or phone,
+ * and for the per-customer limit.
  *
  * Every key is indexed (orders.email_key / phone_key, promotion_redemptions.promotion_id); an anonymous customer costs no query.
  */
@@ -64,7 +65,7 @@ final class PromotionCustomerHistory
                 ->select('order_id')
                 ->from('order_attach_requests')
                 ->where('account_id', $customer->accountId)
-                ->whereNull('confirmed_at')))
+                ->whereIn('status', [GuestOrderAttacher::PENDING, GuestOrderAttacher::DISMISSED])))
             ->exists();
     }
 

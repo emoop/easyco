@@ -5,13 +5,15 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * SEC-4a (owner decision 2): a guest order placed with the email of a VERIFIED account is no longer attached on its own. One row here per such
- * order: the account whose owner was asked «is this yours?» (one mail, a signed link valid until `expires_at`), and `confirmed_at` once the
- * owner, logged in to THAT account, confirmed. While a row is open the order stays a guest order and GuestOrderAttacher's bulk attach
- * (verification, email change, the command) leaves it alone; an expired row stays as the record that the owner was asked and did not answer.
+ * SEC-4a.1 (owner decision 2, reworked): a guest order placed with the email of a VERIFIED account is not attached on its own, and no mail is sent.
+ * One row here per such order, written at placement: the account whose owner may claim it, and what the owner did:
  *
- * One row per order (unique): a placement asks once. App-layer table (it links two domains: Order and Account), so it lives in the app's
- * migrations, with explicit short index names (CLAUDE.md rule 5).
+ *  - `pending`   the order is listed in the owner's account («Има N поръчки с вашия имейл, направени без вход.»);
+ *  - `added`     the owner, logged in, pressed «Добави към профила»: the order is the account's (orders.account_id);
+ *  - `dismissed` the owner pressed «Не е моя»: hidden from that account for good, the order stays a guest order.
+ *
+ * While a row exists GuestOrderAttacher's bulk attach (verification, email change, the command) leaves the order alone. No expiry, no signed link.
+ * One row per order (unique). App-layer table (it links two domains: Order and Account), explicit short index names (CLAUDE.md rule 5).
  */
 return new class extends Migration
 {
@@ -21,12 +23,12 @@ return new class extends Migration
             $table->id();
             $table->foreignId('order_id')->constrained('orders', 'id', 'oar_order_fk')->cascadeOnDelete();
             $table->foreignId('account_id')->constrained('accounts', 'id', 'oar_account_fk')->cascadeOnDelete();
-            $table->timestamp('expires_at');
-            $table->timestamp('confirmed_at')->nullable();
+            $table->string('status', 16)->default('pending');
+            $table->timestamp('decided_at')->nullable();
             $table->timestamps();
 
             $table->unique('order_id', 'oar_order_unique');
-            $table->index(['account_id', 'confirmed_at'], 'oar_account_confirmed_index');
+            $table->index(['account_id', 'status'], 'oar_account_status_index');
         });
     }
 

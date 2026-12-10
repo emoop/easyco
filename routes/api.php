@@ -102,6 +102,10 @@ Route::delete('/cart/promotion', [CartController::class, 'removePromotion'])
 
 // Checkout is available to guests AND logged-in customers, so it must
 // NOT go inside the auth:customer group above.
+// SEC-4a.1: does the email a guest typed at checkout have an account? (CheckoutEmailCheckController: guests with a non-empty cart only, the IP-alone limiter
+// and an hourly ceiling, a Timebox, the email never logged). `cart.cookie:read` restores the guest's cart token from the cookie first.
+Route::post('/checkout/email-check', \App\Http\Controllers\Api\CheckoutEmailCheckController::class)
+    ->middleware(['session.required', EnsureAccountSessionIsCurrent::class.':soft', 'cart.cookie:read', 'throttle:'.ApiRateLimits::CHECKOUT_EMAIL_CHECK]);
 Route::post('/checkout', [CheckoutController::class, 'store'])
     ->middleware(['session.required', EnsureAccountSessionIsCurrent::class.':soft', 'cart.cookie:passive', 'throttle:'.ApiRateLimits::CHECKOUT]);
 

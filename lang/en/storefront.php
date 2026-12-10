@@ -329,6 +329,13 @@ return [
         'saved_new' => 'New address',
         'saved_change' => 'Change',
         'session_expired' => 'Your session has expired. Log in again or order as a guest',
+        // SEC-4a.1: the notice when a guest types the email of an existing account
+        'prompt' => 'You have an account with this email. Log in to see the order in your account.',
+        'prompt_guest' => 'Continue as a guest',
+        'prompt_password' => 'Password',
+        'prompt_submit' => 'Log in',
+        'prompt_forgot' => 'Forgot your password?',
+        'prompt_error' => 'Logging in did not work. Try again or continue as a guest.',
     ],
 
     // DS-2b: the simplified header of the cart and the checkout

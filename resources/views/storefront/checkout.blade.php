@@ -53,6 +53,27 @@
                         <input id="sf-email" name="email" type="email" autocomplete="email" inputmode="email" required aria-required="true" maxlength="255" placeholder=" ">
                         <p class="sf-field-error" id="sf-err-email" data-sf-error-for="email" hidden></p>
                     </div>
+                    {{-- SEC-4a.1: a GUEST typed the email of an existing account (POST /api/checkout/email-check). A calm notice, never a block: «Вход» signs in HERE
+                         (the cart is merged and every typed field stays), «Продължи като гост» hides it for that email. The password field has no `name`: it never
+                         travels with the order, and Enter in it signs in instead of placing the order. --}}
+                    <div class="sf-account-prompt" data-sf-account-prompt data-text-error="{{ __('storefront.checkout_account.prompt_error') }}" role="status" hidden>
+                        <p class="sf-account-prompt-text">{{ __('storefront.checkout_account.prompt') }}</p>
+                        <p class="sf-account-prompt-actions">
+                            <button class="sf-acc-btn sf-acc-btn-primary" type="button" aria-expanded="false" aria-controls="sf-account-prompt-login" data-sf-account-prompt-login>{{ __('storefront.checkout_account.login') }}</button>
+                            <button class="sf-acc-btn" type="button" data-sf-account-prompt-guest>{{ __('storefront.checkout_account.prompt_guest') }}</button>
+                        </p>
+                        <div class="sf-account-prompt-login" id="sf-account-prompt-login" data-sf-account-prompt-form hidden>
+                            <div class="sf-field sf-float">
+                                <label for="sf-account-prompt-password">{{ __('storefront.checkout_account.prompt_password') }}</label>
+                                <input id="sf-account-prompt-password" type="password" autocomplete="current-password" maxlength="255" placeholder=" " data-sf-account-prompt-password>
+                            </div>
+                            <p class="sf-field-error" data-sf-account-prompt-error hidden></p>
+                            <p class="sf-account-prompt-actions">
+                                <button class="sf-acc-btn sf-acc-btn-primary" type="button" data-sf-account-prompt-submit>{{ __('storefront.checkout_account.prompt_submit') }}</button>
+                                <a class="sf-account-prompt-forgot" href="/account/forgot" target="_blank" rel="noopener noreferrer">{{ __('storefront.checkout_account.prompt_forgot') }}</a>
+                            </p>
+                        </div>
+                    </div>
                     {{-- ACC-3c: "sending to someone else": an optional second address that gets only the delivery mails. Hiding the field again clears it. --}}
                     <p class="sf-recipient-toggle"><button class="sf-link-button" type="button" aria-expanded="false" aria-controls="sf-recipient-field" data-sf-recipient-toggle>{{ __('storefront.checkout_account.send_other') }}</button></p>
                     <div class="sf-field sf-float" id="sf-recipient-field" data-sf-recipient-field hidden>

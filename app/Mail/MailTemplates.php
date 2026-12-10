@@ -37,9 +37,6 @@ final class MailTemplates
     // ACC-4d: the identity-confirmation request (acc-4-gdpr-design.md section 6): a signed link, valid PrivacyConfirmationRequester::VALID_DAYS days.
     public const PRIVACY_CONFIRM = 'privacy.confirm';
 
-    // SEC-4a: «an order was placed with your email: is it yours?» to the owner of a verified account (GuestOrderAttacher), a signed link valid 7 days.
-    public const ACCOUNT_ORDER_CLAIM = 'account.order_claim';
-
     /** @var array<string, array{category: string, sender: string, queue: string, scalars: list<string>, blocks: list<string>}> */
     private const DEFINITIONS = [
         self::ORDER_CONFIRMATION => [
@@ -56,7 +53,6 @@ final class MailTemplates
         self::ACCOUNT_EMAIL_CONFIRM => ['category' => 'transactional', 'sender' => 'transactional', 'queue' => 'mail-transactional', 'scalars' => ['shop_name'], 'blocks' => ['action_link']],
         self::ACCOUNT_EMAIL_NOTICE => ['category' => 'transactional', 'sender' => 'transactional', 'queue' => 'mail-transactional', 'scalars' => ['shop_name'], 'blocks' => []],
         self::PRIVACY_ERASED => ['category' => 'transactional', 'sender' => 'transactional', 'queue' => 'mail-transactional', 'scalars' => ['shop_name'], 'blocks' => []],
-        self::ACCOUNT_ORDER_CLAIM => ['category' => 'transactional', 'sender' => 'transactional', 'queue' => 'mail-transactional', 'scalars' => ['shop_name', 'order_number', 'valid_days'], 'blocks' => ['action_link']],
         self::PRIVACY_CONFIRM => ['category' => 'transactional', 'sender' => 'transactional', 'queue' => 'mail-transactional', 'scalars' => ['shop_name', 'request_type', 'valid_days'], 'blocks' => ['action_link']],
     ];
 

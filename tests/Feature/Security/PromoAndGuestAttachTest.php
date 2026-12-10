@@ -2,9 +2,6 @@
 
 namespace Tests\Feature\Security;
 
-use App\Mail\MailTemplates;
-use App\Mail\SendAccountMailJob;
-use App\Services\GuestOrderAttacher;
 use App\Settings\Contracts\SiteSettingsRepository;
 use App\Settings\StoreLocale;
 use DateTimeImmutable;
@@ -40,8 +37,8 @@ use Tests\TestCase;
  *
  *  1. The «per customer» limit and the «new customers only» rule also hold for GUESTS: a customer is the account OR the normalised email OR the
  *     normalised phone (E.164), and earlier redemptions / orders matching ANY of them count.
- *  2. A guest order placed with the email of a VERIFIED account is not attached automatically: the owner gets one mail with a signed 7-day link and
- *     the order is attached only when the owner, logged in to that account, confirms.
+ *  2. A guest order placed with the email of a VERIFIED account is not attached automatically (SEC-4a.1: no mail either; the owner adds it from a
+ *     band in the account — GuestOrderBandAndEmailCheckTest).
  *  3. PUT /api/cart/promotion answers ONE neutral status and body for a code that does not exist and for one that cannot be used.
  */
 final class PromoAndGuestAttachTest extends TestCase
@@ -151,23 +148,6 @@ final class PromoAndGuestAttachTest extends TestCase
     private function locale(string $locale): void
     {
         app(SiteSettingsRepository::class)->set(StoreLocale::KEY, $locale);
-    }
-
-    /** @return array{0: string, 1: string, 2: string} [id, expires, signature] of the claim link mailed to $email */
-    private function claimLink(string $email): array
-    {
-        $jobs = Queue::pushed(SendAccountMailJob::class, fn (SendAccountMailJob $job): bool => $job->templateKey === MailTemplates::ACCOUNT_ORDER_CLAIM && $job->email === $email);
-        $this->assertCount(1, $jobs, 'exactly one claim mail');
-        $url = $jobs->first()->links['action_link']['url'];
-        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
-        $this->assertSame('/account/orders/claim', parse_url($url, PHP_URL_PATH));
-
-        return [(string) $query['id'], (string) $query['expires'], (string) $query['signature']];
-    }
-
-    private function claimUrl(array $link): string
-    {
-        return '/account/orders/claim?'.http_build_query(['id' => $link[0], 'expires' => $link[1], 'signature' => $link[2]]);
     }
 
     // ------------------------------------------------------------------ STEP 1: the attacks
@@ -337,36 +317,8 @@ final class PromoAndGuestAttachTest extends TestCase
         $this->postJson('/api/checkout', $this->payload($this->cartWithCode('NEW'), ['email' => 'acc@example.com', 'phone' => '+359888999000']))->assertStatus(201);
     }
 
-    // ------------------------------------------------------------------ STEP 3: a guest order with a verified account's email
-
-    public function test_the_owner_gets_one_claim_mail_and_the_order_stays_a_guest_order(): void
-    {
-        $owner = $this->account('owner@example.com');
-
-        $order = $this->guestCheckout(['email' => 'owner@example.com'])->assertStatus(201);
-
-        $this->claimLink('owner@example.com');
-        $this->assertNull(OrderModel::query()->findOrFail($order->json('order.id'))->account_id);
-
-        // it is not in the account
-        $this->actingAs($owner, 'customer');
-        $this->getJson('/api/account/orders')->assertOk()->assertJsonCount(0, 'data');
-
-        // the bulk attach (command, verification, email change) leaves it alone too
-        $this->assertSame(0, app(GuestOrderAttacher::class)->attach($owner));
-        $this->assertNull(OrderModel::query()->findOrFail($order->json('order.id'))->account_id);
-    }
-
-    public function test_no_claim_mail_for_an_unverified_account_or_an_unknown_email(): void
-    {
-        $this->account('unverified@example.com', verified: false);
-
-        $this->guestCheckout(['email' => 'unverified@example.com'])->assertStatus(201);
-        $this->guestCheckout(['email' => 'nobody@example.com', 'phone' => '+359888121212'])->assertStatus(201);
-
-        Queue::assertNotPushed(SendAccountMailJob::class, fn (SendAccountMailJob $job): bool => $job->templateKey === MailTemplates::ACCOUNT_ORDER_CLAIM);
-        $this->assertSame(0, DB::table('order_attach_requests')->count());
-    }
+    // ------------------------------------------------------------------ STEP 3: a guest order with a verified account's email (the band and the
+    // email check: GuestOrderBandAndEmailCheckTest)
 
     public function test_the_checkout_answer_never_says_an_account_exists(): void
     {
@@ -378,56 +330,6 @@ final class PromoAndGuestAttachTest extends TestCase
         $shape = static fn (array $body): array => array_map(static fn ($v) => is_array($v) ? array_keys($v) : gettype($v), $body);
         $this->assertSame($shape($without), $shape($withAccount));
         $this->assertStringNotContainsString('account', strtolower((string) json_encode(array_diff_key($withAccount, ['confirmation_url' => 1]))));
-    }
-
-    public function test_the_claim_link_attaches_only_for_the_logged_in_owner_and_only_once(): void
-    {
-        $owner = $this->account('owner@example.com');
-        $stranger = $this->account('stranger@example.com');
-        $orderId = (string) $this->guestCheckout(['email' => 'owner@example.com'])->assertStatus(201)->json('order.id');
-        $link = $this->claimLink('owner@example.com');
-        $this->flushSession();
-        $this->app['auth']->guard('customer')->logout();
-
-        // a guest is sent to the login, with this page as the way back
-        $this->get($this->claimUrl($link))->assertRedirect('/account/login?redirect='.str_replace('%2F', '/', rawurlencode($this->claimUrl($link))));
-        $this->post($this->claimUrl($link))->assertRedirect();
-        $this->assertNull(OrderModel::query()->findOrFail($orderId)->account_id);
-
-        // another account: the neutral invalid page, nothing attached
-        $this->actingAs($stranger, 'customer');
-        $this->get($this->claimUrl($link))->assertStatus(404);
-        $this->post($this->claimUrl($link))->assertStatus(404);
-        $this->assertNull(OrderModel::query()->findOrFail($orderId)->account_id);
-        $this->app['auth']->guard('customer')->logout();
-
-        // the owner: GET only asks, POST attaches
-        $this->actingAs($owner, 'customer');
-        $this->get($this->claimUrl($link))->assertOk()->assertSee(__('order_claim.title'));
-        $this->assertNull(OrderModel::query()->findOrFail($orderId)->account_id);
-        $this->post($this->claimUrl($link))->assertOk()->assertSee(__('order_claim.done_title'));
-        $this->assertSame((string) $owner->getKey(), (string) OrderModel::query()->findOrFail($orderId)->account_id);
-        $this->getJson('/api/account/orders')->assertOk()->assertJsonCount(1, 'data');
-
-        // used: a second use is the invalid page and changes nothing
-        $this->post($this->claimUrl($link))->assertStatus(404);
-        $this->get($this->claimUrl($link))->assertStatus(404);
-    }
-
-    public function test_the_claim_link_expires_after_seven_days_and_a_tampered_link_is_refused(): void
-    {
-        $owner = $this->account('owner@example.com');
-        $orderId = (string) $this->guestCheckout(['email' => 'owner@example.com'])->assertStatus(201)->json('order.id');
-        $link = $this->claimLink('owner@example.com');
-        $this->actingAs($owner, 'customer');
-
-        $tampered = [$link[0], (string) ((int) $link[1] + 60), $link[2]];
-        $this->post($this->claimUrl($tampered))->assertStatus(404);
-
-        $this->travel(7 * 86400 + 60)->seconds();
-        $this->get($this->claimUrl($link))->assertStatus(404);
-        $this->post($this->claimUrl($link))->assertStatus(404);
-        $this->assertNull(OrderModel::query()->findOrFail($orderId)->account_id);
     }
 
     public function test_a_pending_order_does_not_change_the_accounts_new_customer_status(): void

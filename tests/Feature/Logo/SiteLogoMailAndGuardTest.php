@@ -57,7 +57,7 @@ class SiteLogoMailAndGuardTest extends TestCase
     /** ★ every one of the nine keys carries the logo header with an absolute URL, width / height and an alt */
     public function test_every_template_key_renders_the_logo_header(): void
     {
-        $this->assertCount(10, $this->keys(), 'ten template keys (SEC-4a added account.order_claim)');
+        $this->assertCount(9, $this->keys(), 'nine template keys');
         $this->setLogo('Acme Shop');
         $png = app(StorefrontAppearance::class)->siteLogo()['main']['png'];
 

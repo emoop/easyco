@@ -193,8 +193,6 @@ return [
         'reset' => 'Задайте нова парола',
         'email_confirm' => 'Потвърдете новия имейл',
         'privacy_confirm' => 'Потвърждавам, че искането е мое',
-        // SEC-4a: the account.order_claim mail
-        'order_claim' => 'Да, поръчката е моя',
     ],
 
     // ACC-4d: the request type named in the privacy.confirm mail («искане за …»)

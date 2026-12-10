@@ -200,6 +200,16 @@ class ApiRateLimitersTest extends TestCase
             'routes' => [['GET', 'api/shipping/settlements'], ['HEAD', 'api/shipping/settlements'], ['GET', 'api/shipping/pickup-points'], ['HEAD', 'api/shipping/pickup-points'], ['GET', 'api/shipping/pickup-points/{carrier}/{ref}'], ['HEAD', 'api/shipping/pickup-points/{carrier}/{ref}'], ['GET', 'api/shipping/map'], ['HEAD', 'api/shipping/map']],
             'inside' => ['GET', 'api/shipping/settlements', [], 422],
         ],
+
+        // SEC-4a.1: the checkout's «does this email have an account?», the IP alone (a fresh session is no fresh budget for a list walk); a visitor with
+        // no cart gets the short 403 after the limiter has counted (the hourly ceiling is the controller's, tested in PromoAndGuestAttachTest)
+        ApiRateLimits::CHECKOUT_EMAIL_CHECK => [
+            'config' => 'ratelimits.'.ApiRateLimits::CHECKOUT_EMAIL_CHECK,
+            'key' => self::KEYED_BY_IP_ALONE,
+            'refusal' => 'rate_limit.too_many_requests',
+            'routes' => [['POST', 'api/checkout/email-check']],
+            'inside' => ['POST', 'api/checkout/email-check', ['email' => 'someone@example.com'], 403],
+        ],
     ];
 
     protected function setUp(): void
@@ -474,8 +484,8 @@ class ApiRateLimitersTest extends TestCase
         $registry = app(LimiterRegistry::class);
         $limiters = (new ReflectionClass($registry))->getProperty('limiters');
 
-        // P8d: `livewire` and `csp-report` are not API limiters: they live in App\Security\SecurityLimiters. ACC-4d: nor is `privacy-confirm` (an HTML storefront form, a no-store HTML 429), same place. COUR-3a.7: nor is `voucher-label` (the admin label link, per member of staff), same place. SEC-4a: nor is `order-claim` (an HTML storefront form), same place
-        return array_values(array_diff(array_keys($limiters->getValue($registry)), ['livewire', 'csp-report', 'privacy-confirm', 'voucher-label', 'order-claim']));
+        // P8d: `livewire` and `csp-report` are not API limiters: they live in App\Security\SecurityLimiters. ACC-4d: nor is `privacy-confirm` (an HTML storefront form, a no-store HTML 429), same place. COUR-3a.7: nor is `voucher-label` (the admin label link, per member of staff), same place
+        return array_values(array_diff(array_keys($limiters->getValue($registry)), ['livewire', 'csp-report', 'privacy-confirm', 'voucher-label']));
     }
 
     private function makeCustomer(): \EasyCo\Account\Persistence\Eloquent\AccountModel

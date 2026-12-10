@@ -15,4 +15,6 @@ return [
     'item_not_available' => 'This item is not available.',
     'session_required' => 'Your session has expired. Reload the page and try again.',
     'promotion_code_invalid' => 'This code is not valid.',
+    // SEC-4a.1: POST /api/checkout/email-check from a signed-in customer or a visitor without a cart: no answer
+    'email_check_refused' => 'Only a guest with items in the cart can check an email.',
 ];

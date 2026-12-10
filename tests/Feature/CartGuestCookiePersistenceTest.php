@@ -392,6 +392,8 @@ final class CartGuestCookiePersistenceTest extends TestCase
             'GET api/cart', 'POST api/cart/lines', 'PATCH api/cart/lines/{variationId}', 'DELETE api/cart/lines/{variationId}',
             'PUT api/cart/promotion', 'DELETE api/cart/promotion', 'POST api/checkout', 'POST api/shipping/quote',
             'POST api/account/login', 'POST api/account/register',
+            // SEC-4a.1: the email check reads the guest's cart (only a guest with a non-empty cart may ask): `read` mode
+            'POST api/checkout/email-check',
         ];
         $carrying = [];
 

@@ -7991,3 +7991,81 @@ html[data-theme='dark'] .sf-ct-txd-light { --sf-ct-ink: #ffffff; }
 .sf-ct :is(.sf-hp-html, .sf-hb) > :last-child { margin-bottom: 0; }
 .sf-ct .sf-ptab-panel { padding-bottom: 0; }
 .sf-ct .sf-ptab-panel > :last-child { margin-bottom: 0; }
+
+/* ===== SEC-4a.1: the band of guest orders placed with the account's email (/account, /account/orders) ============================== */
+@layer components {
+    .sf-acc-guest {
+        @apply mb-6 rounded-lg border border-neutral-200 bg-surface p-4;
+    }
+
+    .sf-acc-guest-title {
+        @apply mb-3 text-base font-semibold text-neutral-900;
+    }
+
+    .sf-acc-guest-list {
+        @apply grid gap-3;
+    }
+
+    .sf-acc-guest-row {
+        @apply flex flex-col gap-2 border-t border-neutral-200 pt-3;
+    }
+
+    .sf-acc-guest-row:first-child {
+        @apply border-t-0 pt-0;
+    }
+
+    .sf-acc-guest-facts {
+        @apply flex flex-wrap gap-x-4 gap-y-1 text-sm text-neutral-800;
+    }
+
+    .sf-acc-guest-number {
+        @apply font-semibold text-neutral-900;
+    }
+
+    .sf-acc-guest-actions {
+        @apply flex flex-wrap gap-2;
+    }
+
+    .sf-acc-btn-primary {
+        @apply border-neutral-900 bg-neutral-900 text-white;
+    }
+
+    @media (min-width: 40rem) {
+        .sf-acc-guest-row {
+            @apply flex-row items-center justify-between;
+        }
+    }
+}
+
+/* ===== SEC-4a.1: «Имате профил с този имейл.» under the checkout's email field: a calm notice, never an error colour ================ */
+@layer components {
+    .sf-account-prompt {
+        @apply mb-4 rounded-lg border border-neutral-200 bg-surface p-3 text-sm text-neutral-900;
+    }
+
+    .sf-account-prompt[hidden],
+    .sf-account-prompt-login[hidden] {
+        display: none;
+    }
+
+    .sf-account-prompt-text {
+        @apply mb-2 font-medium;
+    }
+
+    .sf-account-prompt-actions {
+        @apply flex flex-wrap items-center gap-2;
+    }
+
+    .sf-account-prompt-login {
+        @apply mt-3;
+    }
+
+    .sf-account-prompt-login .sf-account-prompt-actions {
+        @apply mt-3;
+    }
+
+    .sf-account-prompt-forgot {
+        @apply text-sm underline;
+        color: var(--sf-link, var(--color-sky-800));
+    }
+}

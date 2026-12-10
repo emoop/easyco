@@ -427,6 +427,12 @@ final class CheckoutOrchestrator
         }
     }
 
+    /** SEC-4a (owner decision 1): the customer a promotion's per-customer rules count — the account OR the order's email OR its phone (already E.164: CheckoutController parsed it). */
+    private function promotionCustomer(CheckoutInput $input): PromotionCustomer
+    {
+        return PromotionCustomer::of($input->accountId, $input->email, $input->phone);
+    }
+
     /**
      * Ownership of a LIVE cart: the account for an account cart, the session's own
      * token for a guest cart (cart-domain-design.md §8 — a client never supplies the
@@ -434,12 +440,6 @@ final class CheckoutOrchestrator
      * alone is never enough to buy someone else's cart, and a cart that is not the
      * requester's is a 404, indistinguishable from an unknown id.
      */
-    /** SEC-4a (owner decision 1): the customer a promotion's per-customer rules count — the account OR the order's email OR its phone (already E.164: CheckoutController parsed it). */
-    private function promotionCustomer(CheckoutInput $input): PromotionCustomer
-    {
-        return PromotionCustomer::of($input->accountId, $input->email, $input->phone);
-    }
-
     private function isOwnedByRequester(Cart $cart, CheckoutInput $input): bool
     {
         if ($cart->accountId() !== null) {

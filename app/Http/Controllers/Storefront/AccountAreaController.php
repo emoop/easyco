@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Storefront;
 use App\Http\Controllers\Controller;
 use App\Services\AccountOrderReader;
 use App\Services\AddressResolver;
+use App\Services\GuestOrderAttacher;
+use App\Services\PriceDisplayFormatter;
 use App\Settings\CheckoutRegionPolicy;
 use App\Settings\CountryNames;
 use App\Settings\StoreCountry;
@@ -39,6 +41,8 @@ final class AccountAreaController extends Controller
         private readonly StoreTimezone $timezone,
         private readonly StoreLocale $locale,
         private readonly AddressRepository $addresses,
+        private readonly GuestOrderAttacher $guestOrders,
+        private readonly PriceDisplayFormatter $prices,
     ) {
     }
 
@@ -50,7 +54,7 @@ final class AccountAreaController extends Controller
             return $this->toLogin($request);
         }
 
-        return $this->page('dashboard', 'title', $reader, ['email' => (string) $account->email, 'current' => 'dashboard']);
+        return $this->page('dashboard', 'title', $reader, ['email' => (string) $account->email, 'current' => 'dashboard', 'notice' => $this->notice($request), 'guestOrders' => $this->guestOrderRows($account), 'guestBack' => 'dashboard']);
     }
 
     public function orders(Request $request, CatalogReader $reader): Response|RedirectResponse
@@ -84,6 +88,9 @@ final class AccountAreaController extends Controller
             'newer' => $page > 1 ? $this->ordersUrl($page - 1) : null,
             'older' => $page < $list['meta']['last_page'] ? $this->ordersUrl($page + 1) : null,
             'current' => 'orders',
+            'notice' => $this->notice($request),
+            'guestOrders' => $this->guestOrderRows($account),
+            'guestBack' => 'orders',
         ]);
     }
 
@@ -118,6 +125,10 @@ final class AccountAreaController extends Controller
         'address-default' => 'notice_address_default',
         'email-sent' => 'notice_email_sent',
         'password-changed' => 'notice_password_changed',
+        // SEC-4a.1: the band of guest orders placed with the account's email
+        'guest-order-added' => 'notice_guest_order_added',
+        'guest-order-dismissed' => 'notice_guest_order_dismissed',
+        'guest-order-refused' => 'notice_guest_order_refused',
     ];
 
     public function addresses(Request $request, CatalogReader $reader): Response|RedirectResponse
@@ -237,6 +248,28 @@ final class AccountAreaController extends Controller
         $code = $directory->canonicalCode($stored);
 
         return $code !== $stored || $directory->descriptor($stored) !== null ? \App\Couriers\CourierDirectory::label((string) $code) : ucfirst($stored);
+    }
+
+    /**
+     * SEC-4a.1: the guest orders the band offers (GuestOrderAttacher::pendingFor(): this account's pending rows, still guest orders with its email key):
+     * the number, the date and the total only.
+     *
+     * @return list<array{number: string, date: string, total: string, add: string, dismiss: string}>
+     */
+    private function guestOrderRows(\EasyCo\Account\Persistence\Eloquent\AccountModel $account): array
+    {
+        return array_map(function (object $order): array {
+            $total = \EasyCo\Pricing\Money::fromMinorUnits((int) $order->total_minor, (string) $order->currency);
+            $number = (string) $order->id;
+
+            return [
+                'number' => $number,
+                'date' => $this->date(CarbonImmutable::parse($order->placed_at, 'UTC')->toIso8601String(), false),
+                'total' => $this->prices->format($total->decimalValue(), $total->currency()),
+                'add' => route('storefront.account.guest-order.add', ['number' => $number], false),
+                'dismiss' => route('storefront.account.guest-order.dismiss', ['number' => $number], false),
+            ];
+        }, $this->guestOrders->pendingFor($account));
     }
 
     /** the text of the notice the request asks for, from the closed list; anything else is no notice */

@@ -120,4 +120,11 @@ return [
         'email_required' => 'Enter an email.',
         'password_required' => 'Enter a password.',
     ],
+    // SEC-4a.1: the band of guest orders placed with the account's email (on /account and /account/orders)
+    'guest_orders_title' => '{1} There is :count order with your email placed without logging in.|[2,*] There are :count orders with your email placed without logging in.',
+    'guest_orders_add' => 'Add to my account',
+    'guest_orders_dismiss' => 'Not mine',
+    'notice_guest_order_added' => 'The order was added to your account.',
+    'notice_guest_order_dismissed' => 'The order is hidden from your account.',
+    'notice_guest_order_refused' => 'This order cannot be added to your account.',
 ];

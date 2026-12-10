@@ -107,6 +107,10 @@ final class ApiRateLimits
     // the same for everyone and carry no cart (courier-integration-design.md 4.3)
     public const PICKUP_POINTS = 'pickup-points';
 
+    // SEC-4a.1: POST /api/checkout/email-check (does this email have an account?): the IP ALONE, 5 a minute, so a fresh session is no fresh budget for
+    // someone walking a list of addresses; CheckoutEmailCheckController adds its own ceiling of 30 an hour per IP (the shape the account endpoints use)
+    public const CHECKOUT_EMAIL_CHECK = 'checkout-email-check';
+
     public const DEFAULT_PER_MINUTE = 30;
 
     /**
@@ -131,10 +135,11 @@ final class ApiRateLimits
         self::ACCOUNT_READ => 'rate_limit.too_many_requests',
         self::ACCOUNT_ADDRESS => 'rate_limit.too_many_requests',
         self::PICKUP_POINTS => 'rate_limit.too_many_requests',
+        self::CHECKOUT_EMAIL_CHECK => 'rate_limit.too_many_requests',
     ];
 
     /** The limiters keyed by the IP alone — see this class's own docblock, "TWO KEY SHAPES". */
-    private const KEYED_BY_IP_ALONE = [self::REGISTRATION, self::CHECKOUT, self::ADDRESS, self::PROMOTION, self::PASSWORD_FORGOT, self::VERIFY_RESEND, self::EMAIL_CHANGE, self::ACCOUNT_TOKEN, self::PICKUP_POINTS];
+    private const KEYED_BY_IP_ALONE = [self::REGISTRATION, self::CHECKOUT, self::ADDRESS, self::PROMOTION, self::PASSWORD_FORGOT, self::VERIFY_RESEND, self::EMAIL_CHANGE, self::ACCOUNT_TOKEN, self::PICKUP_POINTS, self::CHECKOUT_EMAIL_CHECK];
 
     public static function register(): void
     {

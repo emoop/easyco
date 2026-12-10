@@ -1012,6 +1012,12 @@ function initCheckout(root) {
 
         setRequired('email', ! signed);
         loginHint.hidden = signed;
+
+        // SEC-4a.1: a signed-in customer never sees «Имате профил с този имейл.»
+        if (signed && prompt) {
+            hidePrompt();
+        }
+
         orderAs.hidden = ! signed;
         emailField.hidden = signed;
 
@@ -1022,7 +1028,8 @@ function initCheckout(root) {
         }
     }
 
-    async function loadAccount() {
+    /** keepTyped (SEC-4a.1, after the in-place login of the account prompt): the saved addresses are offered, but the default is NOT chosen over what was typed. */
+    async function loadAccount(keepTyped) {
         try {
             var me = await api('GET', '/api/account/me');
 
@@ -1035,7 +1042,7 @@ function initCheckout(root) {
             var list = await api('GET', '/api/addresses');
 
             saved = list.status === 200 && list.data && Array.isArray(list.data.data) ? list.data.data.map(cleanRow).filter(function (row) { return row !== null; }) : [];
-            savedPending = true;
+            savedPending = keepTyped !== true;
         } catch (e) {
             account = null;
             saved = [];
@@ -1044,6 +1051,160 @@ function initCheckout(root) {
 
         applyAccount();
         refreshSaved();
+    }
+
+    // ------------------------------------------------------------------ SEC-4a.1: «Имате профил с този имейл.»
+    //
+    // A GUEST who typed the email of an existing account sees a calm notice beside the field; nothing is blocked. The question goes to
+    // POST /api/checkout/email-check once the field CHANGES or loses focus (never per key), at most once per address; a signed-in customer never asks.
+    // «Продължи като гост» hides it for that address. «Вход» opens a password field HERE: the login merges the guest cart into the account's, then the
+    // cart and the account are read again and every typed field stays (the default saved address is not chosen over it).
+
+    var prompt = root.querySelector('[data-sf-account-prompt]');
+    var promptLogin = root.querySelector('[data-sf-account-prompt-login]');
+    var promptGuest = root.querySelector('[data-sf-account-prompt-guest]');
+    var promptForm = root.querySelector('[data-sf-account-prompt-form]');
+    var promptPassword = root.querySelector('[data-sf-account-prompt-password]');
+    var promptSubmit = root.querySelector('[data-sf-account-prompt-submit]');
+    var promptError = root.querySelector('[data-sf-account-prompt-error]');
+    var promptChecked = '';   // the address the last answer was for
+    var promptShownFor = '';  // the address the notice is shown for
+    var promptGuestFor = {};  // the addresses «Продължи като гост» was pressed for
+    var promptTimer = null;
+    var promptBusy = false;
+
+    function promptEmail() {
+        return String(form.elements.email.value || '').trim().toLowerCase();
+    }
+
+    function hidePrompt() {
+        if (! prompt) {
+            return;
+        }
+
+        prompt.hidden = true;
+        promptShownFor = '';
+        promptForm.hidden = true;
+        promptLogin.setAttribute('aria-expanded', 'false');
+        promptPassword.value = '';
+        promptError.hidden = true;
+    }
+
+    function scheduleEmailCheck() {
+        if (promptTimer !== null) {
+            clearTimeout(promptTimer);
+        }
+
+        promptTimer = setTimeout(function () {
+            promptTimer = null;
+            checkEmail();
+        }, 300);
+    }
+
+    async function checkEmail() {
+        var email = promptEmail();
+
+        if (! prompt || account !== null || email === promptChecked || ! /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+            return;
+        }
+
+        promptChecked = email;
+
+        if (promptGuestFor[email] === true) {
+            hidePrompt();
+
+            return;
+        }
+
+        var result = null;
+
+        try {
+            result = await api('POST', '/api/checkout/email-check', { email: email });
+        } catch (e) {
+            return;
+        }
+
+        // the field moved on while the answer travelled, or the visitor signed in meanwhile
+        if (promptEmail() !== email || account !== null) {
+            return;
+        }
+
+        if (result !== null && result.status === 200 && result.data && result.data.has_account === true) {
+            prompt.hidden = false;
+            promptShownFor = email;
+        } else {
+            hidePrompt();
+        }
+    }
+
+    function promptFailed(result) {
+        var text = result && result.data && typeof result.data.message === 'string' && result.data.message !== '' ? result.data.message : prompt.getAttribute('data-text-error');
+
+        promptError.textContent = text;
+        promptError.hidden = false;
+    }
+
+    async function promptSignIn() {
+        if (promptBusy || promptPassword.value === '') {
+            return;
+        }
+
+        promptBusy = true;
+        promptSubmit.disabled = true;
+        promptError.hidden = true;
+
+        try {
+            var result = await api('POST', '/api/account/login', { email: String(form.elements.email.value || '').trim(), password: promptPassword.value });
+
+            if (result.status !== 200) {
+                promptFailed(result);
+
+                return;
+            }
+
+            hidePrompt();
+            // the login merged the guest cart into the account's: read both again, keep what was typed
+            if (await loadCart()) {
+                await loadAccount(true);
+                scheduleQuote(true);
+            }
+        } catch (e) {
+            promptFailed(null);
+        } finally {
+            promptBusy = false;
+            promptSubmit.disabled = false;
+        }
+    }
+
+    if (prompt) {
+        form.elements.email.addEventListener('change', scheduleEmailCheck);
+        form.elements.email.addEventListener('blur', scheduleEmailCheck);
+        // typing another address hides a notice that was for the previous one (no call per key)
+        form.elements.email.addEventListener('input', function () {
+            if (promptShownFor !== '' && promptEmail() !== promptShownFor) {
+                hidePrompt();
+            }
+        });
+
+        promptGuest.addEventListener('click', function () {
+            promptGuestFor[promptShownFor || promptEmail()] = true;
+            hidePrompt();
+        });
+
+        promptLogin.addEventListener('click', function () {
+            promptForm.hidden = false;
+            promptLogin.setAttribute('aria-expanded', 'true');
+            promptPassword.focus();
+        });
+
+        promptSubmit.addEventListener('click', promptSignIn);
+        // Enter in the password field signs in; it never submits the order form
+        promptPassword.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                promptSignIn();
+            }
+        });
     }
 
     /** The session ended while the customer was filling the form: back to the guest form, EVERYTHING else they typed kept. */
