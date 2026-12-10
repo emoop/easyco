@@ -75,6 +75,7 @@ class CartReadCharacterizationTest extends TestCase
         self::$counter++;
         $n = self::$counter;
         $product = Product::createSimple("P5 Product {$n}", "P5-{$n}", "p5-product-{$n}");
+        $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
         $id = $product->variations()[0]->id();
         $this->setPrice($id, $price);

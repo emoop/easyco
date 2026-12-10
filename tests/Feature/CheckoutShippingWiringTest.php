@@ -93,6 +93,7 @@ class CheckoutShippingWiringTest extends TestCase
         self::$counter++;
         $n = self::$counter;
         $product = Product::createSimple("Wiring Product {$n}", "WP-{$n}", "wiring-product-{$n}");
+        $product->publish(); // SEC-2: only an ACTIVE product can be sold
 
         if ($class !== null) {
             if (! isset($this->classes[$class])) {

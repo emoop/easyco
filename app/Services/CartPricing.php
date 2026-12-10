@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Services\Exceptions\CartLineNotPurchasableException;
 use EasyCo\Cart\Cart;
 use EasyCo\Pricing\Exceptions\PriceNotConfiguredException;
 use EasyCo\Pricing\Money;
@@ -30,6 +31,15 @@ use EasyCo\Promotions\Contracts\PromotionScopeRepository;
  * invalid promotion (that is a result the caller decides on) and throws for an
  * unpriced line only when the caller asks for UnpricedLines::REFUSE.
  *
+ * SEC-2 — A LINE THAT CAN NO LONGER BE BOUGHT (PurchasableVariations: the product
+ * archived or made draft, the variation retired or not purchasable, either deleted)
+ * is judged BEFORE its price, with the same two modes: SKIP leaves it out of the
+ * subtotal and the promotion exactly like an unpriced line (null in lineResults(),
+ * listed in unpricedVariationIds(): the preview shows it as unavailable and it is
+ * never payable);
+ * REFUSE throws CartLineNotPurchasableException at the first such line, so checkout's
+ * transaction stops before stock moves. One read for the whole cart.
+ *
  * The two intentional differences between the callers are therefore explicit
  * arguments and results, not hidden branches: $unpriced, $includeUnitCost, and
  * CartPricingResult::promotionRefusal().
@@ -43,6 +53,7 @@ class CartPricing
         private readonly PromotionValidator $promotionValidator,
         private readonly PromotionDiscountCalculator $promotionDiscountCalculator,
         private readonly PromotionUsageContextAssembler $usageContextAssembler,
+        private readonly PurchasableVariations $purchasable,
     ) {
     }
 
@@ -53,6 +64,7 @@ class CartPricing
      *                                false skips that query and leaves unitCost() null on every line)
      *
      * @throws PriceNotConfiguredException only with UnpricedLines::REFUSE, at the first unpriced line
+     * @throws CartLineNotPurchasableException only with UnpricedLines::REFUSE, at the first line that can no longer be bought
      */
     public function price(
         Cart $cart,
@@ -65,6 +77,12 @@ class CartPricing
         $lineResults = [];
         $unpricedVariationIds = [];
 
+        // SEC-2: ONE read for the whole cart, the same rule every selling path uses.
+        $unpurchasable = array_flip($this->purchasable->unpurchasableAmong(array_map(
+            static fn ($line): string => $line->variationId(),
+            $cart->lines(),
+        )));
+
         // P5: every line is priced in ONE grouped read (CheckoutLinePricer::priceLines()), never one read per line
         $batch = $this->linePricer->priceLines(array_map(
             static fn ($line): array => ['variationId' => $line->variationId(), 'quantity' => $line->quantity()],
@@ -73,6 +91,18 @@ class CartPricing
 
         foreach ($cart->lines() as $index => $line) {
             $result = $batch[$index];
+
+            if (isset($unpurchasable[$line->variationId()])) {
+                if ($unpriced === UnpricedLines::REFUSE) {
+                    throw new CartLineNotPurchasableException($line->variationId());
+                }
+
+                // Never payable: left out of the subtotal and the promotion, like an unpriced line.
+                $lineResults[] = null;
+                $unpricedVariationIds[] = $line->variationId();
+
+                continue;
+            }
 
             if ($result instanceof PriceNotConfiguredException) {
                 if ($unpriced === UnpricedLines::REFUSE) {

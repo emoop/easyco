@@ -173,6 +173,7 @@ class AccountGuestOrderAttachTest extends TestCase
         self::$variationCounter++;
         $n = self::$variationCounter;
         $product = Product::createSimple("Attach Product {$n}", "ATT-{$n}", "attach-product-{$n}");
+        $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
         $variationId = $product->variations()[0]->id();
 

@@ -118,6 +118,7 @@ class OrderDeliveryChangeTest extends TestCase
         $this->lockers = [$this->locker('5365', 'Locker One'), $this->locker('5366', 'Locker Two')];
 
         $product = Product::createSimple('Alpha Widget', 'SKU-ALPHA', 'alpha-widget');
+        $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
         $this->variationId = $product->variations()[0]->id();
 

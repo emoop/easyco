@@ -51,6 +51,7 @@ trait BuildsRefundableOrders
         self::$refundFixtureCounter++;
         $n = self::$refundFixtureCounter;
         $product = Product::createSimple('Refund Fixture '.$n, 'RFX-'.$n, 'refund-fixture-'.$n);
+        $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
         $variationId = $product->variations()[0]->id();
         app(StockLevelRepository::class)->save(StockLevel::forVariation($variationId, $stock));

@@ -10,6 +10,7 @@ use App\Services\CartPricingResult;
 use App\Services\CatalogScopeResolver;
 use App\Settings\StoreLocale;
 use App\Services\PublicPromotionList;
+use App\Services\PurchasableVariations;
 use App\Services\UnpricedLines;
 use App\Services\VariationDisplayReader;
 use App\Storefront\Cart\CartLineEnricher;
@@ -55,6 +56,15 @@ use LogicException;
  *   null, price_available: false, excluded from the cart total)
  *   rather than taking down the entire GET /api/cart response, or the
  *   response body of any write.
+ *
+ * SEC-2 — ONLY WHAT IS ON SALE (PurchasableVariations, the one rule every selling
+ * path uses): store() and update() refuse a variation that cannot be bought now with
+ * ONE fixed 422 answer, the same for an id that does not exist at all, so the public
+ * route cannot be used to tell which (sequential) ids exist or are unreleased; a line
+ * already in the cart that stopped being sellable is shown exactly like a line whose
+ * price was removed (`price_available: false`, unit_price/line_total null, which the
+ * storefront renders as «This item is no longer available») and is never counted as
+ * payable. No new response key: the line shape is locked (CartLineEnricherTest).
  */
 class CartController extends Controller
 {
@@ -72,6 +82,7 @@ class CartController extends Controller
         private readonly CartLineEnricher $lineEnricher,
         private readonly PublicPromotionList $publicPromotions,
         private readonly StoreLocale $storeLocale,
+        private readonly PurchasableVariations $purchasable,
     ) {
     }
 
@@ -83,18 +94,18 @@ class CartController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        // SEC-2: no `exists:` rule — on a public route it answered «no such id» differently from «not on sale», which
+        // revealed which sequential ids exist. An unknown id and an unsellable one now get the SAME answer below.
         $validated = $request->validate([
-            'variation_id' => 'required|exists:catalog_variations,id',
+            'variation_id' => 'required|integer|min:1',
             'quantity' => 'required|integer|min:1',
         ]);
 
         $variationId = (string) $validated['variation_id'];
-        $variation = $this->variations->findById($variationId);
+        $variation = $this->purchasable->isPurchasable($variationId) ? $this->variations->findById($variationId) : null;
 
-        if ($variation === null || ! $variation->isEffectivelyPurchasable()) {
-            return response()->json([
-                'message' => "Variation \"{$variationId}\" is not currently purchasable.",
-            ], 422);
+        if ($variation === null) {
+            return $this->notPurchasable();
         }
 
         $cart = $this->currentOrNewCart($request);
@@ -153,6 +164,11 @@ class CartController extends Controller
             return response()->json([
                 'message' => "Variation \"{$variationId}\" is not in this cart.",
             ], 404);
+        }
+
+        // SEC-2: a line whose product was archived or made draft since it was added cannot be changed either (only removed).
+        if (! $this->purchasable->isPurchasable($variationId)) {
+            return $this->notPurchasable();
         }
 
         // DRIBNI-3: the same cap as the add: the stock or the storefront limit (99), whichever is smaller
@@ -247,6 +263,12 @@ class CartController extends Controller
         $this->carts->save($cart);
 
         return response()->json($this->serializeCart($cart));
+    }
+
+    /** SEC-2: the ONE answer for an unknown variation and one that is not on sale — fixed text, no id echoed. */
+    private function notPurchasable(): JsonResponse
+    {
+        return response()->json(['message' => 'This item is not available.'], 422);
     }
 
     private function cartHasLine(Cart $cart, string $variationId): bool

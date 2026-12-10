@@ -91,6 +91,7 @@ class AccountAddressBookTest extends TestCase
         self::$variationCounter++;
         $n = self::$variationCounter;
         $product = Product::createSimple("Book Product {$n}", "BK-{$n}", "book-product-{$n}");
+        $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
         $variationId = $product->variations()[0]->id();
 
@@ -492,7 +493,7 @@ class AccountAddressBookTest extends TestCase
         $this->assertFalse($repository->setDefault((string) $first, (string) $me->getKey()));
     }
 
-    // ---- the query-count pins of a LOGGED-IN checkout with a typed address (the guest pin, 63, is CheckoutHardeningTest's) -------
+    // ---- the query-count pins of a LOGGED-IN checkout with a typed address (the guest pin, 65, is CheckoutHardeningTest's) -------
 
     /**
      * Pins (measured, ACC-2b follow-up). Address-table queries: NEW with no default yet = select + insert + default look-up + default write (4, CHK-PP-3), REUSED = select + touch (2),
@@ -521,8 +522,9 @@ class AccountAddressBookTest extends TestCase
         $this->assertSame(20, DB::table('addresses')->where('account_id', $me->getKey())->count());
 
         $this->assertSame([4, 2, 1], [count($new['address']), count($reused['address']), count($cap['address'])], 'queries on `addresses`: new, reused, at the cap');
-        $this->assertSame(61, $new['total'], 'logged-in typed checkout, NEW first address: 61 total (measured; the guest pin, 63, is a different scenario and stays in CheckoutHardeningTest)');
-        $this->assertSame(57, $reused['total'], 'REUSED address: 57 total (select + touch)');
-        $this->assertSame(56, $cap['total'], 'AT THE CAP: 56 total (the select only, no write)');
+        // SEC-2: +2 on each (61/57/56 before): the ONE grouped «can these lines be bought now» read of CartPricing runs twice per checkout, in the quote and inside the placement transaction
+        $this->assertSame(63, $new['total'], 'logged-in typed checkout, NEW first address: 63 total (measured; the guest pin, 65, is a different scenario and stays in CheckoutHardeningTest)');
+        $this->assertSame(59, $reused['total'], 'REUSED address: 59 total (select + touch)');
+        $this->assertSame(58, $cap['total'], 'AT THE CAP: 58 total (the select only, no write)');
     }
 }

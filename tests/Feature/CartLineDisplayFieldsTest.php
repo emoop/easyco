@@ -67,6 +67,7 @@ class CartLineDisplayFieldsTest extends TestCase
         $sku = "SKU-{$suffix}";
 
         $product = Product::createSimple($name, $sku, "product-slug-{$suffix}");
+        $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
 
         return ['variation_id' => $product->variations()[0]->id(), 'name' => $name, 'sku' => $sku];

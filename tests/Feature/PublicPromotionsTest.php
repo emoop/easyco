@@ -53,6 +53,7 @@ class PublicPromotionsTest extends TestCase
         self::$counter++;
         $n = self::$counter;
         $product = Product::createSimple("P5B Product {$n}", "P5B-{$n}", "p5b-product-{$n}");
+        $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
         $id = $product->variations()[0]->id();
 

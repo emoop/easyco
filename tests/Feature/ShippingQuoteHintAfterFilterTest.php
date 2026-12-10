@@ -56,6 +56,7 @@ class ShippingQuoteHintAfterFilterTest extends TestCase
         self::$counter++;
         $n = self::$counter;
         $product = Product::createSimple("Hint Product {$n}", "HP-{$n}", "hint-product-{$n}");
+        $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
         $variationId = $product->variations()[0]->id();
 

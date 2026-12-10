@@ -59,6 +59,7 @@ class ShippingClassAssignerTest extends TestCase
         $n = self::$counter;
 
         $product = Product::createSimple("Assign Product {$n}", "AP-{$n}", "assign-product-{$n}");
+        $product->publish(); // SEC-2: only an ACTIVE product can be sold
         $product->variations()[0]->setShippingClass($class);
         app(ProductRepository::class)->save($product);
         $variationId = (string) $product->variations()[0]->id();

@@ -12,6 +12,7 @@ use App\Settings\RegionMode;
 use Illuminate\Validation\ValidationException;
 
 use App\Services\Exceptions\CartClaimLostException;
+use App\Services\Exceptions\CartLineNotPurchasableException;
 use App\Services\Exceptions\CartNotFoundForCheckoutException;
 use App\Services\Exceptions\CheckoutCurrencyMismatchException;
 use App\Services\Exceptions\EmptyCartException;
@@ -106,6 +107,7 @@ final class CheckoutOrchestrator
         private readonly PaymentMethodRegistry $paymentMethods,
         private readonly OrderContextWriter $contextWriter,
         private readonly OrderBlockService $blocks,
+        private readonly PurchasableVariations $purchasable,
     ) {
     }
 
@@ -197,6 +199,16 @@ final class CheckoutOrchestrator
             // there before the transaction's strict pricing can say so. Checkout's answer for it has always been the
             // unpriced-line refusal (409 price_not_available): keep it. The reason is the only thing read from $e.
             if ($e->reason === ShippingQuoteRefusedException::NO_PRICED_LINES) {
+                // SEC-2: the quote leaves out a line that can no longer be bought exactly like an unpriced one, so a cart made
+                // only of such lines lands here: it is that refusal, not a missing price. Asked only on this refusal path (no
+                // query on a normal checkout); the authoritative check is inside the transaction (CartPricing, REFUSE mode),
+                // before stock moves.
+                $unpurchasable = $this->purchasable->unpurchasableAmong(array_map(static fn ($line): string => $line->variationId(), $cart->lines()));
+
+                if ($unpurchasable !== []) {
+                    throw new CartLineNotPurchasableException($unpurchasable[0]);
+                }
+
                 throw PriceNotConfiguredException::forPriceableId($cart->lines()[0]->variationId());
             }
 
@@ -441,7 +453,9 @@ final class CheckoutOrchestrator
         // Steps 2-4: price every line live and live-revalidate the applied promotion, via
         // the ONE shared calculation the cart preview also uses (CartPricing, stage 3.0c).
         // Checkout's two decisions are explicit here: an unpriced line is REFUSED
-        // (PriceNotConfiguredException propagates, aborting the transaction), and a
+        // (PriceNotConfiguredException propagates, aborting the transaction), a line that
+        // can no longer be bought is REFUSED (SEC-2: CartLineNotPurchasableException, before
+        // the stock step below, so nothing moves and no promotion is redeemed), and a
         // promotion that is no longer valid is turned into PromotionNoLongerValidException.
         $currency = DefaultCurrency::get()->code();
         try {
