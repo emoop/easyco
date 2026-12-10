@@ -236,6 +236,10 @@ return [
     'received_kind_office' => 'Office',
     'received_kind_locker' => 'Locker',
     'received_email_sent' => 'We sent a confirmation to :email.',
+    // SEC-4b: the same link after the first hour (no personal data).
+    'received_limited_heading' => 'Order No. :number has been received.',
+    'received_limited_text' => 'For your privacy, the details are no longer shown on this page. We sent them by e-mail when the order was placed.',
+    'received_limited_account' => 'Log in to your account',
 
     // Texts the checkout script prints (handed to it through data attributes; see partials/messages.blade.php).
     // COUR-2b: the courier's own map in the checkout

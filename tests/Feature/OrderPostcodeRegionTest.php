@@ -250,7 +250,14 @@ class OrderPostcodeRegionTest extends TestCase
 
     private function pageOf(string $orderId): string
     {
-        return $this->get(app(OrderConfirmationUrl::class)->forOrder($orderId))->assertOk()->getContent();
+        // SEC-4b: the page shows the address only within the first hour after placement, so it is opened then (the fixtures place orders on a fixed past day).
+        $this->travelTo(app(\EasyCo\Order\Contracts\OrderRepository::class)->findById($orderId)->placedAt()->modify('+1 minute'));
+
+        try {
+            return $this->get(app(OrderConfirmationUrl::class)->forOrder($orderId))->assertOk()->getContent();
+        } finally {
+            $this->travelBack();
+        }
     }
 
     private function mailOf(string $orderId): string

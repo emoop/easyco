@@ -280,6 +280,12 @@ return [
         'bank' => 'Refunding through the bank needs the "refund by bank" permission, which you do not have. Nothing was recorded.',
     ],
 
+    // SEC-4b: an action whose right the service itself checks (StaffPermissionPolicy), whoever calls it.
+    'staff_permission_denied' => [
+        'refund_cancel' => 'Cancelling an owed refund needs the "cancel an owed refund" permission, which you do not have. Nothing was recorded.',
+        'order_discount' => 'A manual discount on an order line needs the "give order lines a manual discount" permission, which you do not have. Nothing was recorded.',
+    ],
+
     // Refunds R2b (shipping-domain-design.md §7.2.5, §7.2.17): the refunds section of the order page and its two actions.
     // Order view polish: the order-context fields are designed (order-context-design.md) and not built, so each renders
     // "not recorded" — NEVER "No".

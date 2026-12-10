@@ -299,9 +299,14 @@ class OrderRefundsSectionTest extends TestCase
         $this->actingAsStaff('Manager');
 
         $this->page($bankOrder['orderId'])->assertSee('Refund #'.$bank->id())->assertDontSee($mark)->assertDontSee($cancel);
+        // SEC-4b: cancelling ALSO needs refund_cancel (Administrator only by default), so the Manager can pay a cash refund out but no longer cancel it.
         $this->page($cashOrder['orderId'])
             ->assertSee($mark)
-            ->assertSee($cancel)
+            ->assertDontSee($cancel)
+            ->assertActionVisible($this->action('mark_refund_paid_out', $cash->id()));
+
+        $this->actingAsStaff('Administrator');
+        $this->page($cashOrder['orderId'])
             ->assertActionVisible($this->action('mark_refund_paid_out', $cash->id()))
             ->assertActionVisible($this->action('cancel_refund', $cash->id()));
 

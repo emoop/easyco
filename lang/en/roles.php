@@ -43,6 +43,7 @@ return [
         'order_manage' => 'Manage orders',
         'refund_cash' => 'Refund in cash',
         'refund_bank' => 'Refund via bank',
+        'refund_cancel' => 'Cancel an owed refund',
         'order_discount' => 'Give order lines a manual discount',
         'payment_reconcile' => 'Accept a bank transfer that is short or over',
         'pos_operate' => 'Operate the register',

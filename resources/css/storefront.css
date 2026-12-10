@@ -3826,6 +3826,15 @@ html[data-theme='dark'] {
     .sf-received-email {
         @apply mt-4 text-sm text-neutral-700;
     }
+
+    /* SEC-4b: the link to the account on the order-received page after its first hour */
+    .sf-received-limited-account {
+        @apply mt-4 text-sm;
+    }
+
+    .sf-received-limited-account a {
+        @apply font-medium underline underline-offset-2;
+    }
 }
 
 @media (min-width: 64rem) {

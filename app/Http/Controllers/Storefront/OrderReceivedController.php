@@ -19,8 +19,13 @@ use Illuminate\Support\Facades\URL;
  * No session, no cookie. `Cache-Control: private, no-store`, noindex and `Referrer-Policy: no-referrer` (the url is the
  * key to the order and must never leak in a Referer): set by OrderReceivedHeaders on the route group.
  *
+ * SEC-4b (owner decision): the whole order only within one hour of placement (OrderReceivedReader::FULL_DETAILS_SECONDS);
+ * after that the same valid link shows only «Order No. N has been received.», a neutral sentence and a link to the account,
+ * with no personal data, no lines and no totals. Headers unchanged (no-store, noindex, no-referrer).
+ *
  * VIEW `storefront.order-received` receives EXACTLY:
- *   order       array  OrderReceivedReader::find() (raw plain text, amounts already formatted)
+ *   full        bool   whether the whole order is shown
+ *   order       array  full: OrderReceivedReader::find()'s answer (raw plain text, amounts already formatted); otherwise ['number' => string]
  *   categories  []     (no menu: the page is a receipt)
  *   seo         array{title: string, description: string, canonical: null}
  */
@@ -32,14 +37,15 @@ final class OrderReceivedController extends Controller
             return NotFoundResponse::make();
         }
 
-        $order = $reader->find($orderNumber);
+        $page = $reader->forPage($orderNumber, now());
 
-        if ($order === null) {
+        if ($page === null) {
             return NotFoundResponse::make();
         }
 
         return response()->view('storefront.order-received', [
-            'order' => $order,
+            'full' => $page['full'],
+            'order' => $page['order'],
             'categories' => [],
             'seo' => [
                 'title' => __('storefront.received_title').' — '.\App\Settings\ShopName::current(),

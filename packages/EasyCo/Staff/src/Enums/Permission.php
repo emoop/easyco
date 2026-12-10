@@ -39,6 +39,8 @@ enum Permission: string
     case REFUND_CASH = 'refund_cash';
     /** a refund that goes through a bank: card reversals, transfers */
     case REFUND_BANK = 'refund_bank';
+    /** SEC-4b: cancel an OWED refund (frees its room in every refund cap); on top of the refund channel's own permission; Administrator only by default */
+    case REFUND_CANCEL = 'refund_cancel';
     /** give an order line a manual discount while editing an order (order-editing-design.md E5) */
     case ORDER_DISCOUNT = 'order_discount';
     /** accept a bank transfer that is short or over as the payment's settled amount: a money decision, Administrator only (shipping-domain-design.md §7.2.20 §5) */

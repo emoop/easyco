@@ -30,9 +30,13 @@ use InvalidArgumentException;
  *
  * It follows OrderStatusChanger's own shape exactly: lock the order FIRST
  * (findByIdForUpdate), do every write from inside that one lock, write one
- * order_events row, and fire the hook only after the commit. It checks NO
- * permission — the same posture every other service here takes; ORDER_MANAGE
- * and ORDER_DISCOUNT are the admin action's job (stage 4).
+ * order_events row, and fire the hook only after the commit. ORDER_MANAGE
+ * (who may open the dialog) is the admin action's job (stage 4). ORDER_DISCOUNT
+ * is NOT only the panel's any more (SEC-4b, security review finding 9): a
+ * manual line discount is refused inside OrderLineEditor, the one writer every
+ * edit goes through, through StaffPermissionPolicy (fail-closed without an
+ * acting staff member); and a RAISED quantity passes PurchasableVariations
+ * there too (SEC-2's one «can this be sold now» rule).
  *
  * THE STEPS, IN ORDER (each refusal happens before the first write that
  * could not be rolled back — and everything is inside one transaction, so

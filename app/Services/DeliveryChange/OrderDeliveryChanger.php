@@ -23,6 +23,7 @@ use App\Services\PendingPaymentReissuer;
 use App\Services\PriceDisplayFormatter;
 use App\Services\QuoteDestination;
 use App\Services\ShippingQuoteService;
+use App\Services\StaffPermissionPolicy;
 use DateTimeImmutable;
 use EasyCo\Address\Enums\AddressDeliveryType;
 use EasyCo\Order\Contracts\OrderRepository;
@@ -38,6 +39,7 @@ use EasyCo\Pricing\Money;
 use EasyCo\Shipments\Contracts\ShipmentRepository;
 use EasyCo\Shipments\Enums\ShipmentState;
 use EasyCo\Shipping\Enums\ShippingDeliveryType;
+use EasyCo\Staff\Enums\Permission;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -50,7 +52,9 @@ use InvalidArgumentException;
  * anonymised / revision / status gates, no live voucher, no issued invoice, reconciled receipts, the point, the previewed price, the payment
  * method, the two revise*() calls, the point row, the pending payment, one history row. Hooks fire after the commit.
  *
- * Who may open the dialog is the admin action's job; a manual price is refused here too unless the caller says the staff may set one.
+ * Who may open the dialog is the admin action's job. A manual price needs ORDER_DISCOUNT, and since SEC-4b (security review finding 9) the
+ * service checks it ITSELF through StaffPermissionPolicy (fail-closed without an acting staff member): the caller's $mayOverridePrice can
+ * only narrow that, never grant it.
  * It logs nothing: the history line holds personal data.
  */
 final class OrderDeliveryChanger
@@ -72,6 +76,7 @@ final class OrderDeliveryChanger
         private readonly OrderTrackingRecorder $tracking,
         private readonly PriceDisplayFormatter $formatter,
         private readonly OrderDeliveryBalance $balance,
+        private readonly StaffPermissionPolicy $staffPermissions,
     ) {}
 
     // ---- what the page asks ------------------------------------------------------------------------------------------------------------------
@@ -248,7 +253,7 @@ final class OrderDeliveryChanger
 
     /**
      * @param  int  $expectedShippingMinor  the delivery price the person saw before saving (the manual one, when there is one)
-     * @param  bool  $mayOverridePrice  whether the staff member holds ORDER_DISCOUNT; a manual price without it is refused
+     * @param  bool  $mayOverridePrice  the caller's own answer (the dialog's); a manual price needs it AND ORDER_DISCOUNT held by the acting staff member (SEC-4b)
      *
      * @throws DeliveryChangeRefusedException
      * @throws StaleOrderEditException
@@ -282,7 +287,7 @@ final class OrderDeliveryChanger
 
     private function assertOverrideAllowed(DeliveryChangeRequest $request, bool $mayOverridePrice): void
     {
-        if (! $mayOverridePrice) {
+        if (! $mayOverridePrice || ! $this->staffPermissions->may(Permission::ORDER_DISCOUNT)) {
             throw DeliveryChangeRefusedException::because(DeliveryChangeRefusedException::PRICE_NOT_ALLOWED);
         }
 

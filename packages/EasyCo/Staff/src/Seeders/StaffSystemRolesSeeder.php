@@ -34,6 +34,7 @@ class StaffSystemRolesSeeder extends Seeder
             Permission::ORDER_MANAGE,
             Permission::REFUND_CASH,
             Permission::REFUND_BANK,
+            Permission::REFUND_CANCEL,
             Permission::ORDER_DISCOUNT,
             Permission::PAYMENT_RECONCILE,
             Permission::SHIPPING_MANAGE,

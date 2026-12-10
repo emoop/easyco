@@ -372,6 +372,7 @@ class OrderEditorTest extends TestCase
 
     public function test_giving_a_line_a_manual_discount(): void
     {
+        $this->actingAsAdministrator(); // SEC-4b: a manual discount needs ORDER_DISCOUNT, checked inside the editor
         $order = $this->place();
 
         $this->edit($order, [[

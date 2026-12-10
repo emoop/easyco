@@ -236,6 +236,10 @@ return [
     'received_kind_office' => 'Офис',
     'received_kind_locker' => 'Автомат',
     'received_email_sent' => 'Изпратихме потвърждение на :email.',
+    // SEC-4b: the same link after the first hour (no personal data).
+    'received_limited_heading' => 'Поръчка № :number е приета.',
+    'received_limited_text' => 'От съображения за поверителност подробностите вече не се показват на тази страница. Изпратихме ги по имейл при поръчката.',
+    'received_limited_account' => 'Вход в профила',
 
     // Текстове, които скриптът за поръчка показва (подават му се през data атрибути; вж. partials/messages.blade.php).
     // COUR-2b: the courier's own map in the checkout
