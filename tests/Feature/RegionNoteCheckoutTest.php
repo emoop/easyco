@@ -88,8 +88,9 @@ class RegionNoteCheckoutTest extends TestCase
         $this->assertSame('Sofia-city', DB::table('addresses')->sole()->region);
         $this->assertSame("Leave it at the door.\nThank you!", DB::table('order_placement_snapshots')->sole()->customer_note, 'the snapshot copies the note too');
 
+        // SEC-3: a replay carries the order number and the confirmation url only, never the region or the note.
         $this->postJson('/api/checkout', $body)->assertStatus(201)->assertJsonPath('already_placed', true)
-            ->assertJsonPath('order.region', 'Sofia-city')->assertJsonPath('order.customer_note', "Leave it at the door.\nThank you!");
+            ->assertJsonMissingPath('order.region')->assertJsonMissingPath('order.customer_note');
     }
 
     public function test_a_pickup_point_with_a_region_is_refused_and_one_without_has_none(): void

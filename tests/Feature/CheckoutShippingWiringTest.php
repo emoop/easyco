@@ -475,7 +475,9 @@ class CheckoutShippingWiringTest extends TestCase
         $second = $this->postJson('/api/checkout', $payload)->assertStatus(201);
 
         $second->assertJsonPath('already_placed', true);
-        $this->assertSame($first->json('shipping'), $second->json('shipping'), 'the identical shipping object');
+        // SEC-3: the replay carries the order number and the confirmation url only (no shipping object); the one order keeps its shipping.
+        $second->assertJsonMissingPath('shipping');
+        $this->assertSame($first->json('shipping.amount_minor'), (int) DB::table('orders')->value('shipping_minor'));
         $this->assertSame($first->json('order.id'), $second->json('order.id'));
         $this->assertSame(1, DB::table('orders')->count());
         $this->assertSame([], array_values(array_filter($queries, fn (string $sql): bool => str_contains($sql, 'shipping_zones') || str_contains($sql, 'shipping_methods') || str_contains($sql, 'pricing_price_list'))), 'a replay asks the quote pipeline nothing');
@@ -506,7 +508,9 @@ class CheckoutShippingWiringTest extends TestCase
 
         $response = $this->postJson('/api/checkout', $payload)->assertStatus(201);
 
-        $response->assertJsonPath('already_placed', true)->assertJsonPath('shipping.amount_minor', 500);
+        // SEC-3: the replay body carries no shipping; the order the competitor placed has it.
+        $response->assertJsonPath('already_placed', true)->assertJsonMissingPath('shipping');
+        $this->assertSame(500, (int) DB::table('orders')->value('shipping_minor'));
         $this->assertSame(1, DB::table('orders')->count(), 'exactly one order');
         $this->assertSame(1, DB::table('payments')->count());
         $this->assertSame('rival@example.com', DB::table('orders')->value('email'));

@@ -265,10 +265,10 @@ class CartController extends Controller
         return response()->json($this->serializeCart($cart));
     }
 
-    /** SEC-2: the ONE answer for an unknown variation and one that is not on sale — fixed text, no id echoed. */
+    /** SEC-2: the ONE answer for an unknown variation and one that is not on sale — fixed text, no id echoed; SEC-3: in the store's locale. */
     private function notPurchasable(): JsonResponse
     {
-        return response()->json(['message' => 'This item is not available.'], 422);
+        return response()->json(['message' => trans('api.item_not_available', [], $this->storeLocale->current())], 422);
     }
 
     private function cartHasLine(Cart $cart, string $variationId): bool
@@ -293,7 +293,9 @@ class CartController extends Controller
             return $this->carts->findByAccountId((string) Auth::guard('customer')->id());
         }
 
-        $token = $request->session()->get('cart_token');
+        // SEC-3: a request without a session (no frontend Origin/Referer) has no guest cart: an empty cart, never a 500.
+        // The writes never get here without one (the `session.required` middleware answers them first).
+        $token = $request->hasSession() ? $request->session()->get('cart_token') : null;
 
         return $token !== null ? $this->carts->findBySessionToken($token) : null;
     }

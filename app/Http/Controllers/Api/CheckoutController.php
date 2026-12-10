@@ -278,7 +278,7 @@ class CheckoutController extends Controller
             phone: $validated['phone'],
             paymentMethod: $validated['payment_method'],
             accountId: $accountId,
-            guestCartToken: $accountId === null ? $request->session()->get('cart_token') : null,
+            guestCartToken: $accountId === null ? $this->guestToken($request, (string) $validated['cart_id']) : null,
             addressId: $validated['address_id'] ?? null,
             deliveryType: isset($validated['delivery_type']) ? AddressDeliveryType::from($validated['delivery_type']) : null,
             country: $validated['country'] ?? null,
@@ -319,6 +319,10 @@ class CheckoutController extends Controller
         // writes nothing (Phase 1 is a single transaction that rolled back, or never started).
         try {
             $result = $this->orchestrator->place($input, new DateTimeImmutable());
+
+            if ($accountId === null) {
+                $this->rotateGuestCart($request, $input, $result);
+            }
 
             return $this->placedResponse($result);
         } catch (ShippingRefusal $e) {
@@ -442,9 +446,82 @@ class CheckoutController extends Controller
         ], 422);
     }
 
-    /** The 201: the order, its payment as the database holds it, and the "needs attention" sentence when the payment step failed. */
+    /** SEC-3: the session key that remembers a guest's just-placed cart, for a replay from THIS session within the window. */
+    private const PLACED_GUEST_CART = 'checkout.placed_guest_cart';
+
+    /**
+     * SEC-3: the token a guest checkout is matched with. The session's live `cart_token`, except for a replay of the cart this
+     * session has just bought: after a successful order the token is forgotten (rotateGuestCart()), so the bought cart's token is
+     * taken from the session's own record of it, and only while the replay window is open. Another session has no such record,
+     * and a later request finds it expired: both are answered like an unknown cart.
+     */
+    private function guestToken(Request $request, string $cartId): ?string
+    {
+        if (! $request->hasSession()) {
+            return null;
+        }
+
+        $session = $request->session();
+        $placed = $session->get(self::PLACED_GUEST_CART);
+
+        if (is_array($placed)) {
+            $open = now()->getTimestamp() - (int) ($placed['at'] ?? 0) <= CheckoutOrchestrator::GUEST_REPLAY_WINDOW_SECONDS;
+
+            if (! $open) {
+                $session->forget(self::PLACED_GUEST_CART);
+            } elseif (($placed['cart_id'] ?? null) === $cartId && is_string($placed['token'] ?? null)) {
+                return $placed['token'];
+            }
+        }
+
+        $token = $session->get('cart_token');
+
+        return is_string($token) ? $token : null;
+    }
+
+    /**
+     * SEC-3 (review finding 4): after a guest's order (or its replay) the guest's cart identity is ROTATED: the session forgets the
+     * bought cart's token, so `cart.cookie:passive` deletes the long-lived `easyco_cart` cookie on this very response, and the next
+     * cart in this browser is a new cart with a NEW token. The session keeps only a short record (cart id, token, placement time)
+     * that lets a double click or a lost answer be replayed from THIS session within the window. A token that is not the bought
+     * cart's (the visitor already started a new cart) is left alone. Never for an account: its cart is keyed by the account.
+     */
+    private function rotateGuestCart(Request $request, CheckoutInput $input, CheckoutResult $result): void
+    {
+        if (! $request->hasSession() || $input->guestCartToken === null) {
+            return;
+        }
+
+        $session = $request->session();
+
+        if ($session->get('cart_token') === $input->guestCartToken) {
+            $session->forget('cart_token');
+        }
+
+        $session->put(self::PLACED_GUEST_CART, [
+            'cart_id' => $input->cartId,
+            'token' => $input->guestCartToken,
+            'at' => $result->order()->placedAt()->getTimestamp(),
+        ]);
+    }
+
+    /**
+     * The 201: the order, its payment as the database holds it, and the "needs attention" sentence when the payment step failed.
+     *
+     * SEC-3: a REPLAY answers the order NUMBER and the confirmation url only (the storefront needs nothing else to land on the
+     * confirmation page): never the name, phone, email, address, note, lines, shipping or payment. Whoever replays is, at best,
+     * the same session within minutes; the first answer already carried the order.
+     */
     private function placedResponse(CheckoutResult $result): JsonResponse
     {
+        if ($result->isAlreadyPlaced()) {
+            return response()->json([
+                'order' => ['id' => $result->order()->id()],
+                'already_placed' => true,
+                'confirmation_url' => app(\App\Storefront\Orders\OrderConfirmationUrl::class)->forOrder((string) $result->order()->id()),
+            ], 201);
+        }
+
         // ACC-2: a GUEST order placed with the email of a VERIFIED account is attached to it (the same rule and code as the verification trigger; never throws)
         if (! $result->isAlreadyPlaced() && $result->order()->accountId() === null) {
             app(\App\Services\GuestOrderAttacher::class)->afterGuestPlacement($result->order()->email());
