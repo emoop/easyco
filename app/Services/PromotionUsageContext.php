@@ -24,11 +24,11 @@ final class PromotionUsageContext
     public function __construct(
         private readonly bool $customerHasPreviousOrders,
         private readonly int $redemptionsTotal,
-        private readonly int $redemptionsForAccount,
+        private readonly int $redemptionsForCustomer,
     ) {
     }
 
-    /** false for a guest, always. */
+    /** SEC-4a: by the account OR the email OR the phone (PromotionCustomerHistory); false for a guest in the cart, who has no identity yet. */
     public function customerHasPreviousOrders(): bool
     {
         return $this->customerHasPreviousOrders;
@@ -40,9 +40,9 @@ final class PromotionUsageContext
         return $this->redemptionsTotal;
     }
 
-    /** Existing redemptions by THIS account; always 0 for a guest. */
-    public function redemptionsForAccount(): int
+    /** SEC-4a: existing redemptions by THIS customer (the account OR the email OR the phone); 0 for a guest in the cart, who has no identity yet. */
+    public function redemptionsForCustomer(): int
     {
-        return $this->redemptionsForAccount;
+        return $this->redemptionsForCustomer;
     }
 }

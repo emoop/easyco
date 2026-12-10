@@ -6,4 +6,7 @@
 return [
     'item_not_available' => 'Този продукт не е наличен.',
     'session_required' => 'Сесията ви е изтекла. Презаредете страницата и опитайте отново.',
+    'promotion_code_invalid' => 'Кодът не е валиден.',
+    // SEC-4a.1: POST /api/checkout/email-check from a signed-in customer or a visitor without a cart: no answer
+    'email_check_refused' => 'Само гост с продукти в количката може да провери имейл.',
 ];

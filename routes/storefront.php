@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Storefront\AccountAreaController;
+use App\Http\Controllers\Storefront\AccountGuestOrderController;
 use App\Http\Controllers\Storefront\AccountPageController;
 use App\Http\Controllers\Storefront\CardSizesController;
 use App\Http\Controllers\Storefront\CartPageController;
@@ -205,6 +206,9 @@ Route::middleware([EnsureAccountSessionIsCurrent::class.':soft', AccountPageHead
     ->group(function (): void {
         Route::get('/account', [AccountAreaController::class, 'dashboard'])->name('storefront.account');
         Route::get('/account/orders', [AccountAreaController::class, 'orders'])->name('storefront.account.orders');
+        // SEC-4a.1: the band of guest orders placed with the account's email: «Добави към профила» / «Не е моя» (POST, CSRF, logged in)
+        Route::post('/account/orders/guest/{number}/add', [AccountGuestOrderController::class, 'add'])->where('number', '[0-9]+')->name('storefront.account.guest-order.add');
+        Route::post('/account/orders/guest/{number}/dismiss', [AccountGuestOrderController::class, 'dismiss'])->where('number', '[0-9]+')->name('storefront.account.guest-order.dismiss');
         Route::get('/account/orders/{number}', [AccountAreaController::class, 'order'])->name('storefront.account.order');
         Route::get('/account/addresses', [AccountAreaController::class, 'addresses'])->name('storefront.account.addresses');
         Route::get('/account/addresses/new', [AccountAreaController::class, 'newAddress'])->name('storefront.account.address.new');

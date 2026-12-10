@@ -120,4 +120,11 @@ return [
         'email_required' => 'Напиши имейл.',
         'password_required' => 'Напиши парола.',
     ],
+    // SEC-4a.1: the band of guest orders placed with the account's email (on /account and /account/orders)
+    'guest_orders_title' => '{1} Има :count поръчка с вашия имейл, направена без вход.|[2,*] Има :count поръчки с вашия имейл, направени без вход.',
+    'guest_orders_add' => 'Добави към профила',
+    'guest_orders_dismiss' => 'Не е моя',
+    'notice_guest_order_added' => 'Поръчката е добавена към профила ви.',
+    'notice_guest_order_dismissed' => 'Поръчката е скрита от профила ви.',
+    'notice_guest_order_refused' => 'Тази поръчка не може да бъде добавена към профила ви.',
 ];

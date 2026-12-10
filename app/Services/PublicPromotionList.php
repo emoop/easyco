@@ -92,7 +92,7 @@ final class PublicPromotionList
             $usage = new PromotionUsageContext(
                 customerHasPreviousOrders: $promotion->newCustomersOnly() && $hasOrders,
                 redemptionsTotal: $totals[$id] ?? 0,
-                redemptionsForAccount: $perAccount[$id] ?? 0,
+                redemptionsForCustomer: $perAccount[$id] ?? 0,
             );
             $scopes = $scopesById[$id] ?? [];
 

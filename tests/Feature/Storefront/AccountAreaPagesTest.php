@@ -401,8 +401,9 @@ class AccountAreaPagesTest extends TestCase
 
         $this->assertSame($one, $many, 'the list is constant in the number of orders');
         $this->assertSame($detail, $detailMany);
-        $this->assertSame(0, $dashboard, 'the dashboard reads nothing but the signed-in account (the menu is cached)');
-        $this->assertSame(3, $one);
+        // SEC-4a.1: + ONE indexed read, the band of guest orders placed with the account's email (GuestOrderAttacher::pendingFor())
+        $this->assertSame(1, $dashboard, 'the dashboard reads nothing but the signed-in account and its guest-order band (the menu is cached)');
+        $this->assertSame(4, $one, 'the list, its count and its pages, + the guest-order band (SEC-4a.1, one read)');
         $this->assertSame(7, $detail);
     }
 }

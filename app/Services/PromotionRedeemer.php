@@ -29,15 +29,20 @@ final class PromotionRedeemer
 {
     public function __construct(
         private readonly PromotionRedemptionRepository $promotionRedemptions,
+        private readonly PromotionCustomerHistory $history,
     ) {}
 
     /**
+     * SEC-4a (owner decision 1): the per-customer count is the customer's — the account OR the email OR the phone (PromotionCustomerHistory,
+     * the same definition as the soft check) — so a GUEST is limited too. The redemption row still records only the account (null for a guest):
+     * its order carries the email and the phone.
+     *
      * @throws PromotionNoLongerValidException With reason `usage_limit_reached` or `usage_limit_per_customer_reached`.
      */
     public function redeemAtomically(
         Promotion $promotion,
         string $orderId,
-        ?string $accountId,
+        PromotionCustomer $customer,
         DateTimeImmutable $redeemedAt,
     ): void {
         DB::table('promotions')->where('id', $promotion->id())->lockForUpdate()->first();
@@ -50,10 +55,10 @@ final class PromotionRedeemer
             }
         }
 
-        if ($promotion->usageLimitPerCustomer() !== null && $accountId !== null) {
-            $countForAccount = $this->promotionRedemptions->countForPromotionAndAccount($promotion->id(), $accountId);
+        if ($promotion->usageLimitPerCustomer() !== null) {
+            $countForCustomer = $this->history->redemptions((string) $promotion->id(), $customer);
 
-            if ($countForAccount >= $promotion->usageLimitPerCustomer()) {
+            if ($countForCustomer >= $promotion->usageLimitPerCustomer()) {
                 throw new PromotionNoLongerValidException($promotion->code(), 'usage_limit_per_customer_reached');
             }
         }
@@ -62,7 +67,7 @@ final class PromotionRedeemer
             id: null,
             promotionId: $promotion->id(),
             orderId: $orderId,
-            accountId: $accountId,
+            accountId: $customer->accountId,
             redeemedAt: $redeemedAt,
         );
 

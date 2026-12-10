@@ -639,13 +639,25 @@ class CartControllerTest extends TestCase
         $response->assertStatus(404);
     }
 
+    /**
+     * SEC-4a (owner decision 3): PUT /api/cart/promotion now refuses a code that cannot be used, with the one neutral answer, and stores nothing.
+     * A code that WAS valid when applied and stopped being valid later (expired, used up, the cart changed) is still on the cart, and GET still
+     * reports it: these tests put it there directly, after proving the PUT's own refusal.
+     */
+    private function storeRefusedCode(string $code): void
+    {
+        $this->putJson('/api/cart/promotion', ['code' => $code])->assertStatus(422)->assertExactJson(['message' => 'This code is not valid.']);
+        $cartId = (string) $this->getJson('/api/cart')->json('cart_id');
+        DB::table('carts')->where('id', $cartId)->update(['applied_promotion_code' => mb_strtolower($code)]);
+    }
+
     public function test_get_reflects_an_expired_applied_code_as_invalid_without_clearing_it(): void
     {
         $variationId = $this->pricedPurchasableVariation();
         $this->postJson('/api/cart/lines', ['variation_id' => $variationId, 'quantity' => 1])->assertStatus(201);
         $this->createPromotion('OLDCODE', validUntil: new DateTimeImmutable('-1 day'));
 
-        $this->putJson('/api/cart/promotion', ['code' => 'OLDCODE'])->assertStatus(200);
+        $this->storeRefusedCode('OLDCODE');
 
         $first = $this->getJson('/api/cart');
         $first->assertStatus(200);
@@ -696,7 +708,7 @@ class CartControllerTest extends TestCase
         $promotion = $this->createPromotion('BRANDONLY');
         $this->attachScope($promotion, PromotionScopeType::BRAND, 'some-brand-not-in-cart');
 
-        $this->putJson('/api/cart/promotion', ['code' => 'BRANDONLY'])->assertStatus(200);
+        $this->storeRefusedCode('BRANDONLY');
 
         $response = $this->getJson('/api/cart');
 
@@ -720,7 +732,7 @@ class CartControllerTest extends TestCase
         $promotion = $this->createPromotion('MAXEDOUT', usageLimitTotal: 1);
         $this->redeemPromotion($promotion);
 
-        $this->putJson('/api/cart/promotion', ['code' => 'MAXEDOUT'])->assertStatus(200);
+        $this->storeRefusedCode('MAXEDOUT');
 
         $response = $this->getJson('/api/cart');
 

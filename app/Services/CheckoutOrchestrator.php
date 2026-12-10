@@ -427,6 +427,12 @@ final class CheckoutOrchestrator
         }
     }
 
+    /** SEC-4a (owner decision 1): the customer a promotion's per-customer rules count — the account OR the order's email OR its phone (already E.164: CheckoutController parsed it). */
+    private function promotionCustomer(CheckoutInput $input): PromotionCustomer
+    {
+        return PromotionCustomer::of($input->accountId, $input->email, $input->phone);
+    }
+
     /**
      * Ownership of a LIVE cart: the account for an account cart, the session's own
      * token for a guest cart (cart-domain-design.md §8 — a client never supplies the
@@ -472,7 +478,9 @@ final class CheckoutOrchestrator
         // promotion that is no longer valid is turned into PromotionNoLongerValidException.
         $currency = DefaultCurrency::get()->code();
         try {
-            $pricing = $this->cartPricing->price($cart, $input->accountId, $currency, UnpricedLines::REFUSE, includeUnitCost: true);
+            // SEC-4a: the promotion's per-customer rules are checked for the account OR the order's email OR its phone (the same identity
+            // PromotionRedeemer counts under the lock below).
+            $pricing = $this->cartPricing->price($cart, $input->accountId, $currency, UnpricedLines::REFUSE, includeUnitCost: true, customer: $this->promotionCustomer($input));
         } catch (InvalidArgumentException $e) {
             throw $this->asCurrencyMismatch($e);
         }
@@ -679,7 +687,7 @@ final class CheckoutOrchestrator
         // — locked and re-checked, the authoritative check (§7),
         // distinct from the earlier soft one PromotionValidator ran.
         if ($appliedPromotion !== null) {
-            $this->promotionRedeemer->redeemAtomically($appliedPromotion, $order->id(), $input->accountId, $placedAt);
+            $this->promotionRedeemer->redeemAtomically($appliedPromotion, $order->id(), $this->promotionCustomer($input), $placedAt);
         }
 
         return CheckoutResult::placed($order, $payment);

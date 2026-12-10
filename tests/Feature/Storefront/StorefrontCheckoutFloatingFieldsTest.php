@@ -86,7 +86,8 @@ class StorefrontCheckoutFloatingFieldsTest extends TestCase
 
             $this->assertSame(['label', 'input'], $order, 'the label precedes its control in the DOM (reading order)');
             $input = $xpath->query('./input', $field)->item(0);
-            $this->assertContains($input->getAttribute('type'), ['text', 'email', 'tel']);
+            // SEC-4a.1: the account prompt's password field floats like the others
+            $this->assertContains($input->getAttribute('type'), ['text', 'email', 'tel', 'password']);
             $this->assertSame(' ', $input->getAttribute('placeholder'), $input->getAttribute('name').' carries placeholder=" "');
             $this->assertSame($input->getAttribute('id'), $xpath->query('./label', $field)->item(0)->getAttribute('for'));
         }

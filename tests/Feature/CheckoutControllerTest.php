@@ -397,8 +397,11 @@ class CheckoutControllerTest extends TestCase
     {
         $variationId = $this->pricedPurchasableVariation('10.00', 10);
         $this->addLineViaHttp($variationId, 1);
-        $this->createPromotion('EXPIRED10', validUntil: new DateTimeImmutable('2020-01-01'));
+        // SEC-4a: an already-expired code is refused by PUT /api/cart/promotion itself (nothing stored); the case checkout guards is a code that
+        // expired AFTER it was applied.
+        $this->createPromotion('EXPIRED10');
         $this->putJson('/api/cart/promotion', ['code' => 'EXPIRED10'])->assertStatus(200);
+        \Illuminate\Support\Facades\DB::table('promotions')->where('code', 'expired10')->update(['valid_until' => '2020-01-01 00:00:00']);
 
         $response = $this->postJson('/api/checkout', $this->checkoutPayload());
 

@@ -67,6 +67,8 @@ class MerchantRoutesRequirePermissionTest extends TestCase
         'PUT api/cart/promotion',
         'DELETE api/cart/promotion',
         'POST api/checkout',
+        // SEC-4a.1: the checkout's «does this email have an account?» (guests with a non-empty cart only; own limiter, Timebox)
+        'POST api/checkout/email-check',
         'POST api/shipping/quote',
         // COUR-2a: public checkout lookups of our own pickup-point tables (limiter pickup-points, no personal data, no cart, no session)
         'GET api/shipping/settlements',

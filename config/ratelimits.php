@@ -53,5 +53,9 @@ return [
 
     // COUR-2a: the checkout picker's two public reads (per IP)
     'pickup-points' => (int) env('RATE_LIMIT_PICKUP_POINTS', 60),
+
+    // SEC-4a.1: the checkout's «does this email have an account?» (per IP alone). A guest types one or two addresses; five a minute caps a list walk at
+    // 300 an hour, and the controller's own ceiling (30 an hour per IP) caps it at 720 a day.
+    'checkout-email-check' => (int) env('RATE_LIMIT_CHECKOUT_EMAIL_CHECK', 5),
 ];
 

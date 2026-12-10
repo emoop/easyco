@@ -16,7 +16,12 @@ use Throwable;
  * mailbox must be proven first.
  *
  * Triggers: the first verification of the email (verify link, or the password reset that verifies an unverified email), a confirmed email change (the NEW address),
- * a guest placement with the email of a verified account, and the `accounts:attach-guest-orders` command. In chunks of CHUNK ids; idempotent (a second run finds nothing).
+ * and the `accounts:attach-guest-orders` command. In chunks of CHUNK ids; idempotent (a second run finds nothing).
+ *
+ * SEC-4a.1 (owner decision 2, reworked): a guest PLACEMENT with the email of a verified account attaches nothing and sends no mail. It writes one `pending`
+ * row in `order_attach_requests`; the owner, logged in, sees the order in a band on /account and /account/orders (pendingFor()) and either adds it to the
+ * account (add(): once, only while it is still a guest order whose email key is the account's) or says «Не е моя» (dismiss(): hidden for good, the order stays
+ * a guest order). attach() never takes an order that has such a row, whatever its status. An unverified account gets no row (as before: nothing).
  *
  * attach() NEVER throws (a trigger must not turn into a 500): a failure is logged with the account id and the count so far only (no email), and the next trigger
  * or the command retries. The hook `account.orders_attached` `(string $accountId, int $count)` is fired once, after the writes, only when something was attached.
@@ -24,6 +29,15 @@ use Throwable;
 final class GuestOrderAttacher
 {
     public const CHUNK = 200;
+
+    public const PENDING = 'pending';
+
+    public const ADDED = 'added';
+
+    public const DISMISSED = 'dismissed';
+
+    /** SEC-4a.1: the most guest orders the band lists at once (the oldest first are the next ones) */
+    public const BAND_LIMIT = 20;
 
     public function attach(AccountModel $account): int
     {
@@ -41,7 +55,10 @@ final class GuestOrderAttacher
             }
 
             do {
-                $ids = DB::table('orders')->whereNull('account_id')->where('email_key', $key)->orderBy('id')->limit(self::CHUNK)->pluck('id');
+                $ids = DB::table('orders')->whereNull('account_id')->where('email_key', $key)
+                    // SEC-4a: an order its placement asked the owner about is attached only by confirm()
+                    ->whereNotExists(static fn ($q) => $q->select(DB::raw(1))->from('order_attach_requests')->whereColumn('order_attach_requests.order_id', 'orders.id'))
+                    ->orderBy('id')->limit(self::CHUNK)->pluck('id');
                 $moved = $ids->isEmpty() ? 0 : DB::table('orders')->whereIn('id', $ids)->whereNull('account_id')->update(['account_id' => $account->getKey()]);
                 $count += $moved;
             } while ($ids->count() === self::CHUNK && $moved > 0);
@@ -60,17 +77,114 @@ final class GuestOrderAttacher
         return $count;
     }
 
-    /** a guest placement: when a verified account owns the order's email, the same rule runs for that account (the order itself and any older guest order of the address) */
-    public function afterGuestPlacement(string $email): int
+    /**
+     * SEC-4a.1: a guest placement. When a VERIFIED, not deleted account owns the order's email, record a `pending` row (one per order) for that account;
+     * nothing is attached and nothing is mailed. Never throws (the checkout must not fail, nor answer differently, because an account exists). Returns
+     * whether a row was written.
+     */
+    public function afterGuestPlacement(string $orderId, string $email): bool
     {
         try {
             $account = AccountModel::query()->where('email', mb_strtolower(trim($email)))->whereNotNull('email_verified_at')->first();
-        } catch (Throwable $e) {
-            Log::warning('account.orders_attach_lookup_failed', ['exception' => $e::class]);
 
-            return 0;
+            if ($account === null || $account->trashed()) {
+                return false;
+            }
+
+            DB::table('order_attach_requests')->insertOrIgnore([
+                'order_id' => $orderId,
+                'account_id' => $account->getKey(),
+                'status' => self::PENDING,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            return true;
+        } catch (Throwable $e) {
+            Log::warning('account.order_attach_request_failed', ['order_id' => $orderId, 'exception' => $e::class]);
+
+            return false;
+        }
+    }
+
+    /**
+     * SEC-4a.1: the guest orders the band offers to $account: `pending` rows of THIS account whose order is still a guest order and still carries the
+     * account's email key (an email changed since is not the owner's any more). Order id, placed_at, currency, total_minor only; oldest first.
+     *
+     * @return list<object{id: int, placed_at: string, currency: string, total_minor: int}>
+     */
+    public function pendingFor(AccountModel $account): array
+    {
+        $key = IdentityKeys::email($account->email);
+
+        if ($key === null || $account->email_verified_at === null) {
+            return [];
         }
 
-        return $account === null ? 0 : $this->attach($account);
+        return $this->pendingQuery($account, $key)
+            ->orderBy('orders.placed_at')->orderBy('orders.id')
+            ->limit(self::BAND_LIMIT)
+            ->get(['orders.id', 'orders.placed_at', 'orders.currency', 'orders.total_minor'])
+            ->all();
+    }
+
+    /**
+     * SEC-4a.1: «Добави към профила». Attaches order $orderId to $account only when its row is THIS account's and still `pending`, the order is still a
+     * guest order and its email key is the account's. Under a row lock, one conditional update each: two presses at once attach once. False for
+     * anything else (another account's row, an unknown order, a changed email, already added or dismissed).
+     */
+    public function add(string $orderId, AccountModel $account): bool
+    {
+        $key = IdentityKeys::email($account->email);
+
+        if ($key === null || $account->email_verified_at === null) {
+            return false;
+        }
+
+        $added = DB::transaction(function () use ($orderId, $account, $key): bool {
+            $row = $this->pendingQuery($account, $key)->where('orders.id', $orderId)->lockForUpdate()->first(['order_attach_requests.id']);
+
+            if ($row === null) {
+                return false;
+            }
+
+            if (DB::table('orders')->where('id', $orderId)->whereNull('account_id')->where('email_key', $key)->update(['account_id' => $account->getKey()]) !== 1) {
+                return false;
+            }
+
+            DB::table('order_attach_requests')->where('id', $row->id)->update(['status' => self::ADDED, 'decided_at' => now(), 'updated_at' => now()]);
+
+            return true;
+        });
+
+        if ($added) {
+            try {
+                Hook::fire('account.orders_attached', (string) $account->getKey(), 1);
+            } catch (Throwable $e) {
+                Log::warning('account.orders_attached_hook_failed', ['account_id' => $account->getKey(), 'exception' => $e::class]);
+            }
+        }
+
+        return $added;
+    }
+
+    /** SEC-4a.1: «Не е моя». Hides the order from $account for good (the row becomes `dismissed`); the order stays a guest order. False when there is nothing to hide. */
+    public function dismiss(string $orderId, AccountModel $account): bool
+    {
+        return DB::table('order_attach_requests')
+            ->where('order_id', $orderId)
+            ->where('account_id', $account->getKey())
+            ->where('status', self::PENDING)
+            ->update(['status' => self::DISMISSED, 'decided_at' => now(), 'updated_at' => now()]) === 1;
+    }
+
+    private function pendingQuery(AccountModel $account, string $key): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('order_attach_requests')
+            ->join('orders', 'orders.id', '=', 'order_attach_requests.order_id')
+            ->where('order_attach_requests.account_id', $account->getKey())
+            ->where('order_attach_requests.status', self::PENDING)
+            ->whereNull('orders.account_id')
+            ->where('orders.email_key', $key);
     }
 }

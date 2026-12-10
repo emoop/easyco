@@ -200,6 +200,16 @@ class ApiRateLimitersTest extends TestCase
             'routes' => [['GET', 'api/shipping/settlements'], ['HEAD', 'api/shipping/settlements'], ['GET', 'api/shipping/pickup-points'], ['HEAD', 'api/shipping/pickup-points'], ['GET', 'api/shipping/pickup-points/{carrier}/{ref}'], ['HEAD', 'api/shipping/pickup-points/{carrier}/{ref}'], ['GET', 'api/shipping/map'], ['HEAD', 'api/shipping/map']],
             'inside' => ['GET', 'api/shipping/settlements', [], 422],
         ],
+
+        // SEC-4a.1: the checkout's «does this email have an account?», the IP alone (a fresh session is no fresh budget for a list walk); a visitor with
+        // no cart gets the short 403 after the limiter has counted (the hourly ceiling is the controller's, tested in PromoAndGuestAttachTest)
+        ApiRateLimits::CHECKOUT_EMAIL_CHECK => [
+            'config' => 'ratelimits.'.ApiRateLimits::CHECKOUT_EMAIL_CHECK,
+            'key' => self::KEYED_BY_IP_ALONE,
+            'refusal' => 'rate_limit.too_many_requests',
+            'routes' => [['POST', 'api/checkout/email-check']],
+            'inside' => ['POST', 'api/checkout/email-check', ['email' => 'someone@example.com'], 403],
+        ],
     ];
 
     protected function setUp(): void

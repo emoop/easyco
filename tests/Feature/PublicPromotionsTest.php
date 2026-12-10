@@ -76,6 +76,7 @@ class PublicPromotionsTest extends TestCase
             discountType: PromotionDiscountType::PERCENTAGE,
             percentageBasisPoints: 1000,
             minimumSpend: $overrides['min'] ?? null,
+            maximumSpend: $overrides['max'] ?? null,
             newCustomersOnly: $overrides['newOnly'] ?? false,
             usageLimitTotal: $overrides['limit'] ?? null,
             validFrom: $overrides['from'] ?? null,
@@ -171,13 +172,17 @@ class PublicPromotionsTest extends TestCase
         $this->promo('open', 'Always');
         $this->promo('big', 'From 100', ['min' => Money::fromDecimal('100.00', 'EUR')]);
         $this->promo('newonly', 'First order', ['newOnly' => true]);
+        $this->promo('small', 'Up to 50', ['max' => Money::fromDecimal('50.00', 'EUR')]);
 
         $items = $this->listed();
         $this->assertSame('applicable', $items['open']['state']);
         $this->assertSame('below_minimum', $items['big']['state']);
         $this->assertSame(['minor' => 2100, 'currency' => 'EUR'], $items['big']['remaining']);
-        $this->assertSame('unavailable', $items['newonly']['state']);
-        $this->assertNull($items['newonly']['remaining']);
+        // SEC-4a (owner decision 1): a guest is no longer refused for being a guest; in the cart it has no email or phone yet, so it is new
+        // (checkout checks the email and the phone). The «unavailable» example is now a code the cart is too big for.
+        $this->assertSame('applicable', $items['newonly']['state']);
+        $this->assertSame('unavailable', $items['small']['state']);
+        $this->assertNull($items['small']['remaining']);
 
         $this->putJson('/api/cart/promotion', ['code' => 'open'])->assertOk();
         $this->assertSame('applied', $this->listed()['open']['state']);
@@ -198,7 +203,12 @@ class PublicPromotionsTest extends TestCase
     public function test_below_minimum_with_another_obstacle_is_unavailable(): void
     {
         $this->cartOfEuros(5);
-        $this->promo('both', 'x', ['min' => Money::fromDecimal('100.00', 'EUR'), 'newOnly' => true]);
+        // SEC-4a: the other obstacle is no longer a guest's «new customers only» (a guest is not refused for being a guest in the cart):
+        // here it is a product scope that no line of the cart matches
+        $both = $this->promo('both', 'x', ['min' => Money::fromDecimal('100.00', 'EUR')]);
+        app(\EasyCo\Promotions\Contracts\PromotionScopeRepository::class)->attach(new \EasyCo\Promotions\PromotionScope(
+            null, (string) $both->id(), \EasyCo\Promotions\Enums\PromotionScopeType::PRODUCT, '999999', \EasyCo\Promotions\Enums\PromotionScopeMode::INCLUDE,
+        ));
 
         $this->assertSame('unavailable', $this->listed()['both']['state']);
         $this->assertNull($this->listed()['both']['remaining']);
@@ -211,7 +221,8 @@ class PublicPromotionsTest extends TestCase
         $this->promo('aa-open', 'x');
         $this->promo('far', 'x', ['min' => Money::fromDecimal('200.00', 'EUR')]);
         $this->promo('near', 'x', ['min' => Money::fromDecimal('60.00', 'EUR')]);
-        $this->promo('newonly', 'x', ['newOnly' => true]);
+        // SEC-4a: the «rest» (unavailable) example is a code the cart is too big for, no longer a guest's «new customers only»
+        $this->promo('newonly', 'x', ['max' => Money::fromDecimal('10.00', 'EUR')]);
 
         $this->assertSame(['aa-open', 'zz-open', 'near', 'far', 'newonly'], array_column($this->getJson('/api/cart?public_promotions=1')->json('public_promotions.items'), 'code'));
 

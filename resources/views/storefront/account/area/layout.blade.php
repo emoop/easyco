@@ -24,6 +24,9 @@
                 @if (($notice ?? null) !== null)
                     <p class="sf-account-notice" role="status">{{ $notice }}</p>
                 @endif
+                @if (($guestOrders ?? []) !== [])
+                    @include('storefront.account.partials.guest-orders', ['rows' => $guestOrders, 'back' => $guestBack])
+                @endif
                 @yield('account')
             </div>
         </div>

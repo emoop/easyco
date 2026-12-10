@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Services\PromotionCustomer;
 use App\Services\PromotionUsageContextAssembler;
 use EasyCo\Promotions\Contracts\PromotionRepository;
 use EasyCo\Promotions\Enums\PromotionDiscountType;
@@ -44,11 +45,11 @@ class PromotionUsageContextAssemblerTest extends TestCase
             $queries[] = $query->sql;
         });
 
-        $usage = app(PromotionUsageContextAssembler::class)->assemble($promotion, accountId: 'account-1');
+        $usage = app(PromotionUsageContextAssembler::class)->assemble($promotion, PromotionCustomer::of('account-1', 'buyer@example.com', '+359888111111'));
 
         $this->assertFalse($usage->customerHasPreviousOrders());
         $this->assertSame(0, $usage->redemptionsTotal());
-        $this->assertSame(0, $usage->redemptionsForAccount());
+        $this->assertSame(0, $usage->redemptionsForCustomer());
 
         $touchedOrders = array_filter($queries, fn (string $sql) => str_contains($sql, '`orders`'));
         $touchedRedemptions = array_filter($queries, fn (string $sql) => str_contains($sql, '`promotion_redemptions`'));
@@ -67,7 +68,7 @@ class PromotionUsageContextAssemblerTest extends TestCase
             $queries[] = $query->sql;
         });
 
-        app(PromotionUsageContextAssembler::class)->assemble($promotion, accountId: 'account-1');
+        app(PromotionUsageContextAssembler::class)->assemble($promotion, PromotionCustomer::of('account-1', 'buyer@example.com', '+359888111111'));
 
         $touchedRedemptions = array_filter($queries, fn (string $sql) => str_contains($sql, '`promotion_redemptions`'));
 

@@ -329,6 +329,13 @@ return [
         'saved_new' => 'Нов адрес',
         'saved_change' => 'Промени',
         'session_expired' => 'Сесията изтече — влезте отново или поръчайте като гост',
+        // SEC-4a.1: the notice when a guest types the email of an existing account
+        'prompt' => 'Имате профил с този имейл. Влезте, за да виждате поръчката в профила си.',
+        'prompt_guest' => 'Продължи като гост',
+        'prompt_password' => 'Парола',
+        'prompt_submit' => 'Влез',
+        'prompt_forgot' => 'Забравена парола?',
+        'prompt_error' => 'Входът не успя. Опитайте отново или продължете като гост.',
     ],
 
     // DS-2b: the simplified header of the cart and the checkout
