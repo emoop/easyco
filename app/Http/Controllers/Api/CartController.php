@@ -33,6 +33,7 @@ use EasyCo\Promotions\Contracts\PromotionRepository;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use LogicException;
 
@@ -232,10 +233,16 @@ class CartController extends Controller
             return response()->json(['message' => 'No cart to apply a promotion to.'], 404);
         }
 
-        if ($this->promotions->findByCode($validated['code']) === null) {
-            return response()->json([
-                'message' => "No promotion with code \"{$validated['code']}\" exists.",
-            ], 422);
+        // SEC-4a (owner decision 3): a code that does not exist and one that exists but cannot be used by THIS cart now (inactive, not yet
+        // active, expired, a limit reached, an account scope, the spend, no matching line…) get ONE answer: the same status and the same body,
+        // no reason, and nothing is stored (the code already applied, if any, stays). The reason goes to the log for the merchant only.
+        $promotion = $this->promotions->findByCode($validated['code']);
+        $reason = $promotion === null ? 'not_found' : $this->refusalOf($cart, $validated['code']);
+
+        if ($reason !== null) {
+            Log::info('promotion.code_refused', ['promotion_id' => $promotion?->id(), 'reason' => $reason, 'cart_id' => (string) $cart->id()]);
+
+            return response()->json(['message' => trans('api.promotion_code_invalid', [], $this->storeLocale->current())], 422);
         }
 
         $cart->applyPromotionCode($validated['code']);
@@ -243,6 +250,19 @@ class CartController extends Controller
         $this->carts->save($cart);
 
         return response()->json($this->serializeCart($cart));
+    }
+
+    /**
+     * SEC-4a: why $code cannot be used by $cart right now (PromotionValidator's reason code), or null when it can. The SAME shared calculation the
+     * cart preview and checkout use (CartPricing), run on the cart with the code applied in memory only: nothing is saved here. A guest has no
+     * email or phone yet, so the per-customer rules only count the account here; checkout counts the email and the phone too.
+     */
+    private function refusalOf(Cart $cart, string $code): ?string
+    {
+        $cart->applyPromotionCode($code);
+        $accountId = Auth::guard('customer')->check() ? (string) Auth::guard('customer')->id() : null;
+
+        return $this->cartPricing->price($cart, $accountId, DefaultCurrency::get()->code(), UnpricedLines::SKIP, includeUnitCost: false)->promotionRefusal();
     }
 
     /**

@@ -197,19 +197,15 @@ final class PromotionValidatorTest extends TestCase
 
     // --- new customers only -----------------------------------------------
 
-    public function test_new_customers_only_with_a_guest_cart_is_invalid(): void
+    /** SEC-4a (owner decision 1, replaces «a guest cart is always invalid»): a guest is a customer too, new unless its email or phone has orders. */
+    public function test_new_customers_only_a_guest_with_no_previous_orders_passes_and_one_with_previous_orders_is_refused(): void
     {
-        $result = $this->validator()->validate(
-            $this->promotion(newCustomersOnly: true),
-            [],
-            $this->subtotal(),
-            null,
-            [$this->line('v1')],
-            $this->usage(),
-        );
+        $new = $this->validator()->validate($this->promotion(newCustomersOnly: true), [], $this->subtotal(), null, [$this->line('v1')], $this->usage());
+        $this->assertTrue($new->isValid());
 
-        $this->assertFalse($result->isValid());
-        $this->assertSame('new_customers_only', $result->reason());
+        $known = $this->validator()->validate($this->promotion(newCustomersOnly: true), [], $this->subtotal(), null, [$this->line('v1')], $this->usage(customerHasPreviousOrders: true));
+        $this->assertFalse($known->isValid());
+        $this->assertSame('new_customers_only', $known->reason());
     }
 
     public function test_new_customers_only_with_a_real_account_id_and_no_previous_orders_passes_this_check(): void
@@ -380,7 +376,8 @@ final class PromotionValidatorTest extends TestCase
     }
 
     /** No reliable per-guest identity to count against — same reasoning new_customers_only already uses for guests. */
-    public function test_a_guest_is_never_rejected_by_the_per_customer_limit_even_with_a_nonzero_count(): void
+    /** SEC-4a (owner decision 1, replaces «a guest is never rejected by the per-customer limit»): the guest's count (by email or phone) is checked too. */
+    public function test_a_guest_is_rejected_by_the_per_customer_limit_once_its_count_reaches_it(): void
     {
         $result = $this->validator()->validate(
             $this->promotion(usageLimitPerCustomer: 1),
@@ -388,10 +385,11 @@ final class PromotionValidatorTest extends TestCase
             $this->subtotal(),
             null,
             [$this->line('v1')],
-            $this->usage(redemptionsForAccount: 5),
+            $this->usage(redemptionsForAccount: 1),
         );
 
-        $this->assertTrue($result->isValid());
+        $this->assertFalse($result->isValid());
+        $this->assertSame('usage_limit_per_customer_reached', $result->reason());
     }
 
     // --- per-line scope resolution -----------------------------------------

@@ -56,6 +56,18 @@ class AccountMails
         $this->queue(MailTemplates::ACCOUNT_EMAIL_NOTICE, $oldEmail, []);
     }
 
+    /**
+     * SEC-4a: asks the owner of a verified account whether a guest order placed with their email is theirs. The link (`/account/orders/claim`, SignedLink
+     * purpose GuestOrderAttacher::CLAIM_PURPOSE, the request id, an EXACT expiry = the request's) leads to a page that attaches the order only for the
+     * owner, logged in. No data of the order but its number.
+     */
+    public function orderClaim(string $email, string $requestId, string $orderNumber, int $expires, int $validDays): void
+    {
+        $this->queue(MailTemplates::ACCOUNT_ORDER_CLAIM, $email, [
+            'action_link' => ['url' => $this->url('/account/orders/claim', SignedLink::paramsUntil(\App\Services\GuestOrderAttacher::CLAIM_PURPOSE, $requestId, $expires)), 'label' => 'order_claim'],
+        ], ['order_number' => $orderNumber, 'valid_days' => (string) $validDays]);
+    }
+
     /** ACC-4a: the confirmation that the person was forgotten (no link: nothing to click). */
     public function privacyErased(string $email): void
     {

@@ -28,14 +28,15 @@ use InvalidArgumentException;
  * - `expired` — now is after validUntil().
  * - `minimum_spend_not_met` — cart subtotal is below minimumSpend().
  * - `maximum_spend_exceeded` — cart subtotal is above maximumSpend().
- * - `new_customers_only` — newCustomersOnly() is true and either the
- *   cart is a guest cart (accountId is null) or the account has
- *   $usage->customerHasPreviousOrders(). This method never queries
- *   OperationalSales/Order itself to determine that fact — per
- *   promotions-domain-design.md §2, the caller assembles it (via
- *   EasyCo\Order\Contracts\OrderRepository::hasAnyForAccount()) into
+ * - `new_customers_only` — newCustomersOnly() is true and the customer
+ *   has earlier orders ($usage->customerHasPreviousOrders()). SEC-4a: a
+ *   guest is no longer refused for being a guest; the customer is the
+ *   account OR the email OR the phone, and the caller assembles the fact
+ *   (PromotionUsageContextAssembler / PromotionCustomerHistory) into
  *   PromotionUsageContext, the same "caller supplies the cross-domain
- *   facts" posture this whole class already keeps.
+ *   facts" posture this whole class already keeps. In the cart a guest
+ *   has no identity yet and passes; the checkout checks again with the
+ *   email and the phone.
  * - `account_scope_mismatch` — an ACCOUNT-type scope's cart-level gate
  *   rejected this cart (see the class-level ACCOUNT-vs-per-line
  *   distinction below).
@@ -46,12 +47,12 @@ use InvalidArgumentException;
  *   already-exhausted code is rejected gracefully and early, the same
  *   as every other invalid-code case, rather than only failing deep
  *   inside the final checkout transaction.
- * - `usage_limit_per_customer_reached` — usageLimitPerCustomer() is set,
- *   the cart has a real accountId, and $usage->redemptionsForAccount()
- *   has already reached it. Same soft/non-locking posture as above. A
- *   guest is never rejected by this check — there is no reliable
- *   per-guest identity to count against, the identical reasoning §7 and
- *   new_customers_only already use for guests.
+ * - `usage_limit_per_customer_reached` — usageLimitPerCustomer() is set
+ *   and $usage->redemptionsForCustomer() has already reached it. Same
+ *   soft/non-locking posture as above. SEC-4a (owner decision 1): this
+ *   holds for GUESTS too — the customer is the account OR the email OR
+ *   the phone (PromotionCustomerHistory); PromotionRedeemer repeats the
+ *   count under the lock.
  * - `no_matching_lines` — every cart line was excluded (by scope
  *   mismatch or exclude_sale_items), leaving nothing for the discount
  *   to apply to.
@@ -113,7 +114,7 @@ final class PromotionValidator
             }
         }
 
-        if ($promotion->newCustomersOnly() && ($accountId === null || $usage->customerHasPreviousOrders())) {
+        if ($promotion->newCustomersOnly() && $usage->customerHasPreviousOrders()) {
             return PromotionValidationResult::invalid('new_customers_only');
         }
 
@@ -127,8 +128,7 @@ final class PromotionValidator
 
         if (
             $promotion->usageLimitPerCustomer() !== null
-            && $accountId !== null
-            && $usage->redemptionsForAccount() >= $promotion->usageLimitPerCustomer()
+            && $usage->redemptionsForCustomer() >= $promotion->usageLimitPerCustomer()
         ) {
             return PromotionValidationResult::invalid('usage_limit_per_customer_reached');
         }

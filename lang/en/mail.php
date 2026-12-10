@@ -193,6 +193,8 @@ return [
         'reset' => 'Set a new password',
         'email_confirm' => 'Confirm the new email',
         'privacy_confirm' => 'I confirm this request is mine',
+        // SEC-4a: the account.order_claim mail
+        'order_claim' => 'Yes, this order is mine',
     ],
 
     // ACC-4d: the request type named in the privacy.confirm mail

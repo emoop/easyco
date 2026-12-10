@@ -204,7 +204,11 @@ class AccountGuestOrderAttachTest extends TestCase
     }
 
     /** ★ a guest checkout with a VERIFIED account's email is attached at placement; with an UNVERIFIED account's email it is not */
-    public function test_a_guest_order_with_a_verified_accounts_email_is_attached_at_placement_an_unverified_ones_is_not(): void
+    /**
+     * SEC-4a (owner decision 2, replaces «attached at placement»): a guest order with a verified account's email is NOT attached; the owner is asked once
+     * (one open `order_attach_requests` row and one mail, PromoAndGuestAttachTest covers the mail and the link). An unverified account: nothing, as before.
+     */
+    public function test_a_guest_order_with_a_verified_accounts_email_is_not_attached_at_placement_the_owner_is_asked_an_unverified_one_is_not(): void
     {
         $verified = $this->verifiedAccount('verified@example.com');
         $this->unverifiedAccount('pending@example.com');
@@ -213,10 +217,14 @@ class AccountGuestOrderAttachTest extends TestCase
         $pending = $this->guestCheckout('pending@example.com');
         $nobody = $this->guestCheckout('nobody@example.com');
 
-        $this->assertSame((string) $verified->getKey(), $this->orderAccountId($mine));
+        $this->assertNull($this->orderAccountId($mine));
         $this->assertNull($this->orderAccountId($pending));
         $this->assertNull($this->orderAccountId($nobody));
-        $this->assertSame([[(string) $verified->getKey(), 1]], $this->attached);
+        $this->assertSame([], $this->attached, 'no account.orders_attached at placement');
+        $this->assertSame(
+            [[(string) $mine, (string) $verified->getKey()]],
+            \Illuminate\Support\Facades\DB::table('order_attach_requests')->whereNull('confirmed_at')->get(['order_id', 'account_id'])->map(fn ($r) => [(string) $r->order_id, (string) $r->account_id])->all(),
+        );
     }
 
     // ---- the soft session check (decision 5) ----------------------------------------------------------------------------------

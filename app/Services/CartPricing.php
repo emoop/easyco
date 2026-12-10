@@ -60,6 +60,8 @@ class CartPricing
     /**
      * @param string|null $accountId  the customer the promotion's per-customer rules are checked for; null for a guest
      * @param string $currency        the cart's one currency code
+     * @param ?PromotionCustomer $customer SEC-4a: who the per-customer rules count (the account OR the email OR the phone); null = the account alone
+     *                                (the cart, which knows no email or phone yet). Checkout passes the order's email and phone.
      * @param bool $includeUnitCost   whether to look up each line's unit cost (a snapshot input only checkout needs;
      *                                false skips that query and leaves unitCost() null on every line)
      *
@@ -72,6 +74,7 @@ class CartPricing
         string $currency,
         UnpricedLines $unpriced,
         bool $includeUnitCost,
+        ?PromotionCustomer $customer = null,
     ): CartPricingResult {
         $subtotal = Money::zero($currency);
         $lineResults = [];
@@ -123,7 +126,7 @@ class CartPricing
 
         $priced = array_values(array_filter($lineResults, static fn (?CheckoutLinePricingResult $r): bool => $r !== null));
 
-        return $this->withPromotion($cart->appliedPromotionCode(), $accountId, $subtotal, $lineResults, $unpricedVariationIds, $priced);
+        return $this->withPromotion($cart->appliedPromotionCode(), $accountId, $customer ?? PromotionCustomer::of($accountId), $subtotal, $lineResults, $unpricedVariationIds, $priced);
     }
 
     /**
@@ -134,6 +137,7 @@ class CartPricing
     private function withPromotion(
         ?string $code,
         ?string $accountId,
+        PromotionCustomer $customer,
         Money $subtotal,
         array $lineResults,
         array $unpricedVariationIds,
@@ -155,7 +159,7 @@ class CartPricing
         $scopes = $this->promotionScopes->findByPromotionId($promotion->id());
 
         // Per-setting query guards live in PromotionUsageContextAssembler.
-        $usage = $this->usageContextAssembler->assemble($promotion, $accountId);
+        $usage = $this->usageContextAssembler->assemble($promotion, $customer);
 
         $validatorLines = array_map(static fn (CheckoutLinePricingResult $result): array => [
             'variationId' => $result->variationId(),

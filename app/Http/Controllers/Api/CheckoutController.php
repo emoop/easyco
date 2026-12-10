@@ -522,9 +522,10 @@ class CheckoutController extends Controller
             ], 201);
         }
 
-        // ACC-2: a GUEST order placed with the email of a VERIFIED account is attached to it (the same rule and code as the verification trigger; never throws)
+        // SEC-4a (owner decision 2): a GUEST order placed with the email of a VERIFIED account is NOT attached any more: the owner is asked by mail
+        // and the order is attached only when they confirm, logged in (GuestOrderAttacher). Never throws, and the answer below is the same either way.
         if (! $result->isAlreadyPlaced() && $result->order()->accountId() === null) {
-            app(\App\Services\GuestOrderAttacher::class)->afterGuestPlacement($result->order()->email());
+            app(\App\Services\GuestOrderAttacher::class)->afterGuestPlacement((string) $result->order()->id(), $result->order()->email());
         }
 
         $body = [

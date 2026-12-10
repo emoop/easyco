@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use EasyCo\Order\Contracts\OrderRepository;
 use EasyCo\Promotions\Contracts\PromotionRedemptionRepository;
 use EasyCo\Promotions\Promotion;
 
@@ -42,25 +41,27 @@ use EasyCo\Promotions\Promotion;
 final class PromotionUsageContextAssembler
 {
     public function __construct(
-        private readonly OrderRepository $orders,
         private readonly PromotionRedemptionRepository $promotionRedemptions,
+        private readonly PromotionCustomerHistory $history,
     ) {
     }
 
     /**
+     * SEC-4a: the customer is the account OR the email OR the phone (PromotionCustomer); both per-customer facts come from
+     * PromotionCustomerHistory, the same definition the locked check in PromotionRedeemer uses.
+     *
      * @param  ?string  $exceptOrderId  An order to leave out of the "previous orders" fact — passed only by an order EDIT (order-editing-design.md §7), whose own order would otherwise always count as the customer's previous one. Null for cart and checkout.
      */
-    public function assemble(Promotion $promotion, ?string $accountId, ?string $exceptOrderId = null): PromotionUsageContext
+    public function assemble(Promotion $promotion, PromotionCustomer $customer, ?string $exceptOrderId = null): PromotionUsageContext
     {
         return new PromotionUsageContext(
             customerHasPreviousOrders: $promotion->newCustomersOnly()
-                && $accountId !== null
-                && $this->orders->hasAnyForAccount($accountId, $exceptOrderId),
+                && $this->history->hasPreviousOrders($customer, $exceptOrderId),
             redemptionsTotal: $promotion->usageLimitTotal() !== null
                 ? $this->promotionRedemptions->countForPromotion($promotion->id())
                 : 0,
-            redemptionsForAccount: $promotion->usageLimitPerCustomer() !== null && $accountId !== null
-                ? $this->promotionRedemptions->countForPromotionAndAccount($promotion->id(), $accountId)
+            redemptionsForCustomer: $promotion->usageLimitPerCustomer() !== null
+                ? $this->history->redemptions((string) $promotion->id(), $customer)
                 : 0,
         );
     }

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Storefront\AccountAreaController;
+use App\Http\Controllers\Storefront\OrderClaimController;
 use App\Http\Controllers\Storefront\AccountPageController;
 use App\Http\Controllers\Storefront\CardSizesController;
 use App\Http\Controllers\Storefront\CartPageController;
@@ -205,6 +206,9 @@ Route::middleware([EnsureAccountSessionIsCurrent::class.':soft', AccountPageHead
     ->group(function (): void {
         Route::get('/account', [AccountAreaController::class, 'dashboard'])->name('storefront.account');
         Route::get('/account/orders', [AccountAreaController::class, 'orders'])->name('storefront.account.orders');
+        // SEC-4a: «an order was placed with your email: is it yours?» (the account.order_claim mail). Before /account/orders/{number}. GET writes nothing; POST attaches, once.
+        Route::get('/account/orders/claim', [OrderClaimController::class, 'show'])->name('storefront.account.order-claim');
+        Route::post('/account/orders/claim', [OrderClaimController::class, 'confirm'])->middleware('throttle:order-claim')->name('storefront.account.order-claim.store');
         Route::get('/account/orders/{number}', [AccountAreaController::class, 'order'])->name('storefront.account.order');
         Route::get('/account/addresses', [AccountAreaController::class, 'addresses'])->name('storefront.account.addresses');
         Route::get('/account/addresses/new', [AccountAreaController::class, 'newAddress'])->name('storefront.account.address.new');

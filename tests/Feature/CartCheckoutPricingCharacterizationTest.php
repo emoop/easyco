@@ -376,9 +376,15 @@ class CartCheckoutPricingCharacterizationTest extends TestCase
     #[\PHPUnit\Framework\Attributes\DataProvider('invalidations')]
     public function test_an_invalid_promotion_is_reported_by_the_cart_and_refused_by_checkout(string $reason): void
     {
-        $this->promotion('GONE10', basisPoints: 1000, minimumSpend: $reason === 'minimum_spend_not_met' ? Money::fromDecimal('500.00', 'EUR') : null);
+        $this->promotion('GONE10', basisPoints: 1000);
         $a = $this->variation('10.00');
         $this->fillCart([[$a, 2]], 'GONE10');
+
+        // SEC-4a: PUT /api/cart/promotion refuses a code the cart cannot use (one neutral answer, nothing stored), so the minimum is raised AFTER the code
+        // was applied, like the other two cases; what the cart reports and what checkout refuses is unchanged.
+        if ($reason === 'minimum_spend_not_met') {
+            DB::table('promotions')->where('code', 'GONE10')->update(['minimum_spend_amount_minor' => 50000, 'minimum_spend_amount_currency' => 'EUR']);
+        }
 
         if ($reason === 'expired') {
             DB::table('promotions')->where('code', 'GONE10')->update(['valid_until' => (new DateTimeImmutable('-1 day'))->format('Y-m-d H:i:s')]);
