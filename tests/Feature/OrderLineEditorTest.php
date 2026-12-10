@@ -107,6 +107,7 @@ class OrderLineEditorTest extends TestCase
         $suffix = (string) self::$productCounter;
 
         $product = Product::createSimple("Product {$suffix}", "SKU-{$suffix}", "order-line-editor-{$suffix}");
+        $product->publish(); // SEC-4b: a raised quantity must be on sale now (PurchasableVariations), as SEC-2 made every selling path require
         app(ProductRepository::class)->save($product);
 
         return $product->variations()[0]->id();
@@ -482,6 +483,7 @@ class OrderLineEditorTest extends TestCase
 
     public function test_the_reversal_reuses_the_refund_columns_for_the_editing_staff_and_reason(): void
     {
+        $this->actingAsAdministrator(); // SEC-4b: a manual discount needs ORDER_DISCOUNT, checked inside the editor
         $clientId = $this->clientId();
         $variationId = $this->variationId();
         $origin = $this->saleLine($clientId, $variationId, quantity: 1);
@@ -841,6 +843,7 @@ class OrderLineEditorTest extends TestCase
 
     public function test_a_discount_only_edit_moves_no_stock_at_all(): void
     {
+        $this->actingAsAdministrator(); // SEC-4b: a manual discount needs ORDER_DISCOUNT, checked inside the editor
         $clientId = $this->clientId();
         $variationId = $this->variationId();
         $origin = $this->saleLine($clientId, $variationId, quantity: 1);

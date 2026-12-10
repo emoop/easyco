@@ -28,6 +28,12 @@ use Illuminate\Support\Facades\DB;
  *
  * Returns null for anything that is not an order id of an existing order: the controller turns that into the storefront 404.
  *
+ * SEC-4b (owner decision): the signed link lives 30 days, but the page shows the order's PERSONAL data (name, e-mail, phone,
+ * address or point, note, lines, amounts) only within FULL_DETAILS_SECONDS (one hour) of placement — the time the buyer is
+ * looking at it. After that the same link answers only the number (forPage(): `full` false, `order` = ['number' => …]), so
+ * a link found later on a shared device, in a history or a forwarded mail tells nothing about the buyer. The owner of an
+ * account still sees everything in the account (AccountOrderReader); the confirmation mail carries the details too.
+ *
  * The bank block comes from `payment.bank_transfer.*` through BankTransferDetails: the SAME source and wording as the order
  * confirmation email (mail-design.md §6.1.1), omitted while those settings are empty and for a payment that "needs
  * attention" (PENDING with no attempt date: the neutral page makes no payment claim, as the email does).
@@ -48,6 +54,30 @@ final class OrderReceivedReader
     ) {
     }
 
+    /** SEC-4b: how long after placement the page shows the whole order (inclusive): one hour. */
+    public const FULL_DETAILS_SECONDS = 3600;
+
+    /**
+     * What the page shows NOW: the whole order (find()'s answer) within FULL_DETAILS_SECONDS of placement, otherwise the
+     * number only. Null exactly when find() is null. One order read either way.
+     *
+     * @return array{full: bool, order: array<string, mixed>}|null
+     */
+    public function forPage(string $orderNumber, \DateTimeInterface $now): ?array
+    {
+        $order = $this->order($orderNumber);
+
+        if ($order === null) {
+            return null;
+        }
+
+        if ($now->getTimestamp() - $order->placedAt()->getTimestamp() > self::FULL_DETAILS_SECONDS) {
+            return ['full' => false, 'order' => ['number' => (string) $order->id()]];
+        }
+
+        return ['full' => true, 'order' => $this->details($order)];
+    }
+
     /**
      * @return array{
      *   number: string, email: string, first_name: string, placed_at: string,
@@ -62,16 +92,23 @@ final class OrderReceivedReader
      */
     public function find(string $orderNumber): ?array
     {
+        $order = $this->order($orderNumber);
+
+        return $order === null ? null : $this->details($order);
+    }
+
+    private function order(string $orderNumber): ?Order
+    {
         if (preg_match('/^[1-9][0-9]{0,18}$/D', $orderNumber) !== 1) {
             return null;
         }
 
-        $order = $this->orders->findById($orderNumber);
+        return $this->orders->findById($orderNumber);
+    }
 
-        if ($order === null) {
-            return null;
-        }
-
+    /** @return array<string, mixed> find()'s answer for an order already read */
+    private function details(Order $order): array
+    {
         $locale = $this->locale->current();
         $payment = $this->payments->findByOrderId((string) $order->id())[0] ?? null;
         $needsAttention = $payment !== null && $payment->status() === PaymentStatus::PENDING && $payment->attemptedAt() === null;

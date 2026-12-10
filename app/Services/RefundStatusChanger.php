@@ -19,6 +19,7 @@ use EasyCo\Order\Order;
 use EasyCo\Payment\Contracts\PaymentRefundRepository;
 use EasyCo\Payment\Exceptions\InvalidRefundTransitionException;
 use EasyCo\Payment\PaymentRefund;
+use EasyCo\Staff\Enums\Permission;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -47,6 +48,12 @@ use InvalidArgumentException;
  * bank reference (required for channel bank, optional for cash), an optional note,
  * and the staff member.
  *
+ * CANCELLING ALSO NEEDS `refund_cancel` (SEC-4b, security review finding 8), checked right after the channel's
+ * permission through StaffPermissionPolicy, fail-closed without an acting staff member: cancelling frees the
+ * refund's room in every cap, so with the channel's permission alone a cashier could record a return, pay cash off
+ * the books, cancel the OWED refund and refund the same room again. Administrator only by default. Paying out
+ * needs only the channel's permission, as before.
+ *
  * CANCELLING needs a reason and the staff member, and appends the STORNO: one
  * REFUND_REVERSAL SaleLine per refund line, equal to that line's entered amount and
  * linked to the REFUND line it undoes, in a new Transaction the cancellation event
@@ -68,6 +75,7 @@ final class RefundStatusChanger
         private readonly RefundPermissionPolicy $permissions,
         private readonly PanelStaffActor $staffActor,
         private readonly TransactionRepository $transactions,
+        private readonly StaffPermissionPolicy $staffPermissions,
     ) {
     }
 
@@ -109,6 +117,7 @@ final class RefundStatusChanger
     /**
      * @throws RefundTransitionRefusedException not_owed, reason_required, refund_lines_unlinked, storno_mismatch, refund_not_found, actor_required
      * @throws \App\Services\Exceptions\RefundPermissionDeniedException without the permission of the refund's channel
+     * @throws \App\Services\Exceptions\StaffPermissionDeniedException without `refund_cancel` (SEC-4b), or without an acting staff member
      * @throws OperationKeyReusedException the same key with other contents
      */
     public function cancelOwed(string $refundId, string $reason, DateTimeImmutable $occurredAt, ?string $operationKey = null): OrderReturnResult
@@ -141,7 +150,7 @@ final class RefundStatusChanger
                 operationPayloadHash: $hash,
                 paymentRefundId: $refund->id(),
             );
-        }, 'order.refund_cancelled');
+        }, 'order.refund_cancelled', Permission::REFUND_CANCEL);
     }
 
     /**
@@ -151,10 +160,10 @@ final class RefundStatusChanger
      *
      * @param  callable(PaymentRefund, Order): OrderEventModel  $transition  returns the order_events row it wrote (ORD-H1: the hook's context)
      */
-    private function run(string $refundId, ?string $operationKey, ?string $hash, callable $transition, string $hook, bool $afterDuplicateKey = false): OrderReturnResult
+    private function run(string $refundId, ?string $operationKey, ?string $hash, callable $transition, string $hook, ?Permission $alsoNeeds = null, bool $afterDuplicateKey = false): OrderReturnResult
     {
         try {
-            $result = DB::transaction(function () use ($refundId, $operationKey, $hash, $transition): array {
+            $result = DB::transaction(function () use ($refundId, $operationKey, $hash, $transition, $alsoNeeds): array {
                 $unlocked = $this->refunds->findById($refundId) ?? throw new RefundTransitionRefusedException(RefundTransitionRefusedException::REFUND_NOT_FOUND);
 
                 // THE ORDER LOCK FIRST (the one serialization point), then the refund is read AGAIN
@@ -164,6 +173,11 @@ final class RefundStatusChanger
                 $refund = $this->refunds->findById($refundId) ?? throw new RefundTransitionRefusedException(RefundTransitionRefusedException::REFUND_NOT_FOUND);
 
                 $this->permissions->assertMayRecord($refund->channel());
+
+                // SEC-4b: the transition's own right on top of the channel's (cancelling: refund_cancel), before the replay and the state.
+                if ($alsoNeeds !== null) {
+                    $this->staffPermissions->assert($alsoNeeds);
+                }
 
                 if ($operationKey !== null) {
                     $prior = DB::table('order_events')->where('order_id', $order->id())->where('operation_key', $operationKey)->first();
@@ -185,7 +199,7 @@ final class RefundStatusChanger
             // The UNIQUE (order_id, operation_key) is the backstop behind the lock: a concurrent
             // submission got its row in first, so this call is a repeat — run it once more and it replays.
             if ($operationKey !== null && ! $afterDuplicateKey && self::isDuplicateKey($exception)) {
-                return $this->run($refundId, $operationKey, $hash, $transition, $hook, true);
+                return $this->run($refundId, $operationKey, $hash, $transition, $hook, $alsoNeeds, true);
             }
 
             throw $exception;

@@ -24,6 +24,7 @@ use App\Services\Exceptions\PaymentReceiptUnreconciledException;
 use App\Services\Exceptions\PaymentReconcilePermissionDeniedException;
 use App\Services\Exceptions\TrackingRecordRefusedException;
 use App\Services\Exceptions\OrderAddLineRefusedException;
+use App\Services\Exceptions\StaffPermissionDeniedException;
 use App\Services\Exceptions\OrderTransitionRefusedException;
 use App\Services\Exceptions\PendingPaymentRefundRuleException;
 use App\Services\Exceptions\PendingShippingInvariantBrokenException;
@@ -2786,7 +2787,8 @@ class OrderResource extends Resource
                     ->rows(2),
                 Hidden::make('operation_key')->default(fn (): string => (string) Str::uuid()),
             ], 'cancel_refund'))
-            ->visible(fn (): bool => static::refundActionAllowed($refundId, $channel))
+            // SEC-4b: cancelling ALSO needs refund_cancel, the very permission RefundStatusChanger::cancelOwed() checks itself.
+            ->visible(fn (): bool => static::refundActionAllowed($refundId, $channel) && static::staffHasPermission(Permission::REFUND_CANCEL))
             ->action(function (array $data, OrderModel $record, $livewire) use ($refundId): void {
                 static::runOrderAction(
                     $record,
@@ -3001,7 +3003,7 @@ class OrderResource extends Resource
                 ->send();
 
             return;
-        } catch (RefundCapExceededException|RefundPermissionDeniedException|OperationKeyReusedException|PendingPaymentRefundRuleException|RefundTransitionRefusedException|MoneyOnlyRefundRefusedException|ReturnAnnouncedDateException|PaymentReceiptUnreconciledException|PaymentReconcilePermissionDeniedException|TrackingRecordRefusedException $e) {
+        } catch (RefundCapExceededException|RefundPermissionDeniedException|OperationKeyReusedException|PendingPaymentRefundRuleException|RefundTransitionRefusedException|MoneyOnlyRefundRefusedException|ReturnAnnouncedDateException|PaymentReceiptUnreconciledException|PaymentReconcilePermissionDeniedException|StaffPermissionDeniedException|TrackingRecordRefusedException $e) {
             // The refund caps, the money permission, a reused operation key, a money-only refusal and an
             // impossible announced day all carry their own translated sentence: shown as a refusal, never a 500.
             Notification::make()

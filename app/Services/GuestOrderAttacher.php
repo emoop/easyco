@@ -56,7 +56,7 @@ final class GuestOrderAttacher
 
             do {
                 $ids = DB::table('orders')->whereNull('account_id')->where('email_key', $key)
-                    // SEC-4a: an order its placement asked the owner about is attached only by confirm()
+                    // SEC-4a.1: an order with an order_attach_requests row is attached only by the owner's «Добави» (add()), never in bulk
                     ->whereNotExists(static fn ($q) => $q->select(DB::raw(1))->from('order_attach_requests')->whereColumn('order_attach_requests.order_id', 'orders.id'))
                     ->orderBy('id')->limit(self::CHUNK)->pluck('id');
                 $moved = $ids->isEmpty() ? 0 : DB::table('orders')->whereIn('id', $ids)->whereNull('account_id')->update(['account_id' => $account->getKey()]);

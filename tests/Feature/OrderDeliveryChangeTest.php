@@ -778,6 +778,8 @@ class OrderDeliveryChangeTest extends TestCase
 
     private function override(string $orderId, DeliveryChangeRequest $request, int $expectedShippingMinor): void
     {
+        // SEC-4b: the service checks ORDER_DISCOUNT itself (the caller's «may» can only narrow it), so the manual price is set by an Administrator.
+        $this->actingAsAdministrator();
         app(OrderDeliveryChanger::class)->change($orderId, $this->fresh($orderId)->editRevision(), $expectedShippingMinor, $request, new DateTimeImmutable, true);
     }
 

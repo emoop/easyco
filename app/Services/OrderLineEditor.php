@@ -125,6 +125,8 @@ final class OrderLineEditor
         private readonly TransactionRepository $transactions,
         private readonly StockLevelRepository $stockLevels,
         private readonly SaleLineSnapshotBuilder $snapshotBuilder,
+        private readonly StaffPermissionPolicy $staffPermissions,
+        private readonly PurchasableVariations $purchasable,
     ) {}
 
     /**
@@ -172,6 +174,11 @@ final class OrderLineEditor
         $plan = $this->plan($linesById, $changes, $orderAmount);
 
         $this->assertEditLeavesAtLeastOneLine($currentLines, $plan);
+
+        // SEC-4b: the rights and the sale rule, checked HERE — the one writer every order edit goes through — before
+        // anything is written, whoever called (security review finding 9 and the SEC-2 open point).
+        $this->assertDiscountsAreAllowed($linesById, $plan);
+        $this->assertRaisedQuantitiesAreSellable($linesById, $plan);
 
         // Every line this edit will write is CONSTRUCTED — and every refusal
         // the three construction paths can still raise is raised — BEFORE
@@ -678,6 +685,74 @@ final class OrderLineEditor
             'snapshots' => $snapshots,
             'replacements' => $replacements,
         ];
+    }
+
+    /**
+     * SEC-4b (security review finding 9): a MANUAL discount needs ORDER_DISCOUNT, checked here and not only by the panel
+     * (which hides the discount cell without it): StaffPermissionPolicy, fail-closed without an acting staff member.
+     *
+     * A manual discount is one this edit SETS: a "discount" entry whose discretionary discount differs from the line's
+     * own, or an added line with a discretionary discount above zero. A "discount" entry that carries the line's OWN
+     * discount unchanged — OrderEditor's promotion re-allocation (§7), or a quantity change carrying it forward — sets
+     * nothing and needs no right, so an edit by staff without ORDER_DISCOUNT on a line someone else discounted works.
+     *
+     * @param  array<string, SaleLine>  $linesById
+     * @param  array{discounts: array<string, array{discretionaryDiscount: Money}>, adds: list<array<string, mixed>>}  $plan
+     *
+     * @throws \App\Services\Exceptions\StaffPermissionDeniedException
+     */
+    private function assertDiscountsAreAllowed(array $linesById, array $plan): void
+    {
+        $setsADiscount = false;
+
+        foreach ($plan['discounts'] as $originId => $discount) {
+            $own = $linesById[$originId]->discretionaryDiscount();
+            $new = $discount['discretionaryDiscount'];
+
+            if ($own === null ? ! $new->isZero() : ! $new->equals($own)) {
+                $setsADiscount = true;
+            }
+        }
+
+        foreach ($plan['adds'] as $added) {
+            if (! $added['discretionaryDiscount']->isZero()) {
+                $setsADiscount = true;
+            }
+        }
+
+        if ($setsADiscount) {
+            $this->staffPermissions->assert(\EasyCo\Staff\Enums\Permission::ORDER_DISCOUNT);
+        }
+    }
+
+    /**
+     * SEC-4b (SEC-2's open point): a RAISED quantity sells more units, so it passes the one «can this be sold now» rule,
+     * PurchasableVariations, exactly as adding a product does (OrderAddLinePricer). The panel raises a quantity when
+     * «add a product» picks a variation the order already holds (OrderResource::foldAddIntoLine()), which never reaches
+     * the pricer — so the rule is applied here, where every raise is written. Lowering or removing a line sells nothing
+     * and is never refused for this reason (taking units of an archived product off an order must stay possible).
+     * One read for all raised lines.
+     *
+     * @param  array<string, SaleLine>  $linesById
+     * @param  array{quantities: array<string, int>}  $plan
+     *
+     * @throws \App\Services\Exceptions\OrderAddLineRefusedException
+     */
+    private function assertRaisedQuantitiesAreSellable(array $linesById, array $plan): void
+    {
+        $raised = [];
+
+        foreach ($plan['quantities'] as $originId => $quantity) {
+            if ($quantity > $linesById[$originId]->quantity()) {
+                $raised[] = $this->priceableIdOf($linesById[$originId]);
+            }
+        }
+
+        $refused = $raised === [] ? [] : $this->purchasable->unpurchasableAmong($raised);
+
+        if ($refused !== []) {
+            throw \App\Services\Exceptions\OrderAddLineRefusedException::quantityRaiseNotSellable($refused[0]);
+        }
     }
 
     /**
