@@ -145,10 +145,11 @@ class CheckoutResponseOrderLinesTest extends TestCase
         $this->assertFalse($first->json('already_placed'));
         $this->assertTrue($second->json('already_placed'));
 
-        // The idempotent replay reads the SAME recorded snapshot — a confirmation
-        // page rendered from either response shows the same lines.
-        $this->assertSame($first->json('order.lines'), $second->json('order.lines'));
-        $this->assertCount(1, $second->json('order.lines'));
+        // SEC-3: the replay carries the order number and the confirmation url only: the confirmation page (which reads the
+        // recorded snapshot itself) shows the lines; the replay body never does.
+        $this->assertCount(1, $first->json('order.lines'));
+        $this->assertSame($first->json('order.id'), $second->json('order.id'));
+        $second->assertJsonMissingPath('order.lines');
     }
 
     /**

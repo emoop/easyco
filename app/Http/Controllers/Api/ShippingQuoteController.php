@@ -219,7 +219,8 @@ class ShippingQuoteController extends Controller
             return $this->carts->findByAccountId((string) Auth::guard('customer')->id());
         }
 
-        $token = $request->session()->get('cart_token');
+        // SEC-3: the route is behind `session.required`; this guard keeps a sessionless call from ever being a 500.
+        $token = $request->hasSession() ? $request->session()->get('cart_token') : null;
 
         return $token !== null ? $this->carts->findBySessionToken($token) : null;
     }

@@ -49,6 +49,9 @@ use Symfony\Component\HttpFoundation\Response;
  * the same moments (cookies()/forgetCookies() below are the only two places, so the two cannot diverge). It carries no
  * token and the server never reads it for anything: it is not a credential and is worth nothing to anyone who copies it.
  *
+ * SEC-3 (review finding 4): a guest's order ROTATES the identity: CheckoutController forgets the session token, so this
+ * middleware deletes both cookies on the order's response, and a cookie whose token already bought a cart is never restored.
+ *
  * Only for requests with a session (Sanctum stateful); anything else passes through untouched. Applied to the API routes
  * that read or write the guest cart token. NEVER to a storefront page: those stay cookie-free.
  */
@@ -82,7 +85,9 @@ final class PersistGuestCartToken
         if (! $signedIn && ! $session->has('cart_token')) {
             $carried = $request->cookies->get(self::COOKIE);
 
-            if (is_string($carried) && Str::isUuid($carried)) {
+            // SEC-3: a token that already bought a cart is never restored (its order rotated the identity and deleted the cookie;
+            // a browser that kept it anyway starts a new cart with a NEW token). One indexed read, only when restoring from the cookie.
+            if (is_string($carried) && Str::isUuid($carried) && ! CartModel::query()->where('claimed_session_token', $carried)->exists()) {
                 $session->put('cart_token', $carried);
             }
         }

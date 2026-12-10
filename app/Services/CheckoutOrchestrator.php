@@ -87,6 +87,12 @@ use Throwable;
  */
 final class CheckoutOrchestrator
 {
+    /**
+     * SEC-3: how long after placement a GUEST's replay of the same checkout (a double click, a lost answer) is still answered
+     * as already placed. After it, the claimed cart is answered like an unknown one (404 cart_not_found).
+     */
+    public const GUEST_REPLAY_WINDOW_SECONDS = 900;
+
     public function __construct(
         private readonly CartRepository $carts,
         private readonly CartPricing $cartPricing,
@@ -143,7 +149,7 @@ final class CheckoutOrchestrator
         // may learn which order it produced. Every other cart_id, claimed or live,
         // is simply not found, exactly like an unknown id.
         if ($this->claimFor($input) !== null) {
-            return $this->replayFor($input);
+            return $this->replayFor($input, $placedAt);
         }
 
         // The merchant's region rule and the customer's note, applied ONCE here (checkout RN-1): everything below uses these two values.
@@ -170,7 +176,7 @@ final class CheckoutOrchestrator
         if ($cart === null) {
             // Vanished since the fast path: claimed in that window (a double submit) or genuinely unknown.
             if ($this->claimFor($input) !== null) {
-                return $this->replayFor($input);
+                return $this->replayFor($input, $placedAt);
             }
 
             throw new CartNotFoundForCheckoutException($input->cartId);
@@ -229,7 +235,7 @@ final class CheckoutOrchestrator
             // A concurrent request claimed this cart between the fast
             // path above and this attempt's own claim (step 10) —
             // resolve idempotently, same as the fast path.
-            return $this->replayFor($input);
+            return $this->replayFor($input, $placedAt);
         } catch (CartNotFoundForCheckoutException $exception) {
             // The cart VANISHED between the fast path and this transaction's own
             // load, which can only mean it was claimed in that window: a claimed
@@ -237,7 +243,7 @@ final class CheckoutOrchestrator
             // double-submit, not a missing cart, so it resolves exactly like a lost
             // claim — and a genuinely unknown id still 404s, as before.
             if ($this->claimFor($input) !== null) {
-                return $this->replayFor($input);
+                return $this->replayFor($input, $placedAt);
             }
 
             throw $exception;
@@ -384,7 +390,7 @@ final class CheckoutOrchestrator
      * deleted, which NULLs carts.order_id — checkout-domain-design.md §6). Never
      * re-charges, never writes.
      */
-    private function replayFor(CheckoutInput $input): CheckoutResult
+    private function replayFor(CheckoutInput $input, DateTimeImmutable $now): CheckoutResult
     {
         $claim = $this->claimFor($input);
 
@@ -395,6 +401,13 @@ final class CheckoutOrchestrator
         $order = $this->orders->findById($claim->orderId);
 
         if ($order === null) {
+            throw new CartNotFoundForCheckoutException($input->cartId);
+        }
+
+        // SEC-3: a GUEST replay (a double click, a lost answer) is answered only within a short window after placement. Later the
+        // claimed cart is answered exactly like an unknown one: a shared browser cannot learn, hours later, that an order exists.
+        // An account's replay is unchanged (only that account can ever match its claim).
+        if ($input->accountId === null && $now->getTimestamp() - $order->placedAt()->getTimestamp() > self::GUEST_REPLAY_WINDOW_SECONDS) {
             throw new CartNotFoundForCheckoutException($input->cartId);
         }
 

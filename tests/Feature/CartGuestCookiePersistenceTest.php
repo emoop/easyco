@@ -347,29 +347,41 @@ final class CartGuestCookiePersistenceTest extends TestCase
         ];
     }
 
-    public function test_after_an_order_the_next_cart_reuses_the_same_token_and_a_late_replay_still_answers(): void
+    /**
+     * SEC-3 (review finding 4) REPLACES what this test used to pin («the next cart reuses the same token and a replay from
+     * another session holding the cookie still answers»): after a guest's order the cart identity is ROTATED. The order's
+     * response deletes both cookies, the next cart in that browser gets a NEW token, and the old cookie replayed from
+     * another session is answered like an unknown cart.
+     */
+    public function test_after_an_order_the_cookie_is_deleted_the_next_cart_gets_a_new_token_and_the_old_cookie_replays_nothing(): void
     {
         $first = $this->addLine($this->pricedVariation(), 1)->assertStatus(201);
         $cartId = $first->json('cart_id');
         $token = $this->token($cartId);
         $raw = $this->cartCookie($first)->getValue();
 
-        // Order placed from a NEW session that only has the cookie.
+        // Order placed from a NEW session that only has the cookie: the response deletes the cookie and the marker.
         $order = $this->newBrowser(['easyco_cart' => $raw])->postJson('/api/checkout', $this->checkoutPayload($cartId))->assertStatus(201);
         $order->assertJsonPath('already_placed', false);
-        $this->assertNull($this->cartCookie($order), 'a claimed cart has no live row: the cookie is left as it is');
+        $order->assertCookieExpired('easyco_cart');
+        $order->assertCookieExpired('easyco_has_cart');
 
-        // The next cart follows §14: a NEW cart row under the SAME token.
-        $next = $this->newBrowser(['easyco_cart' => $raw]);
+        // The next cart in the same browser (same session; the browser dropped the deleted cookies): a NEW cart row under a NEW token.
+        $this->unencryptedCookies = [];
         $next = $this->addLine($this->pricedVariation(), 1)->assertStatus(201);
         $this->assertNotSame($cartId, $next->json('cart_id'));
-        $this->assertSame($token, $this->token($next->json('cart_id')));
+        $this->assertNotSame($token, $this->token($next->json('cart_id')));
         $this->assertNotNull($this->cartCookie($next));
 
-        // A replay of the first checkout (from yet another session holding the cookie) is still answered.
-        $replay = $this->newBrowser(['easyco_cart' => $raw])->postJson('/api/checkout', $this->checkoutPayload($cartId))->assertStatus(201);
-        $replay->assertJsonPath('already_placed', true);
-        $this->assertSame($order->json('order.id'), $replay->json('order.id'));
+        // A browser that KEPT the old cookie (the deleting response was lost): the bought cart's token is not restored, a new cart gets a new token.
+        $kept = $this->newBrowser(['easyco_cart' => $raw]);
+        $kept = $this->addLine($this->pricedVariation(), 1)->assertStatus(201);
+        $this->assertNotSame($token, $this->token($kept->json('cart_id')));
+
+        // The OLD cookie, replayed from yet another session: answered like an unknown cart, nothing about the order.
+        $replay = $this->newBrowser(['easyco_cart' => $raw])->postJson('/api/checkout', $this->checkoutPayload($cartId))->assertStatus(404);
+        $replay->assertJsonMissingPath('order');
+        $replay->assertJsonMissingPath('already_placed');
     }
 
     // ---- scope -----------------------------------------------------------------------------------------------

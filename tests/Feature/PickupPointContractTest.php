@@ -183,8 +183,9 @@ class PickupPointContractTest extends TestCase
         }
 
         $replay = $this->postJson('/api/checkout', $payload)->assertStatus(201)->assertJsonPath('already_placed', true);
-        $this->assertSame($first->json('order.pickup_point_name'), $replay->json('order.pickup_point_name'));
-        $this->assertSame($first->json('order.pickup_point_address'), $replay->json('order.pickup_point_address'));
+        // SEC-3: the replay carries the order number and the confirmation url only, never the point's description.
+        $this->assertSame($first->json('order.id'), $replay->json('order.id'));
+        $replay->assertJsonMissingPath('order.pickup_point_name')->assertJsonMissingPath('order.pickup_point_address');
     }
 
     public function test_a_street_order_carries_null_display_fields(): void

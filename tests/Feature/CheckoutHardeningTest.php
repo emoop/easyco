@@ -203,10 +203,11 @@ class CheckoutHardeningTest extends TestCase
         $first = $this->checkout()->assertStatus(201);
         $retry = $this->checkout()->assertStatus(201);
 
+        // SEC-3: the replay carries the order number and the confirmation url only; the payment stays the one stored row, still pending.
         $retry->assertJsonPath('already_placed', true)
             ->assertJsonPath('order.id', $first->json('order.id'))
-            ->assertJsonPath('payment.id', $first->json('payment.id'))
-            ->assertJsonPath('payment.status', 'pending');
+            ->assertJsonMissingPath('payment');
+        $this->assertSame('pending', DB::table('payments')->sole()->status);
         $this->assertSame(1, DB::table('orders')->count());
         $this->assertSame(1, DB::table('payments')->count());
         $this->assertSame(7, app(StockLevelRepository::class)->findByVariationId($variationId)->quantity(), 'decremented once');
@@ -504,6 +505,6 @@ class CheckoutHardeningTest extends TestCase
         \Illuminate\Support\Facades\Bus::assertDispatchedTimes(\App\Mail\SendMailJob::class, 1);
         \Illuminate\Support\Facades\Bus::assertDispatched(\App\Mail\SendMailJob::class, fn (\App\Mail\SendMailJob $job): bool => $job->queue === 'mail-transactional');
         $this->assertSame(1, $replay['payments'], 'a replay reads the stored payment once (stage 4c)');
-        $this->assertSame(6, $replay['total'], 'replay: 5 before 4c + the stored-payment select (the locale is already memoised)');
+        $this->assertSame(4, $replay['total'], 'SEC-3: 6 -> 4, the replay answers the order number and the confirmation url only (no sale-line and shipping reads for the body). Before: 5 before 4c + the stored-payment select (the locale is already memoised)');
     }
 }

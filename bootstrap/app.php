@@ -80,6 +80,8 @@ return Application::configure(basePath: dirname(__DIR__))
             // The long-lived guest cart cookie (cart-domain-design.md §10): only on the API routes that read or write
             // the guest cart token, always listed BEFORE the throttle that keys on it.
             'cart.cookie' => PersistGuestCartToken::class,
+            // SEC-3: a public write that needs the visitor's session answers a short JSON 419 without one (never a 500). FIRST on its routes.
+            'session.required' => \App\Http\Middleware\RequireSession::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

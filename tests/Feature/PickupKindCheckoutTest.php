@@ -208,7 +208,7 @@ class PickupKindCheckoutTest extends TestCase
         $this->assertSame('locker', DB::table('orders')->sole()->pickup_point_kind);
         $this->assertSame('locker', DB::table('order_placement_snapshots')->sole()->pickup_point_kind);
 
-        $this->postJson('/api/checkout', $body)->assertStatus(201)->assertJsonPath('already_placed', true)->assertJsonPath('order.pickup_point_kind', 'locker');
+        $this->postJson('/api/checkout', $body)->assertStatus(201)->assertJsonPath('already_placed', true)->assertJsonMissingPath('order.pickup_point_kind'); // SEC-3: a replay carries no order details
     }
 
     public function test_an_account_checkout_records_the_kind_on_the_order_and_saves_no_address(): void

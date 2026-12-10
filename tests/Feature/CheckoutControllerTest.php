@@ -386,8 +386,9 @@ class CheckoutControllerTest extends TestCase
         $second->assertStatus(201);
         $first->assertJsonPath('already_placed', false);
         $second->assertJsonPath('already_placed', true);
-        // Stage 4c: the replay carries the stored payment (it used to be null); the same row, never a second charge.
-        $this->assertSame($first->json('payment'), $second->json('payment'));
+        // SEC-3: the replay carries the order number and the confirmation url only (it carried the stored payment since stage 4c); never a second charge.
+        $second->assertJsonMissingPath('payment');
+        $this->assertSame(1, \Illuminate\Support\Facades\DB::table('payments')->count());
         $this->assertSame($first->json('order.id'), $second->json('order.id'));
         $this->assertSame(1, OrderModel::count());
     }

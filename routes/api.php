@@ -40,9 +40,9 @@ use Illuminate\Support\Facades\Route;
 // its older inline `throttle:6,1` on purpose: it predates the convention, and
 // replacing it is a separate decision about credential-stuffing budgets.
 Route::post('/account/register', [AccountRegistrationController::class, 'store'])
-    ->middleware([EnsureAccountSessionIsCurrent::class.':soft', 'cart.cookie:passive', 'throttle:'.ApiRateLimits::REGISTRATION]);
+    ->middleware(['session.required', EnsureAccountSessionIsCurrent::class.':soft', 'cart.cookie:passive', 'throttle:'.ApiRateLimits::REGISTRATION]);
 Route::post('/account/login', [AccountSessionController::class, 'store'])
-    ->middleware([EnsureAccountSessionIsCurrent::class.':soft', 'cart.cookie:passive', 'throttle:6,1']);
+    ->middleware(['session.required', EnsureAccountSessionIsCurrent::class.':soft', 'cart.cookie:passive', 'throttle:6,1']);
 
 // ACC-1: the public account endpoints. None of them says whether an address has an account (account-security.md): the same answer, inside a Timebox.
 Route::post('/account/verify', [AccountVerificationController::class, 'verify'])
@@ -90,25 +90,25 @@ Route::post('/addresses', [AddressController::class, 'store'])
 Route::get('/cart', [CartController::class, 'index'])
     ->middleware([EnsureAccountSessionIsCurrent::class.':soft', 'cart.cookie:read']);
 Route::post('/cart/lines', [CartController::class, 'store'])
-    ->middleware([EnsureAccountSessionIsCurrent::class.':soft', 'cart.cookie:write', 'throttle:'.ApiRateLimits::CART_WRITE]);
+    ->middleware(['session.required', EnsureAccountSessionIsCurrent::class.':soft', 'cart.cookie:write', 'throttle:'.ApiRateLimits::CART_WRITE]);
 Route::patch('/cart/lines/{variationId}', [CartController::class, 'update'])
-    ->middleware([EnsureAccountSessionIsCurrent::class.':soft', 'cart.cookie:write', 'throttle:'.ApiRateLimits::CART_WRITE]);
+    ->middleware(['session.required', EnsureAccountSessionIsCurrent::class.':soft', 'cart.cookie:write', 'throttle:'.ApiRateLimits::CART_WRITE]);
 Route::delete('/cart/lines/{variationId}', [CartController::class, 'destroy'])
-    ->middleware([EnsureAccountSessionIsCurrent::class.':soft', 'cart.cookie:write', 'throttle:'.ApiRateLimits::CART_WRITE]);
+    ->middleware(['session.required', EnsureAccountSessionIsCurrent::class.':soft', 'cart.cookie:write', 'throttle:'.ApiRateLimits::CART_WRITE]);
 Route::put('/cart/promotion', [CartController::class, 'applyPromotion'])
-    ->middleware([EnsureAccountSessionIsCurrent::class.':soft', 'cart.cookie:write', 'throttle:'.ApiRateLimits::PROMOTION]);
+    ->middleware(['session.required', EnsureAccountSessionIsCurrent::class.':soft', 'cart.cookie:write', 'throttle:'.ApiRateLimits::PROMOTION]);
 Route::delete('/cart/promotion', [CartController::class, 'removePromotion'])
-    ->middleware([EnsureAccountSessionIsCurrent::class.':soft', 'cart.cookie:write']);
+    ->middleware(['session.required', EnsureAccountSessionIsCurrent::class.':soft', 'cart.cookie:write']);
 
 // Checkout is available to guests AND logged-in customers, so it must
 // NOT go inside the auth:customer group above.
 Route::post('/checkout', [CheckoutController::class, 'store'])
-    ->middleware([EnsureAccountSessionIsCurrent::class.':soft', 'cart.cookie:passive', 'throttle:'.ApiRateLimits::CHECKOUT]);
+    ->middleware(['session.required', EnsureAccountSessionIsCurrent::class.':soft', 'cart.cookie:passive', 'throttle:'.ApiRateLimits::CHECKOUT]);
 
 // The shipping quote is public too (guests choose delivery before they have an
 // account), and throttled by the central named limiter (App\Http\ApiRateLimits).
 Route::post('/shipping/quote', [ShippingQuoteController::class, 'store'])
-    ->middleware([EnsureAccountSessionIsCurrent::class.':soft', 'cart.cookie:passive', 'throttle:'.ApiRateLimits::SHIPPING_QUOTE]);
+    ->middleware(['session.required', EnsureAccountSessionIsCurrent::class.':soft', 'cart.cookie:passive', 'throttle:'.ApiRateLimits::SHIPPING_QUOTE]);
 
 // COUR-2a: the checkout picker's two reads of OUR OWN pickup-point tables (no courier is called, no session, the same for everyone).
 // Registered like POST /shipping/quote: outside every auth group, with the SOFT session check first (a stale customer session is dropped and the request goes on as a
