@@ -228,12 +228,19 @@ class ShippingQuoteController extends Controller
     /**
      * COUR-2a (courier-integration-design.md 4.1): the courier whose picker this method shows, or null. Additive; the `shipping.quotes`
      * filter does not touch it (it is the method row's own fact, read after the filter). `map` (COUR-2b): the courier's own map is offered.
+     * COUR-fix-3: only for a method that serves an office or a locker (PickupPointChoice::offersPoints(), the checkout's own rule): an ADDRESS method names
+     * its courier too, and that never shows a picker or a map (null, exactly as for an address method without a courier). Kinds not stated: as before.
      *
+     * @param  list<string>|null  $servedKinds
      * @return array{carrier: string, map: bool}|null
      */
-    private function integration(?string $carrier): ?array
+    private function integration(?string $carrier, ?array $servedKinds): ?array
     {
-        return $carrier !== null && app(PickupPointChoice::class)->hasList($carrier) ? ['carrier' => $carrier, 'map' => app(CheckoutMaps::class)->for($carrier) !== null] : null;
+        if ($carrier === null || ($servedKinds !== null && ! PickupPointChoice::offersPoints($servedKinds))) {
+            return null;
+        }
+
+        return app(PickupPointChoice::class)->hasList($carrier) ? ['carrier' => $carrier, 'map' => app(CheckoutMaps::class)->for($carrier) !== null] : null;
     }
 
     /** @return array<string, mixed> */
@@ -267,7 +274,7 @@ class ShippingQuoteController extends Controller
                 'unavailable_reason' => $m->unavailableReason,
                 'courier' => $m->courier,
                 'delivery_type' => $m->deliveryType,
-                'integration' => $this->integration($m->integrationCarrier),
+                'integration' => $this->integration($m->integrationCarrier, $m->servedKinds),
             ], $result->methods),
             'groups' => QuoteGroups::build($result->methods, $result->currency),
             'free_shipping_hint' => $result->freeShippingHint?->toArray(),
@@ -332,7 +339,7 @@ class ShippingQuoteController extends Controller
                 'unavailable_reason' => $availableAny ? null : $reason,
                 'courier' => $first->courier,
                 'delivery_type' => $first->deliveryType,
-                'integration' => $this->integration($first->integrationCarrier),
+                'integration' => $this->integration($first->integrationCarrier, $first->servedKinds),
                 'destinations' => $destinations,
             ];
         }

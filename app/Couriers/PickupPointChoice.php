@@ -15,16 +15,39 @@ use Illuminate\Support\Facades\DB;
  * Whether the picker applies to a method is one rule, `pickerCarrier()`: the method names a courier (its `carrier_code`), the courier
  * is installed and enabled, and it has at least one offerable point. The storefront decides to show the picker by the same rule (the
  * quote's `integration`), so the page and the server cannot disagree for long.
+ *
+ * COUR-fix-3: an ADDRESS method carries its courier's code too (a fact about the method, recorded on its address orders). So a method's code is never read as
+ * «this is a pick-up method»: every rule here first asks whether the method serves an office or a locker (`offersPoints()`, by its delivery type and scope).
+ * A method that serves neither is treated exactly as a method without a code: no picker, no list, the typed-point facts of a method without a courier.
  */
 final class PickupPointChoice
 {
     public function __construct(private readonly OfferablePickupPoints $offerable) {}
 
-    /** The courier code whose picker this method shows, or null: the method has no courier, it is off, or it has nothing to offer. */
+    /**
+     * COUR-fix-3: THE rule for «can this method have a list of points»: it serves an office or a locker. Decided by the DELIVERY TYPE (the kinds the method
+     * serves), never by a courier code being present: an address method names its courier too.
+     *
+     * @param  list<ShippingDeliveryType|string>  $servedKinds
+     */
+    public static function offersPoints(array $servedKinds): bool
+    {
+        $pickup = array_map(static fn (ShippingDeliveryType $kind): string => $kind->value, ShippingDeliveryType::pickupKinds());
+
+        foreach ($servedKinds as $kind) {
+            if (in_array($kind instanceof ShippingDeliveryType ? $kind->value : (string) $kind, $pickup, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** The courier code whose picker this method shows, or null: the method serves no point (COUR-fix-3), has no courier, it is off, or it has nothing to offer. */
     public function pickerCarrier(?string $methodId): ?string
     {
         $row = $this->method($methodId);
-        $carrier = $row === null ? null : $row->carrier_code;
+        $carrier = $row === null || ! self::offersPoints(self::servedOf($row)) ? null : $row->carrier_code;
 
         return is_string($carrier) && $carrier !== '' && $this->offerable->hasAny($carrier) ? $carrier : null;
     }
@@ -42,17 +65,15 @@ final class PickupPointChoice
     public function typedPointFacts(?string $methodId): array
     {
         $row = $this->method($methodId);
+        $served = $row === null ? [] : self::servedOf($row);
 
-        if ($row === null || ! is_string($row->carrier_code) || $row->carrier_code === '') {
+        // COUR-fix-3: an address method's code (its courier, for its address orders) is not a pick-up courier: it is answered as a method without one
+        if ($row === null || ! is_string($row->carrier_code) || $row->carrier_code === '' || ! self::offersPoints($served)) {
             $label = $row !== null && is_string($row->courier) ? trim($row->courier) : '';
 
             return ['carrier_code' => $label !== '' ? mb_substr($label, 0, 100) : 'other'];
         }
 
-        $served = ShippingMethod::servedKindsFor(
-            $row->delivery_type === null ? null : ShippingDeliveryType::tryFrom((string) $row->delivery_type),
-            ShippingDestinationScope::tryFrom((string) $row->destination_scope) ?? ShippingDestinationScope::ADDRESS,
-        );
         $pickupKinds = array_values(array_filter($served, static fn (ShippingDeliveryType $kind): bool => in_array($kind, ShippingDeliveryType::pickupKinds(), true)));
 
         return ['carrier_code' => (string) $row->carrier_code, 'kind' => count($pickupKinds) === 1 ? $pickupKinds[0]->value : null];
@@ -77,7 +98,7 @@ final class PickupPointChoice
     {
         $method = $this->method($methodId);
 
-        if ($method === null || $method->carrier_code !== $carrier) {
+        if ($method === null || $method->carrier_code !== $carrier || ! self::offersPoints(self::servedOf($method))) {
             return null;
         }
 
@@ -87,13 +108,7 @@ final class PickupPointChoice
             return null;
         }
 
-        $served = array_map(
-            static fn (ShippingDeliveryType $kind): string => $kind->value,
-            ShippingMethod::servedKindsFor(
-                $method->delivery_type === null ? null : ShippingDeliveryType::tryFrom((string) $method->delivery_type),
-                ShippingDestinationScope::tryFrom((string) $method->destination_scope) ?? ShippingDestinationScope::ADDRESS,
-            ),
-        );
+        $served = array_map(static fn (ShippingDeliveryType $kind): string => $kind->value, self::servedOf($method));
 
         if (! in_array($point->kind, $served, true) || ($claimedKind !== null && $claimedKind !== $point->kind)) {
             return null;
@@ -117,6 +132,19 @@ final class PickupPointChoice
         $text = trim((string) $value);
 
         return $text === '' ? null : $text;
+    }
+
+    /**
+     * The kinds a method row serves: the domain's own matrix (by its delivery type and scope).
+     *
+     * @return list<ShippingDeliveryType>
+     */
+    private static function servedOf(object $row): array
+    {
+        return ShippingMethod::servedKindsFor(
+            $row->delivery_type === null ? null : ShippingDeliveryType::tryFrom((string) $row->delivery_type),
+            ShippingDestinationScope::tryFrom((string) $row->destination_scope) ?? ShippingDestinationScope::ADDRESS,
+        );
     }
 
     /** One row of the method (an unknown id, or one that is not a plain integer, is null). */
