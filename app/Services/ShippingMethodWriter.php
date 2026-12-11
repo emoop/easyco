@@ -91,10 +91,11 @@ final class ShippingMethodWriter
             }
 
             $scope = $clean['scope'] ?? self::scopeFromToggle($clean['pickup'], $clean['delivery_type'], null);
+            $carrierCode = $this->carrierCodeFor($clean, ShippingMethod::servedKindsFor($clean['delivery_type'], $scope));
 
             $method = $this->guarded(fn (): ShippingMethod => ShippingMethod::create(
                 $zoneId, $clean['name'], $clean['kind'], $next, $clean['active'], $clean['price'], $clean['rates'],
-                $clean['free_above'], $clean['carrier_code'], $clean['pickup'], $clean['mode'], $clean['courier'], $clean['delivery_type'],
+                $clean['free_above'], $carrierCode, $clean['pickup'], $clean['mode'], $clean['courier'], $clean['delivery_type'],
                 $scope,
                 // A NEW method: what the caller ticked, else the owner's default (office + locker, limited to what it serves).
                 $clean['free'] ?? ShippingMethodInput::ownerDefaultFreeDestinations(ShippingMethod::servedKindsFor($clean['delivery_type'], $scope)),
@@ -142,9 +143,11 @@ final class ShippingMethodWriter
                 $free = ShippingMethodInput::ownerDefaultFreeDestinations($served);
             }
 
+            $carrierCode = $this->carrierCodeFor($clean, $served);
+
             $this->guarded(fn () => $method->update(
                 $clean['name'], $clean['kind'], $method->sortOrder(), $clean['active'], $clean['price'], $clean['rates'],
-                $clean['free_above'], $clean['carrier_code'], $clean['pickup'], $clean['mode'], $clean['courier'], $clean['delivery_type'],
+                $clean['free_above'], $carrierCode, $clean['pickup'], $clean['mode'], $clean['courier'], $clean['delivery_type'],
                 $scope, $free,
             ));
 
@@ -393,8 +396,13 @@ final class ShippingMethodWriter
             // is accepted (a disabled one is refused with the same message as a CARRIER method, COUR-1a.1); a code that is not an
             // installed courier has no points to offer.
             $code = trim($input->carrierCode);
+            $sentScope = $input->destinationScope === null ? null : ShippingDestinationScope::tryFrom(trim($input->destinationScope));
 
-            if (! ShippingCode::isValid($code)) {
+            if (! ($sentScope ?? self::scopeFromToggle($input->requiresPickupPoint, $deliveryType, null))->serves(true) && $code === $this->addressCourierCode($courier)) {
+                // COUR-fix-3: an address method's code is its courier's own (carrierCodeFor()), whether that courier is switched on or not; a caller that
+                // sends exactly that code back (it echoes the stored row) says the same thing. Any other code goes through the checks below and is refused.
+                $carrierCode = null;
+            } elseif (! ShippingCode::isValid($code)) {
                 $errors['carrier_code'][] = __('shipping.methods.errors.carrier_invalid');
             } elseif ($keptCarrier !== null && $code === $keptCarrier) {
                 // COUR-2a.1: UNCHANGED on an update: kept even while the courier is disabled or uninstalled (the picker stays off meanwhile;
@@ -576,6 +584,33 @@ final class ShippingMethodWriter
 
             throw new ShippingMethodInvalidException([$field => [__('shipping.methods.errors.invalid')]]);
         }
+    }
+
+    /**
+     * COUR-fix-3 (findings log F-003): the method's `carrier_code` as stored. A CARRIER method and a method that serves an office or a locker keep the
+     * code the caller chose (the live-price courier; the courier whose points it offers, SEC-1, unchanged). A method that serves NO pick-up kind (an
+     * address method) carries its courier's canonical code, read from its «Куриер» name: an installed courier in any spelling canonicalCode() knows, else
+     * NULL (no courier, or one that is not an integration: no code is invented). It is a fact about the method (an address order records it, COUR-fix-2),
+     * never a switch: whether a picker applies is decided by the kinds the method serves (PickupPointChoice::offersPoints()), not by this code.
+     *
+     * @param  array{kind: ShippingMethodKind, carrier_code: ?string, courier: ?string}  $clean
+     * @param  list<ShippingDeliveryType>  $served
+     */
+    private function carrierCodeFor(array $clean, array $served): ?string
+    {
+        if ($clean['kind'] === ShippingMethodKind::CARRIER || \App\Couriers\PickupPointChoice::offersPoints($served)) {
+            return $clean['carrier_code'];
+        }
+
+        return $this->addressCourierCode($clean['courier']);
+    }
+
+    /** The canonical code of an INSTALLED courier named by $courier (installed, whether switched on or not), or null. */
+    private function addressCourierCode(?string $courier): ?string
+    {
+        $code = $this->couriers->canonicalCode($courier);
+
+        return $code !== null && ShippingCode::isValid($code) && $this->couriers->descriptor($code) !== null ? $code : null;
     }
 
     /**
