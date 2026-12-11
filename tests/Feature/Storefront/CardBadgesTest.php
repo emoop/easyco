@@ -381,9 +381,20 @@ class CardBadgesTest extends TestCase
         // P7-1.2: the third position is INSIDE the picture frame, right after the top row; a placeholder holding only it is not aria-hidden
         $ib = new Badge('new', 'Нови', 'image_bottom', 'black', 20, 'square', 70);
         $both = $this->renderCard(new ProductCard('9', 's', '/product/s', 'S', null, $image, null, [$top, $ib], true));
-        $this->assertStringContainsString('</ul><ul class="sf-cbadges sf-cbadges--image-bottom"><li class="sf-cbadge sf-cbadge--black sf-cbadge--square sf-cbadge--o70">Нови</li></ul></div>', $both);
+        // CARD-2: with the card sizes on (the default) the photo-bottom badge and the size list share ONE bottom row, badge first (left), sizes after it (right): they cannot overlap
+        $this->assertStringContainsString('</ul><div class="sf-card-photo-bottom"><ul class="sf-cbadges sf-cbadges--image-bottom"><li class="sf-cbadge sf-cbadge--black sf-cbadge--square sf-cbadge--o70">Нови</li></ul><ul class="sf-card-sizes" hidden aria-hidden="true"></ul></div></div>', $both);
         $this->assertLessThan(strpos($both, '</a>'), strpos($both, 'sf-cbadges--image-bottom'), 'inside the link, in the picture frame');
         $this->assertStringNotContainsString('sf-card-footer', $both);
+
+        // CARD-2: with «Размери върху картата» OFF there is no size list and no shared row: the badge's markup is exactly what it was before CARD-2
+        [$clean] = \App\Storefront\PageDesign\PageDesign::validate(\App\Storefront\PageDesign\PageDesign::CATALOG, ['cardSizes' => false] + \App\Storefront\PageDesign\PageDesign::defaults(\App\Storefront\PageDesign\PageDesign::CATALOG), false);
+        \App\Storefront\PageDesign\PageDesignStore::publish(\App\Storefront\PageDesign\PageDesign::CATALOG, $clean);
+        $this->app->forgetScopedInstances();
+        $off = $this->renderCard(new ProductCard('9', 's', '/product/s', 'S', null, $image, null, [$top, $ib], true));
+        $this->assertStringContainsString('</ul><ul class="sf-cbadges sf-cbadges--image-bottom"><li class="sf-cbadge sf-cbadge--black sf-cbadge--square sf-cbadge--o70">Нови</li></ul></div>', $off);
+        $this->assertStringNotContainsString('sf-card-sizes', $off);
+        $this->assertStringNotContainsString('sf-card-photo-bottom', $off);
+        $this->assertStringNotContainsString('data-product-id', $off);
         $this->assertStringContainsString('<div class="sf-card-image sf-image-placeholder"><ul class="sf-cbadges sf-cbadges--image-bottom">', $this->renderCard(new ProductCard('9', 's', '/product/s', 'S', null, null, null, [$ib], false)));
 
         // an empty position prints nothing: only the top badge, so no bottom row and no footer for a priced-less in-stock card

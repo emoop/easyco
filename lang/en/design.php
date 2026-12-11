@@ -647,6 +647,7 @@ return [
             'filterTag' => 'Tag filter',
             'filterCollection' => 'Collection filter',
             'cardName' => 'Card name',
+            'cardSizes' => 'Sizes on the product card',
         ],
         'hints' => [
             'pad_min' => 'The least room at the sides of the content (8 to 48). Default 16.',
@@ -678,6 +679,7 @@ return [
             'filterCollection' => 'Whether and how the «Collection» filter is shown on a category. It exists only when the collections are switched on in «Catalog» and at least two collections give products. Default «Not shown».',
             'filterTag' => 'Whether and how the «Tag» filter is shown on a category (tags work well as buttons). It is shown only when at least two tags give products. Default «Not shown».',
             'cardName' => 'How many lines the product name takes on the card: one line (a long name is cut with an ellipsis and the price sits right under it) or two. The full name stays in the page. Applies to the listing, the home page and the carousels. Default 1 line.',
+            'cardSizes' => 'On: the product\'s sizes (sold-out ones crossed out) show in the bottom-right corner of the photo: on a computer on mouse hover, on a phone they slide in after loading. Off: no sizes, and the page does not fetch them. Applies to the listing, the home page and the carousels. Default on.',
             'sideWidth' => 'How wide the side panel is on a computer (only with the side panel). «Wide» is the current width and the largest. Default «Wide».',
         ],
         'options' => [
