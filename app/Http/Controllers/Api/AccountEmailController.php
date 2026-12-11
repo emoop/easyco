@@ -25,6 +25,9 @@ use Illuminate\Support\Str;
  *    email does NOT change here.
  *  - confirm (the link; works from any browser, the signature is the proof): the email changes only now. If the new address was taken meanwhile → the generic 422 (no
  *    enumeration). Success → email changed and verified, session version bumped, hook `account.email_changed`.
+ *  - SEC-5a: the link is also bound to the account's state when the change was asked (SignedLink::accountState: password hash + the email of then): a password
+ *    reset or change in between (the owner taking the account back) kills a pending change, so it cannot be completed by whoever asked for it.
+ *    The pending address is never the account's email before the confirmation: login, promo identity and guest-order attach all read `accounts.email`.
  */
 class AccountEmailController extends Controller
 {
@@ -65,7 +68,7 @@ class AccountEmailController extends Controller
                 ['new_email', 'token_hash', 'expires_at', 'created_at'],
             );
 
-            $this->mails->emailConfirmation((string) $account->getKey(), $new, $token);
+            $this->mails->emailConfirmation((string) $account->getKey(), $new, $token, SignedLink::accountState((string) $account->password, (string) $account->email));
             $this->mails->emailNotice($account->email);
         });
 
@@ -83,12 +86,13 @@ class AccountEmailController extends Controller
 
         $generic = response()->json(['message' => $this->says('email.confirm_invalid')], 422);
 
-        if (! SignedLink::valid('email', $data['id'], $data['expires'], $data['signature'], $data['token'])) {
+        $account = ctype_digit($data['id']) ? AccountModel::find($data['id']) : null;
+
+        if ($account === null || ! SignedLink::valid('email', $data['id'], $data['expires'], $data['signature'], $data['token'], SignedLink::accountState((string) $account->password, (string) $account->email))) {
             return $generic;
         }
 
-        $account = AccountModel::find($data['id']);
-        $change = $account === null ? null : DB::table('account_email_changes')->where('account_id', $account->getKey())->first();
+        $change = DB::table('account_email_changes')->where('account_id', $account->getKey())->first();
 
         if ($change === null || ! hash_equals((string) $change->token_hash, hash('sha256', $data['token'])) || Carbon::parse($change->expires_at)->isPast()) {
             return $generic;

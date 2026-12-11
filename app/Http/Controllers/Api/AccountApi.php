@@ -6,7 +6,9 @@ use App\Settings\StoreLocale;
 use Closure;
 use EasyCo\Account\Persistence\Eloquent\AccountModel;
 use EasyCo\Account\Security\PasswordPolicy;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 use Illuminate\Support\Timebox;
 use Illuminate\Validation\ValidationException;
 
@@ -50,6 +52,23 @@ trait AccountApi
         if ($problem !== null) {
             throw ValidationException::withMessages([$field => [$this->says('password.'.$problem)]]);
         }
+    }
+
+    /**
+     * A fresh password-reset token for an account's address (`account_password_reset_tokens`: only its hash, one row per address, a new token replaces the old one).
+     * Used by «forgot password» and (SEC-5a) by a registration with the address of an unverified account and another password.
+     */
+    protected function newPasswordResetToken(string $email): string
+    {
+        $token = Str::random(48);
+
+        DB::table('account_password_reset_tokens')->upsert(
+            [['email' => $email, 'token_hash' => hash('sha256', $token), 'created_at' => now()]],
+            ['email'],
+            ['token_hash', 'created_at'],
+        );
+
+        return $token;
     }
 
     /** counts one request of an address in `$name`'s hourly budget; true = over the budget (the caller answers the same generic answer and does nothing) */

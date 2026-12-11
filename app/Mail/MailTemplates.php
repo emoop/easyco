@@ -48,7 +48,8 @@ final class MailTemplates
         ],
         self::ACCOUNT_VERIFY => ['category' => 'transactional', 'sender' => 'transactional', 'queue' => 'mail-transactional', 'scalars' => ['shop_name'], 'blocks' => ['action_link']],
         self::ACCOUNT_ALREADY_REGISTERED => ['category' => 'transactional', 'sender' => 'transactional', 'queue' => 'mail-transactional', 'scalars' => ['shop_name'], 'blocks' => ['login_link', 'reset_link']],
-        self::ACCOUNT_PASSWORD_RESET => ['category' => 'transactional', 'sender' => 'transactional', 'queue' => 'mail-transactional', 'scalars' => ['shop_name'], 'blocks' => ['action_link']],
+        // SEC-5a.1: `intro` = the first sentence (lang mail.password_reset_intro: «forgot password» or «finish your registration»)
+        self::ACCOUNT_PASSWORD_RESET => ['category' => 'transactional', 'sender' => 'transactional', 'queue' => 'mail-transactional', 'scalars' => ['shop_name', 'intro'], 'blocks' => ['action_link']],
         self::ACCOUNT_PASSWORD_CHANGED => ['category' => 'transactional', 'sender' => 'transactional', 'queue' => 'mail-transactional', 'scalars' => ['shop_name'], 'blocks' => ['reset_link']],
         self::ACCOUNT_EMAIL_CONFIRM => ['category' => 'transactional', 'sender' => 'transactional', 'queue' => 'mail-transactional', 'scalars' => ['shop_name'], 'blocks' => ['action_link']],
         self::ACCOUNT_EMAIL_NOTICE => ['category' => 'transactional', 'sender' => 'transactional', 'queue' => 'mail-transactional', 'scalars' => ['shop_name'], 'blocks' => []],

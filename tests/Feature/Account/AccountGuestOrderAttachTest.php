@@ -66,7 +66,8 @@ class AccountGuestOrderAttachTest extends TestCase
         $taken = $this->makeOrder('buyer@example.com', (string) $other->getKey());
 
         $this->postJson('/api/account/verify/resend', ['email' => 'buyer@example.com']);
-        $params = $this->linkParams($this->mails(MailTemplates::ACCOUNT_VERIFY, 'buyer@example.com')[0]);
+        // SEC-5a.1: verifying needs the account's password with the link
+        $params = $this->linkParams($this->mails(MailTemplates::ACCOUNT_VERIFY, 'buyer@example.com')[0]) + ['password' => $this->strong];
 
         $this->postJson('/api/account/verify', $params)->assertStatus(200);
 
@@ -76,9 +77,9 @@ class AccountGuestOrderAttachTest extends TestCase
         $this->assertSame((string) $other->getKey(), $this->orderAccountId($taken), 'an order of another account never moves');
         $this->assertSame([[(string) $account->getKey(), 2]], $this->attached);
 
-        // a replayed link: nothing moves, nothing fires
+        // a replayed link (SEC-5a.1: the friendly «already confirmed» 200): nothing moves, nothing fires
         $late = $this->makeOrder('buyer@example.com');
-        $this->postJson('/api/account/verify', $params)->assertStatus(200);
+        $this->postJson('/api/account/verify', $params)->assertStatus(200)->assertJsonPath('code', 'already_verified');
         $this->assertNull($this->orderAccountId($late), 'the replay is not a trigger');
         $this->assertCount(1, $this->attached);
     }
@@ -147,7 +148,7 @@ class AccountGuestOrderAttachTest extends TestCase
         $account = $this->unverifiedAccount('buyer@example.com');
         $order = $this->makeOrder('buyer@example.com');
         $this->postJson('/api/account/verify/resend', ['email' => 'buyer@example.com']);
-        $params = $this->linkParams($this->mails(MailTemplates::ACCOUNT_VERIFY, 'buyer@example.com')[0]);
+        $params = $this->linkParams($this->mails(MailTemplates::ACCOUNT_VERIFY, 'buyer@example.com')[0]) + ['password' => $this->strong]; // SEC-5a.1: with the password
 
         DB::listen(function ($query): void {
             if (str_starts_with($query->sql, 'update `orders` set `account_id`')) {

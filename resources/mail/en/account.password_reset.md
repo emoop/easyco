@@ -2,7 +2,7 @@ subject: A new password for {{ shop_name }}
 
 Hello,
 
-we received a request for a new password for your account at {{ shop_name }}. The link is valid for 60 minutes and can be used once.
+{{ intro }} The link is valid for 60 minutes and can be used once.
 
 {{ action_link }}
 

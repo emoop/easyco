@@ -2,6 +2,7 @@
 
 namespace App\Mail;
 
+use App\Settings\ShopName;
 use App\Settings\StoreLocale;
 use EasyCo\Account\Security\SignedLink;
 use Illuminate\Support\Facades\Log;
@@ -23,9 +24,12 @@ class AccountMails
     ) {
     }
 
-    public function verification(string $accountId, string $email): void
+    /** SEC-5a: the link is bound to the account's CURRENT password hash and email (SignedLink::accountState): a change of either kills it. The hash never leaves the server. */
+    public function verification(string $accountId, string $email, string $passwordHash): void
     {
-        $this->queue(MailTemplates::ACCOUNT_VERIFY, $email, ['action_link' => ['url' => $this->url('/account/verify', SignedLink::params('verify', $accountId, self::VERIFY_TTL)), 'label' => 'verify']]);
+        $params = SignedLink::params('verify', $accountId, self::VERIFY_TTL, null, SignedLink::accountState($passwordHash, $email));
+
+        $this->queue(MailTemplates::ACCOUNT_VERIFY, $email, ['action_link' => ['url' => $this->url('/account/verify', $params), 'label' => 'verify']]);
     }
 
     public function alreadyRegistered(string $email): void
@@ -36,9 +40,16 @@ class AccountMails
         ]);
     }
 
-    public function passwordReset(string $email, string $token): void
+    /**
+     * SEC-5a.1: `$forRegistration` = the mail answers a registration with the address of an UNVERIFIED account and another password: its first sentence says
+     * «finish your registration» instead of «you asked for a new password» (the `intro` scalar; the link and its rules are the same).
+     */
+    public function passwordReset(string $email, string $token, bool $forRegistration = false): void
     {
-        $this->queue(MailTemplates::ACCOUNT_PASSWORD_RESET, $email, ['action_link' => ['url' => $this->url('/account/reset', ['token' => $token, 'email' => $email]), 'label' => 'reset']]);
+        $locale = $this->locale->current();
+        $intro = (string) __('mail.password_reset_intro.'.($forRegistration ? 'registration' : 'forgot'), ['shop' => MailHeader::clean((string) ShopName::current(), 80)], $locale);
+
+        $this->queue(MailTemplates::ACCOUNT_PASSWORD_RESET, $email, ['action_link' => ['url' => $this->url('/account/reset', ['token' => $token, 'email' => $email]), 'label' => 'reset']], ['intro' => $intro], $locale);
     }
 
     public function passwordChanged(string $email): void
@@ -46,9 +57,12 @@ class AccountMails
         $this->queue(MailTemplates::ACCOUNT_PASSWORD_CHANGED, $email, ['reset_link' => ['url' => $this->url('/account/forgot'), 'label' => 'reset']]);
     }
 
-    public function emailConfirmation(string $accountId, string $newEmail, string $token): void
+    /** SEC-5a: `$state` = SignedLink::accountState() of the account (its password hash and its CURRENT email) when the change was asked: a later password change kills the link. */
+    public function emailConfirmation(string $accountId, string $newEmail, string $token, string $state): void
     {
-        $this->queue(MailTemplates::ACCOUNT_EMAIL_CONFIRM, $newEmail, ['action_link' => ['url' => $this->url('/account/email/confirm', SignedLink::params('email', $accountId, self::EMAIL_CONFIRM_TTL, $token)), 'label' => 'email_confirm']]);
+        $params = SignedLink::params('email', $accountId, self::EMAIL_CONFIRM_TTL, $token, $state);
+
+        $this->queue(MailTemplates::ACCOUNT_EMAIL_CONFIRM, $newEmail, ['action_link' => ['url' => $this->url('/account/email/confirm', $params), 'label' => 'email_confirm']]);
     }
 
     public function emailNotice(string $oldEmail): void

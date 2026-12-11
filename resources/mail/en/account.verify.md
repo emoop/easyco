@@ -6,6 +6,6 @@ we received a request for an account at {{ shop_name }} with this email. Confirm
 
 {{ action_link }}
 
-If you did not ask for it, just ignore this message — the account is not activated without the confirmation.
+If you did not create an account, do nothing: it will be deleted after 7 days.
 
 {{ shop_name }}

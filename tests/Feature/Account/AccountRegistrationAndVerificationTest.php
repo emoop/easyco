@@ -64,16 +64,17 @@ class AccountRegistrationAndVerificationTest extends TestCase
         $this->getJson('/api/account/me')->assertStatus(401);
     }
 
-    public function test_an_unverified_address_gets_its_password_replaced_by_the_new_one(): void
+    /** SEC-5a (was: «gets its password replaced»): the unverified account is not touched; another password gets a reset link, never a verify link */
+    public function test_an_unverified_account_is_not_changed_and_another_password_gets_a_reset_link(): void
     {
         $this->unverifiedAccount('pending@example.com');
-        $before = (string) AccountModel::first()->password;
+        $before = AccountModel::first()->getAttributes();
 
         $this->register('pending@example.com', 'a-different-pass-42')->assertStatus(202);
 
-        $after = AccountModel::first();
-        $this->assertNotSame($before, $after->password);
-        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('a-different-pass-42', $after->password));
+        $this->assertSame($before, AccountModel::first()->getAttributes(), 'nothing on the account changed');
+        $this->assertCount(0, $this->mails(MailTemplates::ACCOUNT_VERIFY, 'pending@example.com'));
+        $this->assertCount(1, $this->mails(MailTemplates::ACCOUNT_PASSWORD_RESET, 'pending@example.com'));
     }
 
     public function test_a_verified_account_is_not_touched_by_a_registration_with_its_address(): void
@@ -121,7 +122,8 @@ class AccountRegistrationAndVerificationTest extends TestCase
     {
         $this->register('new@example.com')->assertStatus(202);
 
-        return $this->linkParams($this->mails(MailTemplates::ACCOUNT_VERIFY, 'new@example.com')[0]);
+        // SEC-5a.1: verifying needs the password the account was registered with, sent with the link's parameters
+        return $this->linkParams($this->mails(MailTemplates::ACCOUNT_VERIFY, 'new@example.com')[0]) + ['password' => $this->strong];
     }
 
     /** ★ a valid link verifies and fires the hook (the id only) once; it does NOT log in (F1: the link proves the mailbox, it is not a login) */
@@ -142,19 +144,21 @@ class AccountRegistrationAndVerificationTest extends TestCase
         $this->getJson('/api/account/me')->assertStatus(401);
         $this->assertSame([[(string) $account->getKey()]], $fired);
 
-        // a replay: the same 200, no change, and the hook does not fire again
-        $this->postJson('/api/account/verify', $params)->assertStatus(200);
+        // a replay (SEC-5a.1: a link of an already verified account is a friendly 200): no change, and the hook does not fire again
+        $this->postJson('/api/account/verify', $params)->assertStatus(200)->assertJsonPath('code', 'already_verified');
         $this->assertCount(1, $fired);
     }
 
-    public function test_an_already_verified_account_is_a_success_without_a_change_and_without_a_login(): void
+    /** SEC-5a.1 (owner decision 3; SEC-5a had made it a 422): a valid link of an already verified account is a friendly 200 WITHOUT a password, no change, no login */
+    public function test_an_already_verified_account_is_a_friendly_200_without_a_password_a_change_or_a_login(): void
     {
         $params = $this->verifyLink();
         $this->postJson('/api/account/verify', $params)->assertStatus(200);
         $verifiedAt = AccountModel::first()->email_verified_at;
 
         $this->travel(2)->hours();
-        $this->postJson('/api/account/verify', $params)->assertStatus(200);
+        unset($params['password']);
+        $this->postJson('/api/account/verify', $params)->assertStatus(200)->assertExactJson(['message' => 'Your email is already confirmed. You can log in.', 'code' => 'already_verified']);
 
         $this->assertEquals($verifiedAt, AccountModel::first()->fresh()->email_verified_at, 'unchanged');
         $this->getJson('/api/account/me')->assertStatus(401);
@@ -184,44 +188,28 @@ class AccountRegistrationAndVerificationTest extends TestCase
     }
 
     /**
-     * ★ the hole of the review: the victim registers, an attacker registers the same address with HIS password, the victim then uses her FIRST link.
-     * The link verifies and logs nobody in; her own password no longer works; «забравена парола» works for the (still unverified) account, the reset
-     * sets the victim's password, and the session the attacker opened with his password before the reset is dead afterwards.
+     * ★ the hole of the review (F1), SEC-5a: the victim registers, an attacker registers the same address with HIS password, the victim then uses her FIRST link.
+     * The second registration changed nothing (the reset mail it caused went to the victim's mailbox); the link verifies the account under HER password and
+     * logs nobody in; the attacker's password is refused. (Before SEC-5a this test asserted the opposite: her password refused, the attacker's accepted.)
      */
-    public function test_the_victims_link_does_not_log_her_into_the_attackers_password_and_a_reset_takes_the_account_back(): void
+    public function test_the_victims_link_verifies_her_own_password_and_the_attackers_registration_changed_nothing(): void
     {
         $this->register('v@example.com', 'victim-secret-4242')->assertStatus(202);
         $victimLink = $this->linkParams($this->mails(MailTemplates::ACCOUNT_VERIFY, 'v@example.com')[0]);
+        $hash = (string) AccountModel::first()->password;
 
-        $this->register('v@example.com', 'attacker-secret-9191')->assertStatus(202);   // replaces the password of the unverified account
+        $this->register('v@example.com', 'attacker-secret-9191')->assertStatus(202);
+        $this->assertSame($hash, (string) AccountModel::first()->password, 'the password was not replaced');
+        $this->assertCount(1, $this->mails(MailTemplates::ACCOUNT_VERIFY, 'v@example.com'), 'no new verify link for another password');
+        $this->assertCount(1, $this->mails(MailTemplates::ACCOUNT_PASSWORD_RESET, 'v@example.com'), 'a reset link, to the mailbox');
 
         // the victim clicks HER link: verified, and not logged in
-        $this->postJson('/api/account/verify', $victimLink)->assertStatus(200);
+        $this->postJson('/api/account/verify', $victimLink + ['password' => 'victim-secret-4242'])->assertStatus(200);   // SEC-5a.1: with her password
         $this->getJson('/api/account/me')->assertStatus(401);
         $this->assertNotNull(AccountModel::first()->email_verified_at);
 
-        // her own password is refused (it was replaced): the first login tells her
-        $this->login('v@example.com', 'victim-secret-4242')->assertStatus(401);
-
-        // the attacker logs in with HIS password (the mailbox was verified by the victim) and holds a session
-        $this->login('v@example.com', 'attacker-secret-9191')->assertStatus(200);
-        $this->getJson('/api/account/me')->assertStatus(200);
-        $attackerSessionVersion = (int) session(\EasyCo\Account\Security\AccountSessionVersion::SESSION_KEY);
-
-        // the victim: forgot → reset with her password
-        $this->flushSession();
-        $this->postJson('/api/account/password/forgot', ['email' => 'v@example.com'])->assertStatus(202);
-        $reset = $this->linkParams($this->mails(MailTemplates::ACCOUNT_PASSWORD_RESET, 'v@example.com')[0]);
-        $this->postJson('/api/account/password/reset', ['email' => 'v@example.com', 'token' => $reset['token'], 'password' => 'victim-secret-4242', 'password_confirmation' => 'victim-secret-4242'])->assertStatus(200);
-
         $this->login('v@example.com', 'attacker-secret-9191')->assertStatus(401);
         $this->login('v@example.com', 'victim-secret-4242')->assertStatus(200);
-
-        // the attacker's earlier session (it carries the old version) is dead
-        $this->flushSession();
-        $this->withSession([\EasyCo\Account\Security\AccountSessionVersion::SESSION_KEY => $attackerSessionVersion]);
-        $this->actingAs(AccountModel::first(), 'customer');
-        $this->getJson('/api/account/me')->assertStatus(401);
     }
 
     public function test_resend_is_always_202_sends_only_for_an_unverified_account_and_is_limited_per_address(): void

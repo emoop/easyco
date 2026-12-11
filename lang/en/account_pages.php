@@ -24,7 +24,7 @@ return [
     'register_submit' => 'Create account',
     'forgot_submit' => 'Send link',
     'reset_submit' => 'Change password',
-    'verify_button' => 'Confirm email',
+    'verify_button' => 'Confirm',
     'confirm_button' => 'Confirm new email',
     'resend_button' => 'Send the email again',
 
@@ -35,7 +35,8 @@ return [
     'forgot_again_link' => 'Forgot password',
     'back_to_account_link' => 'Try again from your profile',
     'forgot_intro' => 'Enter your email and we will send you a link for a new password.',
-    'verify_intro' => 'Press the button to confirm your email.',
+    // SEC-5a.1: verifying needs the password; :days = PruneUnverifiedAccounts::AFTER_DAYS
+    'verify_intro' => 'Enter the password you registered with. If you did not create an account, do nothing: the account will be deleted after :days days.',
     'confirm_intro' => 'Press the button to confirm your new email.',
     'noscript' => 'This page needs JavaScript. Turn it on in your browser and try again.',
 
@@ -115,6 +116,8 @@ return [
         'reset_invalid' => 'The link is invalid or has expired.',
         'verify_done' => 'The email is confirmed. You can sign in now.',
         'verify_invalid' => 'The link is invalid or has expired.',
+        'verify_already' => 'Your email is already confirmed. You can sign in.',
+        'verify_password_wrong' => 'The password is not correct. If you forgot it, use «Forgot password».',
         'confirm_done' => 'The new email is confirmed. Sign in with it.',
         'confirm_invalid' => 'The link is invalid or has expired.',
         'email_required' => 'Enter an email.',
