@@ -3255,6 +3255,19 @@ html[data-theme='dark'] {
         @apply mb-2;
     }
 
+    /* CHK-UX-1: the place has no office / locker of the chosen courier: a calm note (not an error), what to do next, then the other kind's line */
+    .sf-pickup-nopoint {
+        @apply mt-1 rounded-md border border-neutral-300 bg-neutral-50 px-3 py-2 text-sm text-neutral-800;
+    }
+
+    .sf-pickup-nopoint p {
+        @apply m-0;
+    }
+
+    .sf-pickup-nopoint-other {
+        @apply mt-1 text-neutral-700;
+    }
+
     .sf-pickup-list {
         @apply m-0 mt-1 max-h-60 list-none overflow-y-auto rounded-md border border-neutral-300 bg-surface p-0;
     }

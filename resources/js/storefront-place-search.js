@@ -122,8 +122,6 @@ export function createPlaceSearch(input, hooks) {
     var base = 'sf-pl' + uid;
     var enabled = false;      // BG and a courier list exists: the field is a combobox
     var carrier = null;       // the courier whose places are asked for (office / locker), or null = every settlement
-    var carrierName = '';     // the courier's name as the customer knows it (for the «no lockers here» sentence)
-    var lastMessage = '';     // the last empty-answer sentence (the office area shows the same one)
     var kind = 'address';
     var manual = false;       // «Не намирам населеното си място»: a plain text field again
     var chosen = null;
@@ -139,6 +137,8 @@ export function createPlaceSearch(input, hooks) {
     var status = el('p', 'sf-field-help');
     var manualButton = el('button', 'sf-link-button sf-pickup-manual', t('ck_place_manual'));
     var backButton = el('button', 'sf-link-button sf-pickup-back', t('ck_place_back'));
+    // CHK-UX-1 follow-up: while a courier's list applies the typed route is closed (SEC-1), so a failing search offers to try again instead
+    var retryButton = el('button', 'sf-link-button sf-pickup-retry', t('ck_pick_retry'));
 
     list.setAttribute('id', base + '-list');
     list.setAttribute('role', 'listbox');
@@ -149,11 +149,15 @@ export function createPlaceSearch(input, hooks) {
     status.setAttribute('aria-live', 'polite');
     manualButton.setAttribute('type', 'button');
     backButton.setAttribute('type', 'button');
+    retryButton.setAttribute('type', 'button');
+    retryButton.setAttribute('data-sf-place-retry', '');
     manualButton.hidden = true;
     backButton.hidden = true;
+    retryButton.hidden = true;
 
     field.appendChild(list);
     field.appendChild(status);
+    field.appendChild(retryButton);
     field.appendChild(manualButton);
     field.appendChild(backButton);
 
@@ -201,10 +205,31 @@ export function createPlaceSearch(input, hooks) {
         syncLinks();
     }
 
-    /** A link is shown only when pressing it does something. */
+    /**
+     * A link is shown only when pressing it does something. CHK-UX-1 follow-up: «Не намирам населеното си място» is NOT offered while the destination is an
+     * office / locker of a courier whose list applies (`carrier` set): the server refuses a typed point then (SEC-1). Street addresses and methods without
+     * a list keep it.
+     */
     function syncLinks() {
-        manualButton.hidden = ! engaged() || chosen !== null;
+        manualButton.hidden = ! engaged() || chosen !== null || carrier !== null;
         backButton.hidden = ! (enabled && manual);
+    }
+
+    /**
+     * The settlement search itself failed. Without a courier list: today's plain text field. With one (the typed route is closed): a short line and
+     * «Опитай пак», which asks again for the text in the field.
+     */
+    function failed() {
+        if (carrier === null) {
+            setManual(true, t('ck_place_failed'));
+
+            return;
+        }
+
+        items = [];
+        render();
+        say(t('ck_place_failed_retry'));
+        retryButton.hidden = false;
     }
 
     function setManual(on, note) {
@@ -304,30 +329,39 @@ export function createPlaceSearch(input, hooks) {
     }
 
     /**
-     * What an EMPTY answer says (COUR-2a.6). The answer's `meta` tells a place that is wrong from a place that is right where this courier has no point of this
-     * kind: «В Харманли няма автомати на Еконт. Изберете офис или друго населено място.» / «Еконт няма офиси и автомати в Харманли …» / the old text.
+     * CHK-UX-1: the kind of point this courier DOES have in the place of an empty answer ('office' | 'locker'), or null. The answer's `meta.other_kinds`
+     * (COUR-2a.6) is the only source: no request of its own.
      */
-    function emptyText(meta, typed) {
-        if (carrier === null) {
-            return t('ck_place_no_match');
+    function otherKind(meta) {
+        var others = meta && Array.isArray(meta.other_kinds) ? meta.other_kinds.filter(function (other) { return (other === 'office' || other === 'locker') && other !== kind; }) : [];
+
+        return others.length > 0 ? others[0] : null;
+    }
+
+    /**
+     * What an answer means for the office area (CHK-UX-1). For an office / locker of a courier an EMPTY answer is a place with no such point of this courier,
+     * or one the search does not know: the office area says to choose the nearest place with one (`onNoPoint`), and the field's own line says nothing, so the
+     * sentence is read once. Any other answer clears that notice. A street address keeps its own «no such place» line.
+     */
+    function report(found, meta) {
+        retryButton.hidden = true;
+
+        if (carrier !== null && found.length === 0) {
+            say('');
+
+            // `known`: the search knows the place (only this courier has nothing of this kind there); else a name it does not know, perhaps a typo
+            if (hooks.onNoPoint) {
+                hooks.onNoPoint({ other: otherKind(meta), known: !! (meta && meta.place_exists === true) });
+            }
+
+            return;
         }
 
-        if (! meta || meta.place_exists !== true) {
-            return t('ck_pick_no_match');
+        if (hooks.onNoPoint) {
+            hooks.onNoPoint(null);
         }
 
-        var others = Array.isArray(meta.other_kinds) ? meta.other_kinds.filter(function (kind) { return kind === 'office' || kind === 'locker'; }) : [];
-
-        if (others.length === 0 || kind === 'pickup') {
-            return t('ck_place_no_points_here', { courier: carrierName, place: typed });
-        }
-
-        return t('ck_place_no_kind_here', {
-            courier: carrierName,
-            place: typed,
-            missing: t(kind === 'locker' ? 'ck_missing_locker' : 'ck_missing_office'),
-            other: t(others[0] === 'locker' ? 'ck_other_locker' : 'ck_other_office'),
-        });
+        say(found.length === 0 ? t('ck_place_no_match') : t('ck_place_choose'));
     }
 
     function searchUrl(q) {
@@ -343,6 +377,10 @@ export function createPlaceSearch(input, hooks) {
             items = [];
             render();
             say('');
+
+            if (hooks.onNoPoint) {
+                hooks.onNoPoint(null);
+            }
 
             return;
         }
@@ -362,7 +400,7 @@ export function createPlaceSearch(input, hooks) {
         }
 
         if (result === null || result.status < 200 || result.status >= 300 || ! result.data || ! Array.isArray(result.data.data)) {
-            setManual(true, t('ck_place_failed'));
+            failed();
 
             return;
         }
@@ -370,8 +408,7 @@ export function createPlaceSearch(input, hooks) {
         items = result.data.data;
         itemsUrl = url;
         render();
-        lastMessage = items.length === 0 ? emptyText(result.data.meta, q) : '';
-        say(items.length === 0 ? lastMessage : t('ck_place_choose'));
+        report(items, result.data.meta);
     }
 
     /** The suggestions for the text already in the field, again, without moving focus (so a phone shows no keyboard). Nothing is chosen. */
@@ -395,6 +432,8 @@ export function createPlaceSearch(input, hooks) {
         if (! engaged()) {
             return;
         }
+
+        retryButton.hidden = true;
 
         // a new text means a new place: what was chosen under the old one is dropped
         if (chosen !== null) {
@@ -459,21 +498,36 @@ export function createPlaceSearch(input, hooks) {
         say(t('ck_place_choose'));
         open();
     });
+    retryButton.addEventListener('click', function () {
+        retryButton.hidden = true;
+        window.clearTimeout(timer);
+        run();
+    });
 
     return {
         /**
          * @param {boolean} on  BG and the shop has courier lists: the field is a combobox
          * @param {?string} courier  the courier of the chosen destination when it is an office / locker with a list, else null
          * @param {string} wantedKind  'office' | 'locker' | 'address'
-         * @param {string} [courierDisplayName]  the courier as the customer knows it
          */
-        configure: function (on, courier, wantedKind, courierDisplayName) {
+        configure: function (on, courier, wantedKind) {
             var was = enabled;
+            var wasCarrier = carrier;
 
             enabled = on;
             carrier = courier;
             kind = wantedKind;
-            carrierName = courierDisplayName || '';
+
+            if (wasCarrier !== carrier) {
+                retryButton.hidden = true;
+            }
+
+            // CHK-UX-1 follow-up: a courier's list applies now: the typed place (chosen for a street address) becomes a search again, silently, so the
+            // office area is never handed the typed route the server refuses (the page resolves the text through the list)
+            if (on && carrier !== null && manual) {
+                manual = false;
+                applyMode();
+            }
 
             // CHK-PP-2: an `n:` place is one courier's own group of points: another courier looks the text up for itself, never with that id
             if (chosen !== null && String(chosen.id).indexOf('n:') === 0 && chosenFrom !== carrier) {
@@ -490,6 +544,8 @@ export function createPlaceSearch(input, hooks) {
 
                 applyMode();
             }
+
+            syncLinks();
         },
 
         /** The field is a search (not the plain text field): typing must not quote on every keystroke. */
@@ -509,20 +565,21 @@ export function createPlaceSearch(input, hooks) {
             }
         },
 
-        /** Why the courier has nothing in the chosen place (it was found without this courier's filter): the sentence, or '' when it has no better one. */
+        /**
+         * CHK-UX-1: the chosen place has no point of this kind of this courier (it was found without this courier's filter): the kind it DOES have there,
+         * from the same settlement search (`meta.other_kinds`), or null.
+         */
         explain: async function () {
             if (chosen === null || carrier === null) {
-                return '';
+                return null;
             }
 
-            var q = input.value.trim();
-
             try {
-                var result = await api('GET', searchUrl(q));
+                var result = await api('GET', searchUrl(input.value.trim()));
 
-                return result.status === 200 && result.data && Array.isArray(result.data.data) && result.data.data.length === 0 ? emptyText(result.data.meta, q) : '';
+                return result.status === 200 && result.data && Array.isArray(result.data.data) && result.data.data.length === 0 ? otherKind(result.data.meta) : null;
             } catch (e) {
-                return '';
+                return null;
             }
         },
 
@@ -534,11 +591,6 @@ export function createPlaceSearch(input, hooks) {
                 choose(item);
                 closeList();
             }
-        },
-
-        /** The last sentence an empty answer produced (the office area shows the same one). */
-        message: function () {
-            return lastMessage;
         },
 
         /** The place chosen from the suggestions (or resolved from the text that was already there), or null (typed text, or nothing). */
@@ -573,7 +625,7 @@ export function createPlaceSearch(input, hooks) {
          * hint says what to do. Never throws; a failing endpoint leaves today's plain text field.
          *
          * @param {{postcode: string, region: string}} wanted
-         * @returns {Promise<string>} 'resolved' | 'hint' | 'empty' (the place is known, the courier has no point of this kind there) | 'skipped' | 'stale' | 'failed'
+         * @returns {Promise<string>} 'resolved' | 'hint' | 'empty' (an office / locker: no place with this courier's point of this kind; the notice is shown) | 'skipped' | 'stale' | 'failed'
          */
         resolve: async function (wanted) {
             var q = input.value.trim();
@@ -601,7 +653,7 @@ export function createPlaceSearch(input, hooks) {
             }
 
             if (result === null || result.status < 200 || result.status >= 300 || ! result.data || ! Array.isArray(result.data.data)) {
-                setManual(true, t('ck_place_failed'));
+                failed();
 
                 return 'failed';
             }
@@ -617,19 +669,10 @@ export function createPlaceSearch(input, hooks) {
             items = result.data.data;
             itemsUrl = url;
             render();
+            report(items, result.data.meta);
 
-            if (items.length === 0) {
-                lastMessage = emptyText(result.data.meta, q);
-                say(lastMessage);
-
-                // the place IS known: the office area says what is missing there, not «choose from the list» (there is nothing to choose)
-                return result.data.meta && result.data.meta.place_exists === true && carrier !== null ? 'empty' : 'hint';
-            }
-
-            lastMessage = '';
-            say(t('ck_place_choose'));
-
-            return 'hint';
+            // CHK-UX-1: an office / locker of a courier and nothing found: the office area already says to choose the nearest place with one
+            return items.length === 0 && carrier !== null ? 'empty' : 'hint';
         },
     };
 }

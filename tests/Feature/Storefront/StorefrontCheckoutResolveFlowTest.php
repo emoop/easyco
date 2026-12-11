@@ -47,6 +47,10 @@ class StorefrontCheckoutResolveFlowTest extends TestCase
             // COUR-2a.6
             'picker_resolve_nokind_says_which_kind_the_courier_has_there',
             'picker_resolve_nopoints_says_the_courier_has_nothing_in_the_place',
+            // CHK-UX-1
+            'picker_resolve_nokind_the_notice_clears_when_a_place_with_points_is_chosen',
+            'picker_resolve_nokind_a_locker_says_locker_and_names_the_office',
+            'picker_resolve_nopointlist_a_place_chosen_before_shows_the_notice_at_the_list',
             'picker_resolve_a_typed_office_is_sent_under_the_courier_code',
             'place_key_and_confident_match',
             // CHK-PP-2

@@ -1511,7 +1511,8 @@ function initCheckout(root) {
                 clearFieldError('pickup_point_id');
                 refreshPlaceOrder();
             },
-            // the place was found without this courier's filter (a prefilled city, another courier's choice) and it has nothing there: say what is missing
+            // the place was found without this courier's filter (a prefilled city, another courier's choice) and it has nothing there: the notice
+            // (CHK-UX-1) adds the line for the other kind when the same settlement search says the courier has it there
             onEmpty: function (show) {
                 if (placeSearch) {
                     placeSearch.explain().then(show);
@@ -1555,7 +1556,7 @@ function initCheckout(root) {
         var pickup = isPickupKind(deliveryKind());
         var integration = pickup && selection !== null ? selection.integration : null;
 
-        picker.configure(integration, pickup ? deliveryKind() : null, selection === null ? '' : selection.id + ':' + selection.kind);
+        picker.configure(integration, pickup ? deliveryKind() : null, selection === null ? '' : selection.id + ':' + selection.kind, pickup && selection !== null ? selection.carrier : '');
         // the place is chosen ONCE, in the page's place field: the list only receives it (the same place changes nothing)
         picker.setSettlement(! placeSearch ? null : placeSearch.chosen());
 
@@ -1634,6 +1635,12 @@ function initCheckout(root) {
             applyRegionMode();
             scheduleQuote(true);
         },
+        // CHK-UX-1: what the search found for the typed text, for an office / locker: null = places (the notice goes), {other} = none with such a point
+        onNoPoint: function (info) {
+            if (picker !== null) {
+                picker.setNoPoint(info);
+            }
+        },
         // the text was typed over: the chosen place is gone, and so is the office chosen in it
         onCleared: function () {
             if (picker !== null) {
@@ -1705,7 +1712,8 @@ function initCheckout(root) {
 
         placeSearch.resolve({ postcode: fieldValue('postal_code'), region: fieldValue('region') }).then(function (outcome) {
             if (picker !== null && outcome !== 'stale' && outcome !== 'skipped') {
-                picker.setPlaceHint(outcome === 'empty' ? placeSearch.message() : outcome === 'hint');
+                // CHK-UX-1: 'empty' = the office area already shows the «choose the nearest place» notice; 'hint' = choose the place from the list
+                picker.setPlaceHint(outcome === 'hint');
             }
         });
     }
@@ -1719,7 +1727,7 @@ function initCheckout(root) {
         var pickup = isPickupKind(deliveryKind());
         var integration = pickup && selection !== null ? selection.integration : null;
 
-        placeSearch.configure(fieldValue('country') === 'BG' && anyIntegration, integration, integration !== null ? deliveryKind() : 'address', pickup && selection !== null ? selection.carrier : '');
+        placeSearch.configure(fieldValue('country') === 'BG' && anyIntegration, integration, integration !== null ? deliveryKind() : 'address');
     }
 
     /** The ONE request: every kind of every courier. No place yet = a preview; the pick-up kind is never sent with `all`. */
