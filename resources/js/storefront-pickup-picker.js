@@ -30,11 +30,12 @@ export function createPickupPicker(host, hooks) {
 
     var base = 'sf-pk' + uid;
     var carrier = null;       // the courier whose points are offered, or null (no list for this method)
+    var courierName = '';     // CHK-UX-1: the courier as the customer knows it (the «no office here» notice names it)
     var kind = null;          // 'office' | 'locker': the destination the CUSTOMER chose, asked of the API as it is
     var key = '';             // what the list belongs to (method + kind): when it changes the chosen point is dropped
     var manual = false;       // the customer (or a failure) switched to the free-text field
     var settlement = null;    // the chosen place (an item of the settlement search), handed in by the page
-    var listHint = false;     // COUR-2a.5: the page tried to resolve the place already in its field and could not: the status says to choose it from the list (or, COUR-2a.6, a sentence of its own)
+    var listHint = false;     // COUR-2a.5: the page tried to resolve the place already in its field and could not: the status says to choose it from the list
     var points = [];
     var chosen = null;        // the chosen point
     var pointsSeq = 0;
@@ -48,6 +49,15 @@ export function createPickupPicker(host, hooks) {
     status.setAttribute('id', base + '-status');
     status.setAttribute('role', 'status');
     status.setAttribute('aria-live', 'polite');
+
+    // CHK-UX-1: the place has no office / locker of this courier (or the search does not know it): what to do next, in ONE polite live region
+    var noPoint = el('div', 'sf-pickup-nopoint');
+
+    noPoint.setAttribute('id', base + '-nopoint');
+    noPoint.setAttribute('role', 'status');
+    noPoint.setAttribute('aria-live', 'polite');
+    noPoint.setAttribute('data-sf-no-point', '');
+    noPoint.hidden = true;
 
     // the ONE value that goes to the server: OUR id of the chosen point ('' = none)
     idInput.setAttribute('type', 'hidden');
@@ -104,6 +114,7 @@ export function createPickupPicker(host, hooks) {
     retryButton.setAttribute('data-sf-picker-retry', '');
     retryButton.hidden = true;
 
+    wrap.appendChild(noPoint);
     wrap.appendChild(status);
     wrap.appendChild(pointsBox);
     wrap.appendChild(summary);
@@ -129,6 +140,31 @@ export function createPickupPicker(host, hooks) {
         }
     }
 
+    /**
+     * CHK-UX-1: «В това населено място няма офис на Еконт. Изберете най-близкото населено място с офис.», and, when the courier's own answer says it has
+     * the OTHER kind there, «Има автомат на Еконт в това населено място.». `other` is 'office' | 'locker' | null. The status line is emptied: one message.
+     * `known` false (the search does not know the place: a typo like «Пловдв» must not be told Plovdiv has no office): «Не намерихме населено място с офис на
+     * Еконт с това име. Проверете името…», never with the other kind's line.
+     */
+    function showNoPoint(other, known) {
+        var key = known ? (kind === 'locker' ? 'ck_no_locker_here' : 'ck_no_office_here') : (kind === 'locker' ? 'ck_no_locker_match' : 'ck_no_office_match');
+
+        clear(noPoint);
+        noPoint.appendChild(el('p', 'sf-pickup-nopoint-text', t(key, { courier: courierName })));
+
+        if (known && (other === 'office' || other === 'locker') && other !== kind) {
+            noPoint.appendChild(el('p', 'sf-pickup-nopoint-other', t(other === 'locker' ? 'ck_has_locker_here' : 'ck_has_office_here', { courier: courierName })));
+        }
+
+        noPoint.hidden = false;
+        say('');
+    }
+
+    function hideNoPoint() {
+        noPoint.hidden = true;
+        clear(noPoint);
+    }
+
     function clearPoint(silent) {
         var had = chosen !== null;
 
@@ -152,6 +188,7 @@ export function createPickupPicker(host, hooks) {
         filterField.hidden = true;
         pointsBox.hidden = true;
         say('');
+        hideNoPoint();
         clearPoint(true);
         errorLine.hidden = true;
         errorLine.textContent = '';
@@ -180,7 +217,13 @@ export function createPickupPicker(host, hooks) {
 
     /** What the status line says while there is no list: the place first. */
     function askForPlace() {
-        say(settlement === null ? (typeof listHint === 'string' ? listHint : t(listHint ? 'ck_pick_choose_from_list' : 'ck_pick_choose_place')) : '');
+        if (! noPoint.hidden) {
+            say('');
+
+            return;
+        }
+
+        say(settlement === null ? t(listHint ? 'ck_pick_choose_from_list' : 'ck_pick_choose_place') : '');
     }
 
     // ------------------------------------------------------------------------------------------ the points
@@ -218,15 +261,21 @@ export function createPickupPicker(host, hooks) {
         }
 
         points = result.data.data;
-        say(points.length === 0 ? t('ck_pick_none') : '');
+        say('');
         renderPoints();
 
-        if (points.length === 0 && hooks.onEmpty) {
-            hooks.onEmpty(function (text) {
-                if (mine === pointsSeq && text !== '') {
-                    say(text);
-                }
-            });
+        // CHK-UX-1: a chosen place where this courier has no point of this kind: the notice at once, and the other kind's line when the courier's own
+        // answer for the place says it has it (the page asks the settlement search it already uses: no new endpoint)
+        if (points.length === 0) {
+            showNoPoint(null, true);
+
+            if (hooks.onEmpty) {
+                hooks.onEmpty(function (other) {
+                    if (mine === pointsSeq && other) {
+                        showNoPoint(other, true);
+                    }
+                });
+            }
         }
     }
 
@@ -337,12 +386,14 @@ export function createPickupPicker(host, hooks) {
          * @param {?string} courier  the courier whose points the method offers, or null: no list for this method
          * @param {?string} wantedKind  'office' | 'locker', the destination the customer chose
          * @param {string} identity  method + kind: a change drops the chosen point (the place is kept: the page hands it in again)
+         * @param {string} [displayName]  the courier as the customer knows it
          */
-        configure: function (courier, wantedKind, identity) {
+        configure: function (courier, wantedKind, identity, displayName) {
             var changed = identity !== key || courier !== carrier;
 
             carrier = courier;
             kind = wantedKind;
+            courierName = displayName || '';
 
             if (courier === null) {
                 key = '';
@@ -380,6 +431,12 @@ export function createPickupPicker(host, hooks) {
             pointsSeq += 1;
             settlement = item;
             points = [];
+
+            // CHK-UX-1: a chosen place clears the notice (its own list may bring it back); a place typed over keeps it until the search answers
+            if (item !== null) {
+                hideNoPoint();
+            }
+
             clear(radios);
             pointsBox.hidden = true;
             filter.value = '';
@@ -398,10 +455,28 @@ export function createPickupPicker(host, hooks) {
 
         /** The page could not resolve the place that was already in its field (or has resolved it, or it was edited): the status line says what to do. */
         setPlaceHint: function (on) {
-            listHint = typeof on === 'string' && on !== '' ? on : on === true;
+            listHint = on === true;
 
             if (carrier !== null && settlement === null) {
                 askForPlace();
+            }
+        },
+
+        /**
+         * CHK-UX-1: what the place search found for the typed text: null = places were found (or nothing to say), the notice goes;
+         * {other: 'office' | 'locker' | null, known: boolean} = none of them has a point of this kind of this courier; `known` = the place itself exists
+         * (the search knows the text), else it is a name the search does not know (CHK-UX-1 follow-up: «check the name»).
+         */
+        setNoPoint: function (info) {
+            if (carrier === null || settlement !== null) {
+                return;
+            }
+
+            if (info === null) {
+                hideNoPoint();
+                askForPlace();
+            } else {
+                showNoPoint(info.other || null, info.known === true);
             }
         },
 

@@ -180,7 +180,8 @@ let promoReply = null;     // a scripted refusal of PUT/DELETE /api/cart/promoti
 let promoDelay = 0;
 let promoValid = true;
 // COUR-2a: the list picker's scripted answers (method 6 offers a list in the `picker_*` scenarios; one scenario's lists fail)
-const pickerFail = scenario === 'picker_falls_back_when_a_list_fails';
+// CHK-UX-1 follow-up: the settlement search fails (until a scenario clears it, as a retry that works)
+let pickerFail = scenario === 'picker_a_failing_place_search_offers_retry_not_the_typed_route';
 const pointsFail = scenario === 'picker_points_list_fails';
 let checkoutResponse = { status: 201, data: { confirmation_url: 'http://shop.test/order/received/5?expires=1&signature=abc' } };
 // ACC-3c: who is signed in, and the account's saved addresses (the API's own shape; `is_default` marks the default).
@@ -303,12 +304,20 @@ globalThis.fetch = async (path, init = {}) => {
             { id: '78', name: 'Пловдив', region: 'Хасково', postcode: '6300', is_split: false, points: 1 },
         ];
 
-        // COUR-2a.6: an EMPTY answer says why: the place exists but this courier has no point of this kind there (`_nokind_`: it has the other kind; `_nopoints_`: none)
-        if (scenario.includes('_nokind_') || scenario.includes('_nopoints_')) {
-            const asked = decodeURIComponent((path.match(/[?&]q=([^&]*)/) || [, ''])[1]).trim().toLowerCase();
+        // COUR-2a.6: an EMPTY answer says why: the place exists but this courier has no point of this kind there (`_nokind_`: it has the other kind; `_nopoints_`: none).
+        // CHK-UX-1: «Пловдив» is still a place WITH points (the notice must go when it is chosen)
+        const asked = decodeURIComponent((path.match(/[?&]q=([^&]*)/) || [, ''])[1]).trim().toLowerCase();
+        const askedKind = (path.match(/[?&]kind=([^&]*)/) || [, ''])[1];
+
+        if ((scenario.includes('_nokind_') || scenario.includes('_nopoints_')) && ! 'пловдив'.startsWith(asked)) {
             const known = 'харманли'.startsWith(asked) && asked === 'харманли';
 
-            return { status: 200, json: async () => ({ data: [], meta: known ? (scenario.includes('_nokind_') ? { place_exists: true, other_kinds: ['locker'] } : { place_exists: true }) : { place_exists: false } }) };
+            return { status: 200, json: async () => ({ data: [], meta: known ? (scenario.includes('_nokind_') ? { place_exists: true, other_kinds: [askedKind === 'locker' ? 'office' : 'locker'] } : { place_exists: true }) : { place_exists: false } }) };
+        }
+
+        // CHK-UX-1 `_nopointlist_`: the place was chosen for a street address (every settlement); this courier has no point of the asked kind there, only the other kind
+        if (scenario.includes('_nopointlist_') && path.includes('carrier=')) {
+            return { status: 200, json: async () => ({ data: [], meta: { place_exists: true, other_kinds: [askedKind === 'locker' ? 'office' : 'locker'] } }) };
         }
 
         // COUR-2a.5: the resolve scenarios answer like the real search: by the start of the name or of the postcode; `one_match` has only the first place
@@ -320,7 +329,9 @@ globalThis.fetch = async (path, init = {}) => {
 
         result = pickerFail ? { status: 500, data: null } : { status: 200, data: { data: found } };
     }
-    if (method_ === 'GET' && path.startsWith('/api/shipping/pickup-points?')) {
+    if (method_ === 'GET' && path.startsWith('/api/shipping/pickup-points?') && scenario.includes('_nopointlist_')) {
+        result = { status: 200, data: { data: [] } };
+    } else if (method_ === 'GET' && path.startsWith('/api/shipping/pickup-points?')) {
         result = pointsFail ? { status: 500, data: null } : { status: 200, data: { data: [
             { id: 501, ref: 'S-1', kind: 'office', name: 'Офис Тракия', address: 'ул. Тракия 1', postcode: '4000', lat: null, lng: null },
             { id: 502, ref: 'S-2', kind: 'office', name: 'Офис Център', address: 'бул. Христо Ботев 2', postcode: '4000', lat: null, lng: null },
@@ -339,6 +350,9 @@ const form = dom.querySelector('[data-sf-checkout-form]');
 const i18n = dom.querySelector('#sf-i18n');
 const T = (key) => i18n.getAttribute(`data-m-${key.replace(/_/g, '-')}`);
 const q = (s) => dom.querySelector(s);
+// CHK-UX-1: the «no office / locker of this courier here» notice in the office area ('' while it is hidden)
+const noPoint = () => { const node = q('[data-sf-no-point]'); return node && ! node.hidden ? node.textContent : ''; };
+const fill = (key, values) => Object.entries(values).reduce((text, [name, value]) => text.replace(':' + name, value), T(key));
 const placeOrder = q('[data-sf-place-order]');
 const kindSelect = q('[data-sf-kind-select]');
 const rowsOf = (list) => list.querySelectorAll('label').map((label) => ({ text: label.textContent.trim().replace(/\s+/g, ' '), radio: label.children[0] }));
@@ -997,50 +1011,80 @@ const scenarios = {
         assert.equal(pointRadios().length, 2, 'and the list of the kept place is back');
     },
 
-    // The place list fails to load: the place is a plain text field again, the office is typed too, and the order says so.
-    async picker_falls_back_when_a_list_fails() {
-        choose(courierRows()[1].radio);
+    // CHK-UX-1 follow-up (was picker_falls_back_when_a_list_fails, which pinned the typed office as the fallback): while a courier's list applies the server
+    // refuses a typed point (SEC-1), so a failing place search says so under the field and offers «Опитай пак», never the typed route. Without a list the
+    // field still falls back to the plain text field, as before.
+    async picker_a_failing_place_search_offers_retry_not_the_typed_route() {
+        await flush();
+        choose(courierRows()[1].radio);   // Speedy office: a list applies
 
         const city = form.elements.city;
+        const retry = () => city.parent.querySelector('[data-sf-place-retry]');
+        const hint = () => city.parent.querySelector('[role="status"]').textContent;
 
         fillContact();
         city.value = 'пло';
         city.dispatch('input');
         await flush();
 
-        assert.equal(city.attrs.role, undefined, 'the place is a plain text field again');
-        assert.equal(q('[data-sf-pickup-manual]').hidden, false, 'the free-text office field is back');
-        assert.equal(form.elements.pickup_point_address.required, true);
+        assert.equal(city.attrs.role, 'combobox', 'the place stays a search');
+        assert.equal(hint(), T('ck_place_failed_retry'));
+        assert.equal(retry().hidden, false);
+        assert.equal(retry().textContent, T('ck_pick_retry'));
+        assert.equal(city.parent.querySelectorAll('button').find((b) => b.textContent === T('ck_place_manual')).hidden, true, 'no typed route');
+        assert.equal(q('[data-sf-pickup-manual]').hidden, true, 'no free-text office field');
         assert.equal(placeOrder.disabled, true);
 
-        // typing quotes as it always did
-        const before = quotePosts().length;
-        await typeInto('city', 'Sofia');
-        assert.equal(quotePosts().length > before, true);
+        // «Опитай пак» asks again for the same text; this time it answers
+        pickerFail = false;
+        const asked = placeSearchRequests().length;
 
-        fillPoint('S-9');
-        assert.equal(placeOrder.disabled, false);
-        await submit();
+        retry().dispatch('click');
+        await flush();
+        assert.equal(placeSearchRequests().length, asked + 1);
+        assert.equal(retry().hidden, true);
+        assert.equal(placeOptions().length, 2);
+        placeOptions()[0].dispatch('mousedown');
+        await flush();
+        assert.equal(pointRadios().length, 2, 'the list of the place');
 
-        const body = lastCheckout().body;
-
-        assert.equal(body.pickup_point_address, 'S-9 Main St');
-        assert.equal(body.pickup_point_manual, true);
-        assert.equal(body.settlement, 'Sofia');
-        assert.equal('pickup_point_id' in body, false);
+        // a method WITHOUT a list (Econt's street address here): a failing search is still today's plain text field
+        pickerFail = true;
+        choose(courierRows()[0].radio);
+        chooseKind('1:address');
+        city.value = 'Соф';
+        city.dispatch('input');
+        await flush();
+        assert.equal(city.attrs.role, undefined, 'the place is a plain text field again');
+        assert.equal(hint(), T('ck_place_failed'));
+        assert.equal(retry().hidden, true);
     },
 
-    // «Не намирам населеното си място» keeps today's free-text place; the list cannot know it, so the office is typed.
-    async picker_place_not_found_keeps_the_free_text_place() {
-        choose(courierRows()[1].radio);
-
-        const city = form.elements.city;
-        const manualButton = city.parent.querySelectorAll('button').find((b) => b.textContent === T('ck_place_manual'));
-
-        assert.equal(manualButton.hidden, false);
-        manualButton.dispatch('click');
+    // CHK-UX-1 follow-up (was picker_place_not_found_keeps_the_free_text_place, which typed the office of a courier with a list: the server refuses that
+    // since SEC-1): «Не намирам населеното си място» is offered only where the typed route is accepted, a street address or a method without a list.
+    async picker_place_manual_link_only_without_a_list() {
         await flush();
+        const city = form.elements.city;
+        const manualButton = () => city.parent.querySelectorAll('button').find((b) => b.textContent === T('ck_place_manual'));
 
+        choose(courierRows()[1].radio);   // Speedy office: a list applies
+        await flush();
+        assert.equal(city.attrs.role, 'combobox');
+        assert.equal(manualButton().hidden, true, 'hidden while the list applies');
+
+        // a street address: shown
+        choose(courierRows()[0].radio);
+        chooseKind('1:address');
+        await flush();
+        assert.equal(city.attrs.role, 'combobox');
+        assert.equal(manualButton().hidden, false, 'shown for a street address');
+
+        // Econt's office has no list in this scenario: the link is the way to a place the search does not know, and the office is typed as ever
+        chooseKind('4:office');
+        await flush();
+        assert.equal(manualButton().hidden, false);
+        manualButton().dispatch('click');
+        await flush();
         assert.equal(city.attrs.role, undefined);
         assert.equal(q('[data-sf-pickup-manual]').hidden, false);
         await typeInto('city', 'Нейкое село');
@@ -1051,13 +1095,21 @@ const scenarios = {
         const body = lastCheckout().body;
 
         assert.equal(body.settlement, 'Нейкое село');
-        assert.equal(body.pickup_point_manual, true);
         assert.equal(body.pickup_point_address, 'S-3 Main St');
 
-        // and back to the search
-        const back = city.parent.querySelectorAll('button').find((b) => b.textContent === T('ck_place_back'));
-        back.dispatch('click');
+        // a street address keeps it too
+        chooseKind('1:address');
+        await flush();
+        assert.equal(manualButton().hidden, true, 'the field is already the typed place');
+        assert.equal(city.parent.querySelectorAll('button').find((b) => b.textContent === T('ck_place_back')).hidden, false);
+
+        // back to the courier with a list: the typed place becomes a search again, the link and the free-text office field are gone
+        choose(courierRows()[1].radio);
+        await flush();
         assert.equal(city.attrs.role, 'combobox');
+        assert.equal(manualButton().hidden, true);
+        assert.equal(city.parent.querySelectorAll('button').find((b) => b.textContent === T('ck_place_back')).hidden, true);
+        assert.equal(q('[data-sf-pickup-manual]').hidden, true);
     },
 
     // The places load but the OFFICES of the chosen place do not: free text for the office only.
@@ -2444,7 +2496,9 @@ const scenarios = {
         assert.equal(form.elements.postal_code.value, '6300');
     },
 
-    // a place the search does not know (or spells differently): the hint, the typed text stays, the list is the way on
+    // a place the search does not know (or spells differently): the typed text stays and nothing is guessed.
+    // CHK-UX-1 changed what it says: the office area tells the buyer to choose the nearest place with an office (was: «Не намерихме населено място…» under
+    // the field and «Изберете населеното място от списъка» in the office area, though the list had nothing to choose)
     async picker_resolve_a_place_that_is_not_found_shows_the_hint() {
         await flush();
         const city = form.elements.city;
@@ -2455,8 +2509,10 @@ const scenarios = {
 
         assert.equal(city.attrs['data-settlement-id'], undefined);
         assert.equal(city.value, 'Нищо');
-        assert.ok(city.parent.querySelector('[role="status"]').textContent.includes(T('ck_pick_no_match')));
-        assert.ok(q('[data-sf-picker]').textContent.includes(T('ck_pick_choose_from_list')));
+        // CHK-UX-1 follow-up: the search does not know the name: «check the name», never «this place has no office»
+        assert.equal(noPoint(), fill('ck_no_office_match', { courier: 'Спиди' }));
+        assert.equal(city.parent.querySelector('[role="status"]').textContent, '', 'the sentence is read once, from the office area');
+        assert.equal(q('[data-sf-picker]').textContent.includes(T('ck_pick_choose_from_list')), false);
 
         // the same text is not asked again by the same trigger; typing again is a new place
         const asked = placeSearchRequests().length;
@@ -2614,12 +2670,18 @@ const scenarios = {
         chooseKind('7:locker');
         await flush();
         assert.equal(pointRadios().length, 0, 'no stale offices under another place');
-        assert.equal(city.attrs['data-settlement-id'], undefined, 'Sofia is not a place of this list: the hint, not a guess');
-        assert.ok(q('[data-sf-picker]').textContent.includes(T('ck_pick_choose_from_list')));
+        assert.equal(city.attrs['data-settlement-id'], undefined, 'Sofia is not a place of this list: not a guess');
+        // CHK-UX-1: the office area says to choose the nearest place with a locker (was: «Изберете населеното място от списъка», with nothing in the list)
+        // CHK-UX-1 follow-up: the answer does not say the place exists: the «check the name» text
+        assert.equal(noPoint(), fill('ck_no_locker_match', { courier: 'Омни' }));
+        assert.equal(q('[data-sf-picker]').textContent.includes(T('ck_pick_choose_from_list')), false);
     },
 
     // a saved street address without a postcode is opened for editing (the empty required field must be seen) and never goes out as its id
     async acct_resolve_a_saved_street_without_a_postcode_is_opened_and_asks_for_it_without_a_postcode() {
+        // the courier rows come from the preview quote, which is answered asynchronously after the page starts: read them only once it has
+        // been (without this the scenario raced the quote and failed now and then with «no courier rows»)
+        await flush();
         choose(courierRows()[0].radio);
         chooseKind('1:address');
 
@@ -2639,24 +2701,34 @@ const scenarios = {
     },
 
     // ----------------------------------------------------------------------------------------------------------------------------------- COUR-2a.6
-    // the place EXISTS, the courier has no point of this kind there: the sentence says so (the field and the office area), for the automatic resolve and for typing
+    // the place EXISTS, the courier has no point of this kind there: the office area says so, for the automatic resolve and for typing.
+    // CHK-UX-1 changed the texts: «В това населено място няма офис на :courier. Изберете най-близкото населено място с офис.» plus, when the courier has the
+    // other kind there, «Има автомат на :courier в това населено място.» (was: «В Харманли няма офиси на Спиди. Изберете автомат или друго населено място.» under
+    // the field AND in the office area). It is now read ONCE, from the office area: the field's own line is empty.
     async picker_resolve_nokind_says_which_kind_the_courier_has_there() {
         await flush();
         const city = form.elements.city;
-        const expected = T('ck_place_no_kind_here').replace(':place', 'Харманли').replace(':courier', 'Спиди').replace(':missing', T('ck_missing_office')).replace(':other', T('ck_other_locker'));
+        const expected = fill('ck_no_office_here', { courier: 'Спиди' }) + fill('ck_has_locker_here', { courier: 'Спиди' });
         const status = () => city.parent.querySelector('[role="status"]').textContent;
+        const notice = q('[data-sf-no-point]');
 
         set('city', 'Харманли');
         choose(courierRows()[1].radio);   // Speedy, office
         await flush();
 
         assert.equal(expected.includes(':'), false, 'every placeholder is filled');
-        assert.equal(status(), expected, 'the automatic resolve');
-        assert.ok(q('[data-sf-picker]').textContent.includes(expected), 'the office area says the same sentence');
+        assert.equal(noPoint(), expected, 'the automatic resolve');
+        assert.equal(notice.querySelectorAll('p').length, 2, 'two lines: what to do, and the other kind');
+        assert.equal(notice.attrs.role, 'status');
+        assert.equal(notice.attrs['aria-live'], 'polite');
+        assert.equal(status(), '', 'read once');
         assert.equal(q('[data-sf-picker]').textContent.includes(T('ck_pick_choose_from_list')), false, 'there is nothing to choose from the list');
+        assert.equal(q('[data-sf-picker]').textContent.includes(T('ck_pick_choose_place')), false);
         assert.equal(city.attrs['data-settlement-id'], undefined);
+        assert.equal(pointRequests().length, 0);
+        assert.equal(placeOrder.disabled, true, 'the order stays blocked');
 
-        // typing the same text: the same sentence, from the request the search makes anyway (no extra one)
+        // typing the same text: the same notice, from the request the search makes anyway (no extra one)
         city.value = 'Харманли ';
         city.dispatch('input');
         city.value = 'Харманли';
@@ -2664,53 +2736,117 @@ const scenarios = {
         await flush();
         const asked = placeSearchRequests().length;
 
-        assert.equal(status(), expected, 'typing');
+        assert.equal(noPoint(), expected, 'typing');
+        assert.equal(status(), '');
         assert.equal(placeSearchRequests().length, asked);
+        assert.equal(city.attrs.disabled, undefined, 'the field stays editable');
 
-        // a place that does not exist keeps today's text
+        // a place the search does not know (a typo of a real one, say): «check the name», without the other kind's line (CHK-UX-1 follow-up)
         city.value = 'Нищоград';
         city.dispatch('input');
         await flush();
-        assert.equal(status(), T('ck_pick_no_match'));
+        assert.equal(noPoint(), fill('ck_no_office_match', { courier: 'Спиди' }));
+        assert.equal(q('[data-sf-no-point]').querySelectorAll('p').length, 1);
+        assert.equal(placeOrder.disabled, true);
     },
 
     async picker_resolve_nopoints_says_the_courier_has_nothing_in_the_place() {
         await flush();
         const city = form.elements.city;
-        const expected = T('ck_place_no_points_here').replace(':place', 'Харманли').replace(':courier', 'Спиди');
 
         set('city', 'Харманли');
         choose(courierRows()[1].radio);
         await flush();
 
-        assert.equal(city.parent.querySelector('[role="status"]').textContent, expected);
-        assert.ok(q('[data-sf-picker]').textContent.includes(expected));
-        assert.match(expected, /Спиди/);
-        assert.match(expected, /Харманли/);
+        assert.equal(noPoint(), fill('ck_no_office_here', { courier: 'Спиди' }), 'no other kind there: one line');
+        assert.equal(city.parent.querySelector('[role="status"]').textContent, '');
+        assert.match(noPoint(), /Спиди/);
+    },
+
+    // ----------------------------------------------------------------------------------------------------------------------------------- CHK-UX-1
+    // the notice goes as soon as a place WITH points is typed and chosen; the list is the way on, as ever
+    async picker_resolve_nokind_the_notice_clears_when_a_place_with_points_is_chosen() {
+        await flush();
+        const city = form.elements.city;
+
+        set('city', 'Харманли');
+        choose(courierRows()[1].radio);
+        await flush();
+        assert.notEqual(noPoint(), '');
+
+        city.value = 'Пловдив';
+        city.dispatch('input');
+        await flush();
+        assert.equal(noPoint(), '', 'places were found: the notice goes');
+        assert.equal(placeOptions().length, 2);
+
+        placeOptions()[0].dispatch('mousedown');
+        await flush();
+        assert.equal(noPoint(), '');
+        assert.equal(pointRadios().length, 2);
+    },
+
+    // a locker: the locker texts, and the office line when the courier has an office there
+    async picker_resolve_nokind_a_locker_says_locker_and_names_the_office() {
+        await flush();
+        const city = form.elements.city;
+
+        set('city', 'Харманли');
+        choose(courierRows()[2].radio);   // Omni: address, office, locker
+        chooseKind('7:locker');
+        await flush();
+
+        assert.equal(city.attrs['data-settlement-id'], undefined);
+        assert.equal(noPoint(), fill('ck_no_locker_here', { courier: 'Омни' }) + fill('ck_has_office_here', { courier: 'Омни' }));
+    },
+
+    // a place chosen for a street address (every settlement), then the courier's office: the list is empty, the notice says so, and the other kind's line
+    // comes from the same settlement search the field uses (no other endpoint)
+    async picker_resolve_nopointlist_a_place_chosen_before_shows_the_notice_at_the_list() {
+        await flush();
+        const city = form.elements.city;
+
+        choose(courierRows()[2].radio);   // Omni
+        chooseKind('7:address');
+        city.value = 'Пловдив';
+        city.dispatch('input');
+        await flush();
+        placeOptions()[0].dispatch('mousedown');
+        await flush();
+        assert.equal(city.attrs['data-settlement-id'], '77');
+
+        chooseKind('7:office');
+        await flush();
+        assert.match(pointRequests().at(-1).path, /settlement=77/);
+        assert.equal(pointRadios().length, 0);
+        assert.equal(noPoint(), fill('ck_no_office_here', { courier: 'Омни' }) + fill('ck_has_locker_here', { courier: 'Омни' }));
+        assert.equal(q('[data-sf-picker]').textContent.includes(T('ck_pick_choose_place')), false);
+        assert.equal(placeOrder.disabled, true);
+        assert.ok(calls.every((c) => ! c.path.startsWith('/api/shipping/nearest')), 'nothing new is asked');
+        assert.ok(calls.every((c) => c.path.startsWith('/api/cart') || c.path.startsWith('/api/shipping/quote') || c.path.startsWith('/api/shipping/settlements') || c.path.startsWith('/api/shipping/pickup-points') || c.path.startsWith('/api/account') || c.path.startsWith('/api/checkout')), 'only the endpoints the page already used');
     },
 
     // an integrated courier is sent (and so saved) under its CODE; a method without an integration keeps its name; a saved point is matched by the code
     async picker_resolve_a_typed_office_is_sent_under_the_courier_code() {
         await flush();
-        choose(courierRows()[1].radio);   // Speedy: integration speedy
-        form.elements.city.parent.querySelectorAll('button').find((b) => b.textContent === T('ck_place_manual')).dispatch('click');
+        // CHK-UX-1 follow-up: Speedy has a list here, so its office can no longer be typed (no «Не намирам населеното си място»: the server refuses a typed
+        // point while a list applies, SEC-1, and records the METHOD's courier code itself). The half that typed a Speedy office is gone.
+        choose(courierRows()[1].radio);
         await flush();
-        await typeInto('city', 'Нейкое село');
-        fillContact();
-        fillPoint('S-9');
-        checkoutResponse = REFUSED;   // the form stays usable: the button is pressed twice
-        await submit();
-
-        assert.equal(lastCheckout().body.carrier_code, 'speedy', 'the code, not «Спиди»');
-        assert.equal(lastCheckout().body.pickup_point_manual, true);
+        assert.equal(form.elements.city.parent.querySelectorAll('button').find((b) => b.textContent === T('ck_place_manual')).hidden, true);
 
         // Econt has no integration in this scenario: its name stays, no code is invented
         choose(courierRows()[0].radio);
         chooseKind('4:office');
         await flush();
+        // the place the search does not know is typed, as before (the link IS offered for a method without a list)
+        form.elements.city.parent.querySelectorAll('button').find((b) => b.textContent === T('ck_place_manual')).dispatch('click');
+        await flush();
+        await typeInto('city', 'Нейкое село');
+        fillContact();
         fillPoint('E-9');
         await submit();
-        assert.equal(checkoutPosts().length, 2);
+        assert.equal(checkoutPosts().length, 1);
         assert.equal(lastCheckout().body.carrier_code, 'Еконт');
     },
 
@@ -2823,25 +2959,12 @@ const scenarios = {
         await flush();
         assert.equal(list().hidden, false);
 
-        // «Не намирам…» ↔ «Търси от списъка»: each press changes what is seen
-        assert.equal(link('ck_place_manual').hidden, false);
-        assert.equal(link('ck_place_back').hidden, true);
-        link('ck_place_manual').dispatch('click');
-        await flush();
+        // CHK-UX-1 follow-up: «Не намирам…» is not offered while this courier's list applies (the toggle to the typed place, and back, is gone here:
+        // picker_place_manual_link_only_without_a_list drives it where it still exists)
         assert.equal(link('ck_place_manual').hidden, true);
-        assert.equal(link('ck_place_back').hidden, false);
-        assert.equal(hint(), T('ck_place_manual_hint'));
-        assert.equal(list().hidden, true);
-        assert.equal(q('[data-sf-pickup-manual]').hidden, false, 'the free-text office field');
-
-        globalThis.__focused = null;
-        link('ck_place_back').dispatch('click');
-        await flush();
         assert.equal(link('ck_place_back').hidden, true);
-        assert.equal(link('ck_place_manual').hidden, false);
-        assert.equal(list().hidden, false, 'the suggestions open');
         assert.equal(city.attrs['data-settlement-id'], undefined, 'nothing is chosen for the customer');
-        assert.equal(q('[data-sf-pickup-manual]').hidden, true, 'the office area is the list again, so a place can be chosen: no loop');
+        assert.equal(q('[data-sf-pickup-manual]').hidden, true);
         assert.notEqual(globalThis.__focused, city);
 
         // SEC-1: while the courier's list applies the office area has NO «I cannot find the office, I will type the address» button (the server refuses a typed point then)
