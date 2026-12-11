@@ -22,6 +22,10 @@
         @else
             {{-- SEC-4b: past the first hour the link shows the number only: no personal data, no lines, no totals. --}}
             <h1 class="sf-title">{{ __('storefront.received_limited_heading', ['number' => $order['number']]) }}</h1>
+            {{-- SEC-4b.1: a bank transfer still owed keeps its payment block, so the buyer can pay; nothing else of the order. --}}
+            @if ($bank !== null)
+                @include('storefront.partials.bank-transfer-block', ['bank' => $bank])
+            @endif
             <p class="sf-received-email">{{ __('storefront.received_limited_text') }}</p>
             <p class="sf-received-limited-account"><a href="{{ route('storefront.account') }}">{{ __('storefront.received_limited_account') }}</a></p>
         @endif

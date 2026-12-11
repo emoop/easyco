@@ -21,11 +21,14 @@ use Illuminate\Support\Facades\URL;
  *
  * SEC-4b (owner decision): the whole order only within one hour of placement (OrderReceivedReader::FULL_DETAILS_SECONDS);
  * after that the same valid link shows only «Order No. N has been received.», a neutral sentence and a link to the account,
- * with no personal data, no lines and no totals. Headers unchanged (no-store, noindex, no-referrer).
+ * with no personal data, no lines and no totals. SEC-4b.1: while a bank transfer is still owed, the bank-transfer block stays
+ * (holder, IBAN, reference = the order number, the amount due, the deadline) so the buyer can still pay; nothing else returns.
+ * Headers unchanged (no-store, noindex, no-referrer).
  *
  * VIEW `storefront.order-received` receives EXACTLY:
  *   full        bool   whether the whole order is shown
  *   order       array  full: OrderReceivedReader::find()'s answer (raw plain text, amounts already formatted); otherwise ['number' => string]
+ *   bank        ?array only when not full: the bank-transfer block (OrderReceivedReader::bank()'s shape) while the transfer is still owed, else null
  *   categories  []     (no menu: the page is a receipt)
  *   seo         array{title: string, description: string, canonical: null}
  */
@@ -46,6 +49,7 @@ final class OrderReceivedController extends Controller
         return response()->view('storefront.order-received', [
             'full' => $page['full'],
             'order' => $page['order'],
+            'bank' => $page['bank'] ?? null,
             'categories' => [],
             'seo' => [
                 'title' => __('storefront.received_title').' — '.\App\Settings\ShopName::current(),
