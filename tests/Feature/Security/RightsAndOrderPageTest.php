@@ -417,7 +417,7 @@ class RightsAndOrderPageTest extends TestCase
     }
 
     /** @return array{id: string, url: string} */
-    private function placeGuestOrder(): array
+    private function placeGuestOrder(string $method = 'cash_on_delivery'): array
     {
         $this->withHeader('Referer', 'http://localhost/');
         $cartId = $this->postJson('/api/cart/lines', ['variation_id' => $this->pageVariation(), 'quantity' => 2])->assertStatus(201)->json('cart_id');
@@ -426,7 +426,7 @@ class RightsAndOrderPageTest extends TestCase
             'email' => 'private.buyer@example.com',
             'recipient_first_name' => 'Radostina', 'recipient_last_name' => 'Kovacheva',
             'phone' => '+359888765432',
-            'payment_method' => 'cash_on_delivery',
+            'payment_method' => $method,
             'delivery_type' => 'street_address',
             'country' => 'BG', 'city' => 'Sofia', 'postal_code' => '1000',
             'address_line_1' => 'Tsar Simeon 77',
@@ -469,6 +469,7 @@ class RightsAndOrderPageTest extends TestCase
 
     public function test_the_hour_boundary_is_exact(): void
     {
+        $this->freezeSecond(); // SEC-4b.1: without a frozen clock a second could pass between placing and travelling, making «exactly one hour» 3601 s
         $order = $this->placeGuestOrder();
 
         $this->travel(3600)->seconds();
@@ -532,5 +533,157 @@ class RightsAndOrderPageTest extends TestCase
         foreach (['Radostina', 'Tsar Simeon 77', 'Ring twice please', 'Page product'] as $fact) {
             $this->assertStringContainsString($fact, $html);
         }
+    }
+
+    // ---- SEC-4b.1: the bank-transfer block stays after the first hour while the transfer is still owed -------------------------------------
+
+    private function setBankDetails(): void
+    {
+        $settings = app(SiteSettingsRepository::class);
+        $settings->set('payment.bank_transfer.account_holder', 'Raf Ltd');
+        $settings->set('payment.bank_transfer.bank_name', 'Test Bank');
+        $settings->set('payment.bank_transfer.iban', 'BG80BNBG96611020345678');
+        $settings->set('payment.bank_transfer.bic', 'BNBGBGSD');
+        $settings->set('payment.bank_transfer.deadline_days', '5');
+    }
+
+    /** The personal facts and order details that never come back after the hour, bank block or not (the amount due, 20.00, is the block's own row). */
+    private const NEVER_AFTER_THE_HOUR = ['Radostina', 'Kovacheva', 'private.buyer@example.com', '+359888765432', '888765432', 'Tsar Simeon 77', 'Ring twice please', 'Page product', 'sf-received-line', 'sf-received-destination', 'sf-cart-totals'];
+
+    private function limitedPage(array $order): string
+    {
+        $this->travel(2)->hours();
+
+        return $this->get($order['url'])->assertOk()->getContent();
+    }
+
+    public function test_two_hours_after_a_bank_transfer_order_the_block_is_shown_and_nothing_personal(): void
+    {
+        $this->setBankDetails();
+        $order = $this->placeGuestOrder('bank_transfer');
+        $html = $this->limitedPage($order);
+
+        $this->assertStringContainsString('Order No. '.$order['id'].' has been received.', $html);
+        $this->assertStringContainsString('sf-bank-details', $html);
+        $this->assertStringContainsString('Raf Ltd', $html);
+        $this->assertStringContainsString('Test Bank', $html);
+        $this->assertStringContainsString('BG80 BNBG 9661 1020 3456 78', $html);
+        $this->assertStringContainsString('BNBGBGSD', $html);
+        $this->assertStringContainsString('Order '.$order['id'], $html, 'the payment reference is the order number');
+        $this->assertStringContainsString('20.00', $html, 'the amount due');
+        $this->assertStringContainsString('within 5 day(s)', $html, 'the deadline');
+
+        foreach (self::NEVER_AFTER_THE_HOUR as $fact) {
+            $this->assertStringNotContainsString($fact, $html, "«{$fact}» must not come back with the bank block");
+        }
+
+        $this->assertSame(1, substr_count($html, '20.00'), 'only the single amount due, no breakdown');
+        $this->assertLessThan(strpos($html, 'sf-received-limited-account'), strpos($html, 'sf-bank-details'), 'heading, block, then the privacy sentence and the account link');
+        $this->assertLessThan(strpos($html, 'sf-bank-details'), strpos($html, 'has been received.'));
+    }
+
+    public function test_the_block_after_the_hour_is_translated(): void
+    {
+        $this->setBankDetails();
+        $order = $this->placeGuestOrder('bank_transfer');
+        app(SiteSettingsRepository::class)->set('site.locale', 'bg');
+        $html = $this->limitedPage($order);
+
+        $this->assertStringContainsString('Поръчка № '.$order['id'].' е приета.', $html);
+        $this->assertStringContainsString(trans('mail.bank_transfer.heading', [], 'bg'), $html);
+        $this->assertStringContainsString(trans('mail.bank_transfer.reason_value', ['number' => $order['id']], 'bg'), $html);
+        $this->assertStringContainsString(trans('mail.bank_transfer.deadline', ['days' => 5], 'bg'), $html);
+        $this->assertStringContainsString('BG80 BNBG 9661 1020 3456 78', $html);
+        $this->assertStringNotContainsString('Radostina', $html);
+    }
+
+    public function test_a_paid_bank_transfer_has_no_block_after_the_hour(): void
+    {
+        $this->setBankDetails();
+        $order = $this->placeGuestOrder('bank_transfer');
+        $payment = app(\EasyCo\Payment\Contracts\PaymentRepository::class)->findByOrderId($order['id'])[0];
+        $payment->confirm(new DateTimeImmutable());
+        app(\EasyCo\Payment\Contracts\PaymentRepository::class)->save($payment);
+
+        $this->assertLimitedWithoutBlock($order);
+    }
+
+    public function test_a_cancelled_order_has_no_block_after_the_hour(): void
+    {
+        $this->setBankDetails();
+        $order = $this->placeGuestOrder('bank_transfer');
+        // The status alone is what the page reads; the fixture sets it directly.
+        DB::table('orders')->where('id', $order['id'])->update(['status' => OrderStatus::CANCELLED->value]);
+
+        $this->assertLimitedWithoutBlock($order);
+    }
+
+    public function test_a_payment_that_needs_attention_has_no_block_after_the_hour(): void
+    {
+        $this->setBankDetails();
+        $order = $this->placeGuestOrder('bank_transfer');
+        // «needs attention»: PENDING with no attempt date (the full page's own rule).
+        DB::table('payments')->where('order_id', $order['id'])->update(['attempted_at' => null]);
+
+        $this->assertLimitedWithoutBlock($order);
+    }
+
+    public function test_empty_bank_settings_give_no_block_after_the_hour(): void
+    {
+        $order = $this->placeGuestOrder('bank_transfer');
+
+        $this->assertLimitedWithoutBlock($order);
+    }
+
+    public function test_a_cash_on_delivery_order_has_no_iban_anywhere_after_the_hour(): void
+    {
+        $this->setBankDetails();
+        $order = $this->placeGuestOrder();
+
+        $html = $this->assertLimitedWithoutBlock($order);
+        $this->assertStringNotContainsString('BG80', $html);
+        $this->assertStringNotContainsString('Raf Ltd', $html);
+    }
+
+    public function test_within_the_hour_the_full_page_of_a_bank_transfer_order_is_unchanged(): void
+    {
+        $this->setBankDetails();
+        $order = $this->placeGuestOrder('bank_transfer');
+        $this->travel(30)->minutes();
+
+        $html = $this->get($order['url'])->assertOk()->getContent();
+
+        foreach (['Radostina', 'Tsar Simeon 77', 'Page product', 'sf-received-line', 'sf-bank-details', 'BG80 BNBG 9661 1020 3456 78', 'within 5 day(s)'] as $fact) {
+            $this->assertStringContainsString($fact, $html);
+        }
+        $this->assertStringNotContainsString('has been received.', $html);
+    }
+
+    public function test_the_limited_page_with_the_block_keeps_its_headers(): void
+    {
+        $this->setBankDetails();
+        $order = $this->placeGuestOrder('bank_transfer');
+        $this->travel(2)->hours();
+
+        $response = $this->get($order['url'])->assertOk()->assertSee('sf-bank-details', false);
+
+        $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+        $this->assertSame('no-referrer', $response->headers->get('Referrer-Policy'));
+        $this->assertSame([], $response->headers->getCookies());
+    }
+
+    private function assertLimitedWithoutBlock(array $order): string
+    {
+        $html = $this->limitedPage($order);
+
+        $this->assertStringContainsString('Order No. '.$order['id'].' has been received.', $html);
+        $this->assertStringNotContainsString('sf-bank-details', $html);
+        $this->assertStringNotContainsString('IBAN', $html);
+
+        foreach (self::PRIVATE as $fact) {
+            $this->assertStringNotContainsString($fact, $html);
+        }
+
+        return $html;
     }
 }

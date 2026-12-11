@@ -56,23 +56,7 @@
         <p class="sf-received-payment">{{ __($methodKey) === $methodKey ? $order['payment']['method'] : __($methodKey) }}</p>
 
         @if ($order['payment']['bank'] !== null)
-            <section class="sf-bank-details" aria-labelledby="sf-bank-title">
-                <h3 class="sf-section-title" id="sf-bank-title">{{ __('mail.bank_transfer.heading') }}</h3>
-                <dl class="sf-bank-rows">
-                    @foreach ($order['payment']['bank']['rows'] as [$caption, $value])
-                        <div class="sf-bank-row">
-                            <dt>{{ $caption }}</dt>
-                            <dd>{{ $value }}</dd>
-                        </div>
-                    @endforeach
-                </dl>
-                @if ($order['payment']['bank']['deadline_days'] !== null)
-                    <p class="sf-bank-deadline">{{ __('mail.bank_transfer.deadline', ['days' => $order['payment']['bank']['deadline_days']]) }}</p>
-                @endif
-                @if ($order['payment']['bank']['instructions'] !== null)
-                    <p class="sf-bank-instructions">{{ $order['payment']['bank']['instructions'] }}</p>
-                @endif
-            </section>
+            @include('storefront.partials.bank-transfer-block', ['bank' => $order['payment']['bank']])
         @endif
 
         @if ($order['payment']['cash_on_delivery_due'] !== null)

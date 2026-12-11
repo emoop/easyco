@@ -15,6 +15,7 @@ use EasyCo\OperationalSales\Enums\SaleLineType;
 use EasyCo\OperationalSales\SaleLine;
 use EasyCo\Order\Contracts\OrderRepository;
 use EasyCo\Order\Enums\OrderDeliveryType;
+use EasyCo\Order\Enums\OrderStatus;
 use EasyCo\Order\Order;
 use EasyCo\Payment\Contracts\PaymentRepository;
 use EasyCo\Payment\Enums\PaymentStatus;
@@ -31,7 +32,11 @@ use Illuminate\Support\Facades\DB;
  * SEC-4b (owner decision): the signed link lives 30 days, but the page shows the order's PERSONAL data (name, e-mail, phone,
  * address or point, note, lines, amounts) only within FULL_DETAILS_SECONDS (one hour) of placement — the time the buyer is
  * looking at it. After that the same link answers only the number (forPage(): `full` false, `order` = ['number' => …]), so
- * a link found later on a shared device, in a history or a forwarded mail tells nothing about the buyer. The owner of an
+ * a link found later on a shared device, in a history or a forwarded mail tells nothing about the buyer.
+ * SEC-4b.1 (owner decision 2026-12-10): the limited answer keeps the BANK-TRANSFER block (`bank`), so a buyer who comes
+ * back later can still pay — only while it is still owed: method bank transfer, payment PENDING and not «needs attention»,
+ * order not cancelled, bank settings filled in. The block is bank() itself (the full page's own rows: holder, bank, IBAN,
+ * BIC, the reference = the order number, the amount due = the order total), nothing else of the order. The owner of an
  * account still sees everything in the account (AccountOrderReader); the confirmation mail carries the details too.
  *
  * The bank block comes from `payment.bank_transfer.*` through BankTransferDetails: the SAME source and wording as the order
@@ -59,9 +64,10 @@ final class OrderReceivedReader
 
     /**
      * What the page shows NOW: the whole order (find()'s answer) within FULL_DETAILS_SECONDS of placement, otherwise the
-     * number only. Null exactly when find() is null. One order read either way.
+     * number only plus, while it is still owed, the bank-transfer block (limitedBank()). Null exactly when find() is null.
+     * One order read either way; the limited answer reads the payment once, the same read find() makes.
      *
-     * @return array{full: bool, order: array<string, mixed>}|null
+     * @return array{full: true, order: array<string, mixed>}|array{full: false, order: array{number: string}, bank: ?array{rows: list<array{0: string, 1: string}>, deadline_days: ?int, instructions: ?string}}|null
      */
     public function forPage(string $orderNumber, \DateTimeInterface $now): ?array
     {
@@ -72,7 +78,7 @@ final class OrderReceivedReader
         }
 
         if ($now->getTimestamp() - $order->placedAt()->getTimestamp() > self::FULL_DETAILS_SECONDS) {
-            return ['full' => false, 'order' => ['number' => (string) $order->id()]];
+            return ['full' => false, 'order' => ['number' => (string) $order->id()], 'bank' => $this->limitedBank($order)];
         }
 
         return ['full' => true, 'order' => $this->details($order)];
@@ -224,6 +230,29 @@ final class OrderReceivedReader
             $order->region(),
             $countryName,
         ], static fn (?string $part): bool => $part !== null && trim($part) !== ''))];
+    }
+
+    /**
+     * SEC-4b.1: the bank block of the limited page, or null. Only a payment still owed by bank transfer: method
+     * bank_transfer, status PENDING, not settled and not voided, and not «needs attention» (PENDING with no attempt date, the full page's own rule),
+     * the order not cancelled; bank() then returns null for empty bank settings, as on the full page.
+     */
+    private function limitedBank(Order $order): ?array
+    {
+        if ($order->status() === OrderStatus::CANCELLED) {
+            return null;
+        }
+
+        $payment = $this->payments->findByOrderId((string) $order->id())[0] ?? null;
+
+        // Still unpaid = PENDING, not settled (a received transfer is recorded by confirm(), which keeps the status PENDING and sets
+        // confirmedAt: Payment::isSettled() is the one place «money is held» is decided) and not voided.
+        if ($payment === null || $payment->method() !== 'bank_transfer' || $payment->status() !== PaymentStatus::PENDING
+            || $payment->attemptedAt() === null || $payment->isSettled() || $payment->isVoided()) {
+            return null;
+        }
+
+        return $this->bank($order);
     }
 
     /** @return array{rows: list<array{0: string, 1: string}>, deadline_days: ?int, instructions: ?string}|null */
