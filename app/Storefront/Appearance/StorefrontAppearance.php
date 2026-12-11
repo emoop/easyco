@@ -708,6 +708,17 @@ final class StorefrontAppearance
         return (int) $values['cardName'];
     }
 
+    /**
+     * CARD-2: whether the product cards carry their sizes strip («Размери върху картата», the «Каталог» zone; default ON), from the same cached payload (no query). A bad stored value is ON (that value
+     * alone). The signed preview carries the working copy for ONE request.
+     */
+    public function catalogCardSizes(): bool
+    {
+        $values = $this->catalogOverride ?? PageDesign::catalogValues(is_string($this->data()['catalog'] ?? null) ? $this->data()['catalog'] : null);
+
+        return ($values['cardSizes'] ?? true) !== false;
+    }
+
     /** GAP-1: the PUBLISHED horizontal gap (px) of the card grid, from the cached payload (no query); 16 for a shop that never set it. */
     public function catalogGapX(): int
     {

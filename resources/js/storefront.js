@@ -382,14 +382,15 @@ function requestCardSizes() {
         return;
     }
 
-    // the first 48 cards of the page, by their product id; a card outside them simply has no sizes
+    // the first 48 cards of the page, by their product id; a card outside them simply has no sizes. CARD-2: only a card that carries a size list counts; with
+    // «Размери върху картата» off no card has one (nor an id), so there are no ids and NO request is made.
     var ids = [];
     var cards = document.querySelectorAll('article.sf-card[data-product-id]');
 
     for (var i = 0; i < cards.length && ids.length < 48; i++) {
         var id = cards[i].getAttribute('data-product-id');
 
-        if (/^[1-9][0-9]{0,17}$/.test(id) && ids.indexOf(id) === -1) {
+        if (cards[i].querySelector('.sf-card-sizes') !== null && /^[1-9][0-9]{0,17}$/.test(id) && ids.indexOf(id) === -1) {
             ids.push(id);
         }
     }

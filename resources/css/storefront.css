@@ -439,12 +439,40 @@ html[data-theme='dark'] {
         }
     }
 
-    /* PC-2: the sizes of the card, one line at the bottom of the photo (about 12% of it at most). Pointer-less: a click goes to the product. Desktop: shown while the
-       card is hovered or focused. Touch: slides up from the bottom once the script has filled it (.is-ready). */
-    .sf-card-image > .sf-card-sizes {
-        @apply pointer-events-none absolute inset-x-0 bottom-0 z-10 m-0 flex list-none flex-nowrap gap-1 overflow-hidden bg-white/90 px-2 py-1 text-xs leading-5; /* dm-keeps-white: a strip over the light picture frame; its text must be pinned dark in DM-2b */
+    /* PC-2: the sizes of the card at the bottom of the photo. Pointer-less: a click goes to the product. Desktop: shown while the card is hovered or focused. Touch: slides up
+       from the bottom once the script has filled it (.is-ready).
+       CARD-2: ALIGNED RIGHT: the strip is only as wide as its sizes (at most 75% of the photo, so the left part stays free), sits in the bottom-right corner and, when the
+       list is long, wraps UPWARDS (it is anchored at the bottom; at most half the photo high). A badge at the bottom of the photo (`image_bottom`, bottom-left) shares one
+       row with it (.sf-card-photo-bottom): the two are siblings in that row, so they can never overlap; when the sizes do not fit beside the badge they move up a line,
+       directly ABOVE it, still on the right (the row wraps in reverse). The badge keeps its own size and place. */
+    .sf-card-image .sf-card-sizes {
+        @apply pointer-events-none absolute bottom-0 right-0 z-10 m-0 flex list-none flex-wrap justify-end gap-x-1 overflow-hidden bg-white/90 px-2 py-1 text-xs leading-5; /* dm-keeps-white: a strip over the light picture frame; its text must be pinned dark in DM-2b */
+        max-width: 75%;
+        max-height: 50%;
         opacity: 0;
         transition: opacity var(--sf-card-fade-time) ease;
+    }
+
+    /* CARD-2: the bottom row of the photo when it has a badge there: the badge keeps its place (bottom-left, its own offsets) and the sizes take the rest of the row, right. */
+    .sf-card-photo-bottom {
+        @apply pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-between gap-x-1;
+        /* reverse wrapping: a second line goes UP; `flex-start` is then the bottom of each line */
+        flex-wrap: wrap-reverse;
+        align-items: flex-start;
+    }
+
+    .sf-card-photo-bottom > .sf-cbadges--image-bottom {
+        position: static;
+        flex: 0 0 auto; /* the badge keeps its own width (its own max-width, as before) */
+        margin: 0 0 0.625rem 0.625rem;
+    }
+
+    .sf-card-photo-bottom > .sf-card-sizes {
+        position: static;
+        flex: 0 1 auto;
+        min-width: 0;
+        margin-left: auto;
+        max-height: 5rem; /* about four lines of sizes */
     }
 
     .sf-card-sizes li {
@@ -465,7 +493,7 @@ html[data-theme='dark'] {
     }
 
     @media (hover: none), (pointer: coarse) {
-        .sf-card-image > .sf-card-sizes {
+        .sf-card-image .sf-card-sizes {
             transform: translateY(100%);
             transition-property: transform, opacity;
             transition-duration: 350ms;
@@ -473,14 +501,14 @@ html[data-theme='dark'] {
             transition-delay: var(--sf-sizes-delay, 0ms);
         }
 
-        .sf-card-image > .sf-card-sizes.is-ready {
+        .sf-card-image .sf-card-sizes.is-ready {
             opacity: 1;
             transform: translateY(0);
         }
     }
 
     @media (prefers-reduced-motion: reduce) {
-        .sf-card-image > .sf-card-sizes {
+        .sf-card-image .sf-card-sizes {
             transition: none;
             transform: none;
         }
@@ -748,6 +776,11 @@ html[data-theme='dark'] {
         .sf-cbadges--image-bottom .sf-cbadge {
             font-size: 0.5625rem; /* 9px */
          }
+
+        /* CARD-2: the badge in the shared bottom row keeps the phone offsets */
+        .sf-card-photo-bottom > .sf-cbadges--image-bottom {
+            margin: 0 0 0.1rem 0.1rem;
+        }
     }
 
     .sf-cbadge--o90 { --sf-cbadge-a: 0.9; }

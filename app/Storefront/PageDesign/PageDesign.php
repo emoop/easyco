@@ -62,7 +62,7 @@ final class PageDesign
     public const CATALOG_FILTER_KINDS = ['off', 'list', 'links', 'buttons'];
 
     /** CT-4: the closed-list fields that fall back to their own default on read WITHOUT disturbing the other choices. */
-    public const CATALOG_SOFT_FIELDS = ['sideWidth', 'filterBrand', 'filterSeason', 'filterTag', 'filterCollection', 'cardName'];
+    public const CATALOG_SOFT_FIELDS = ['sideWidth', 'filterBrand', 'filterSeason', 'filterTag', 'filterCollection', 'cardName', 'cardSizes'];
 
     /** DRIBNI-4: how many lines the name on a product card may take: one (cut with an ellipsis, the default) or two (a two-line clamp). Not a variable: a class on the name (only «2» writes it). */
     public const CATALOG_CARD_NAMES = ['1', '2'];
@@ -128,6 +128,9 @@ final class PageDesign
                 // P6e-2: «Колекция» — off like the tag: a shop that switches the collections on decides in «Сайдбар» whether the filter is shown
                 'filterCollection' => ['kind' => 'enum', 'options' => self::CATALOG_FILTER_KINDS, 'default' => 'off'],
                 'cardName' => ['kind' => 'enum', 'options' => self::CATALOG_CARD_NAMES, 'default' => '1'],
+                // CARD-2: «Размери върху картата» — the sizes strip of the product cards (PC-2) on or off. ON by default: a shop that never set it keeps today's cards. Not a variable: OFF
+                // writes no strip, no product id and so no request to the card-sizes endpoint (card.blade.php, StorefrontAppearance::catalogCardSizes()).
+                'cardSizes' => ['kind' => 'bool', 'default' => true],
             ];
         }
 
