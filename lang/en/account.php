@@ -15,6 +15,10 @@ return [
     'verify' => [
         'invalid' => 'The link is invalid or has expired.',
         'done' => 'Your email is confirmed. You can log in now.',
+        // SEC-5a.1: verifying needs the password too
+        'already' => 'Your email is already confirmed. You can log in.',
+        'password_required' => 'Enter the password you registered with.',
+        'password_wrong' => 'The password is not correct. If you forgot it, use «Forgot password».',
         'resend_accepted' => 'If there is an unconfirmed account for this email, we sent a new link.',
     ],
 

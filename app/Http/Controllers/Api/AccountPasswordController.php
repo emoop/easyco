@@ -14,7 +14,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
 
 /**
  * ACC-1: forgotten password, reset, and change.
@@ -50,15 +49,7 @@ class AccountPasswordController extends Controller
                 return;
             }
 
-            $token = Str::random(48);
-
-            DB::table('account_password_reset_tokens')->upsert(
-                [['email' => $account->email, 'token_hash' => hash('sha256', $token), 'created_at' => now()]],
-                ['email'],
-                ['token_hash', 'created_at'],
-            );
-
-            $this->mails->passwordReset($account->email, $token);
+            $this->mails->passwordReset($account->email, $this->newPasswordResetToken($account->email));
         });
 
         return response()->json(['message' => $this->says('password.forgot_accepted')], 202);

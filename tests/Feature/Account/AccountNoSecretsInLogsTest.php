@@ -61,7 +61,7 @@ class AccountNoSecretsInLogsTest extends TestCase
         // register → verify (the link) → change password → forgot → reset → change email → confirm
         $this->postJson('/api/account/register', ['email' => 'flow@example.com', 'password' => $this->strong, 'password_confirmation' => $this->strong])->assertStatus(202);
         $verify = $this->linkParams($this->mails('account.verify', 'flow@example.com')[0]);
-        $this->postJson('/api/account/verify', $verify)->assertStatus(200);
+        $this->postJson('/api/account/verify', $verify + ['password' => $this->strong])->assertStatus(200);   // SEC-5a.1: verifying needs the password
         $this->login('flow@example.com')->assertStatus(200);   // the verify link does not log in
         $this->putJson('/api/account/password', ['current_password' => $this->strong, 'password' => 'a-brand-new-pass-77', 'password_confirmation' => 'a-brand-new-pass-77'])->assertStatus(200);
         $this->postJson('/api/account/password/forgot', ['email' => 'flow@example.com'])->assertStatus(202);

@@ -9,9 +9,11 @@ use EasyCo\Account\Account;
 use EasyCo\Account\Contracts\AccountRepository;
 use EasyCo\Account\Contracts\PasswordHasher;
 use EasyCo\Account\Exceptions\EmailAlreadyRegisteredException;
+use EasyCo\Account\Persistence\Eloquent\AccountModel;
 use EasyCo\Extensibility\Hook;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 
@@ -22,8 +24,12 @@ use InvalidArgumentException;
  * minimum duration for every path):
  *  - a NEW address: an account is created UNVERIFIED and a verification mail is sent. Registration does not log in;
  *  - the address of a VERIFIED account: nothing changes, an «already registered» mail (links to log in and to reset the password) goes to that address;
- *  - the address of an UNVERIFIED account: its password is replaced by the new one and a fresh verification mail is sent (only the mailbox owner can activate it);
+ *  - the address of an UNVERIFIED account (SEC-5a): NOTHING on the account changes (before SEC-5a its password was replaced, and a verify link sent earlier then
+ *    activated the account under the second registrant's password: finding F1). With the SAME password as the account's, a fresh verification mail (the person
+ *    who lost the first one); with ANOTHER password, a password-reset mail: a verify link would activate the account under the FIRST registrant's password, who
+ *    may not be the mailbox owner, while the reset lets the mailbox owner set their own password (which also verifies the email, see AccountPasswordController);
  *  - a soft-deleted account's address: nothing (its email stays reserved).
+ * Every path does exactly ONE bcrypt (a hash, or the check against the unverified account's hash), so the Timebox covers the rest.
  * At most 3 mails an hour go to one address from this endpoint (a silent skip: the answer is the same), so it cannot be used to flood a mailbox.
  */
 class AccountRegistrationController extends Controller
@@ -60,29 +66,49 @@ class AccountRegistrationController extends Controller
 
     private function register(string $email, string $password): void
     {
-        // the hash is computed on EVERY path, so the work that differs between them is small next to it
-        $hash = $this->passwordHasher->hash($password);
         $existing = $this->accountOf($email, true);
 
         if ($existing === null) {
+            $hash = $this->passwordHasher->hash($password);
+
             try {
                 $account = Account::register($email, $hash);
                 $this->accounts->save($account);
 
                 $id = (string) $account->id();
-                $this->sendOnce($email, fn () => $this->mails->verification($id, $email));
+                $this->sendOnce($email, fn () => $this->mails->verification($id, $email, $hash));
                 // account.registered — app-layer only, per CLAUDE.md rule 10; arguments: the account id only (ACC-1: never the hash)
                 Hook::fire('account.registered', $id);
 
                 return;
             } catch (EmailAlreadyRegisteredException) {
-                $existing = $this->accountOf($email, true); // lost a race with the same address: handled as an existing one
+                // lost a race with the same address: handled as an existing one (this rare path may do a second bcrypt below)
+                $existing = $this->accountOf($email, true);
             } catch (InvalidArgumentException) {
                 throw ValidationException::withMessages(['email' => [(string) __('validation.email', ['attribute' => 'email'], app(\App\Settings\StoreLocale::class)->current())]]);
             }
+
+            if ($existing === null) {
+                return;
+            }
         }
 
-        if ($existing === null || $existing->trashed()) {
+        if ($existing->trashed() || $existing->email_verified_at !== null) {
+            $this->passwordHasher->hash($password); // the one bcrypt of every path, done for nothing here
+
+            $this->existingAccount($email, $existing, false);
+
+            return;
+        }
+
+        // an unverified account: its one bcrypt is the comparison with the typed password
+        $this->existingAccount($email, $existing, Hash::check($password, (string) $existing->password));
+    }
+
+    /** SEC-5a: an address that already has an account. Nothing on the account is ever written here, whatever its state. */
+    private function existingAccount(string $email, AccountModel $existing, bool $samePassword): void
+    {
+        if ($existing->trashed()) {
             return;
         }
 
@@ -92,8 +118,13 @@ class AccountRegistrationController extends Controller
             return;
         }
 
-        $existing->forceFill(['password' => $hash])->save();
-        $this->sendOnce($email, fn () => $this->mails->verification((string) $existing->getKey(), $email));
+        if ($samePassword) {
+            $this->sendOnce($email, fn () => $this->mails->verification((string) $existing->getKey(), $email, (string) $existing->password));
+
+            return;
+        }
+
+        $this->sendOnce($email, fn () => $this->mails->passwordReset($email, $this->newPasswordResetToken($email), true));
     }
 
     private function sendOnce(string $email, \Closure $send): void

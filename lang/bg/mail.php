@@ -196,6 +196,12 @@ return [
     ],
 
     // ACC-4d: the request type named in the privacy.confirm mail («искане за …»)
+    // SEC-5a.1: the first sentence of account.password_reset: «forgot password», or a registration with the address of an unverified account and another password
+    'password_reset_intro' => [
+        'forgot' => 'получихме заявка за нова парола за вашия акаунт в :shop.',
+        'registration' => 'имате започната регистрация с този имейл в :shop. Задайте парола, за да я завършите.',
+    ],
+
     'privacy_confirm' => [
         'export' => 'получаване на копие на личните ви данни',
         'erase' => 'изтриване на личните ви данни',

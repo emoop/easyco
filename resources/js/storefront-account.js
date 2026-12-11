@@ -365,13 +365,35 @@ function start(root) {
             verifyInvalid();
         }
 
+        // SEC-5a.1: the password goes with the link (the mailbox AND the password); a wrong one stays on the form, under the field
         onSubmit(form, async function () {
-            var result = await call('POST', '/api/account/verify', { id: query('id'), expires: query('expires'), signature: query('signature') });
+            var password = value(form, 'password');
+
+            if (password === '') {
+                fieldError(form, 'password', t('password_required'));
+
+                return false;
+            }
+
+            var result = await call('POST', '/api/account/verify', { id: query('id'), expires: query('expires'), signature: query('signature'), password: password });
 
             if (result !== null && result.status === 200) {
-                finish(t('verify_done'), 'success', ['[data-sf-account-form]', '[data-sf-account-intro]'], ['[data-sf-account-done-links]']);
+                var already = result.data && result.data.code === 'already_verified';
+                finish(t(already ? 'verify_already' : 'verify_done'), 'success', ['[data-sf-account-form]', '[data-sf-account-intro]'], ['[data-sf-account-done-links]']);
 
                 return true;
+            }
+
+            if (result !== null && result.status === 422 && result.data && result.data.code === 'password_wrong') {
+                fieldError(form, 'password', t('verify_password_wrong'));
+
+                return false;
+            }
+
+            if (result !== null && result.status === 422 && result.data && result.data.errors) {
+                fieldErrors(form, result.data.errors);
+
+                return false;
             }
 
             if (result !== null && result.status === 422) {
