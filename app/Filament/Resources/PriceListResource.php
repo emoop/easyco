@@ -17,6 +17,7 @@ use App\Services\PriceListWriter;
 use App\Services\PriceSort\SortPriceRefreshDispatcher;
 use App\Services\PromotionWriter;
 use App\Settings\StoreTimezone;
+use App\Support\StoreDateTime;
 use BackedEnum;
 use DateTimeImmutable;
 use EasyCo\Pricing\Enums\PriceListMode;
@@ -176,11 +177,11 @@ class PriceListResource extends Resource
                         ->label(__('price_lists.fields.is_active'))
                         ->afterLabel(InfoHint::make(__('price_lists.hints.is_active'), 'is_active'))
                         ->default(true),
-                    DateTimePicker::make('valid_from')
+                    DateTimePicker::make('valid_from')->timezone(StoreDateTime::pickerTimezone())
                         ->label(__('price_lists.fields.valid_from'))
                         ->afterLabel(InfoHint::make(__('price_lists.hints.valid_from'), 'valid_from'))
                         ->seconds(false),
-                    DateTimePicker::make('valid_until')
+                    DateTimePicker::make('valid_until')->timezone(StoreDateTime::pickerTimezone())
                         ->label(__('price_lists.fields.valid_until'))
                         ->afterLabel(InfoHint::make(__('price_lists.hints.valid_until'), 'valid_until'))
                         ->seconds(false),
@@ -240,8 +241,8 @@ class PriceListResource extends Resource
      */
     public static function stateFor(PriceListModel $model, bool $duplicate = false): array
     {
-        $zone = app(StoreTimezone::class)->zone();
-        $local = static fn ($at): ?string => $at === null ? null : $at->toDateTimeImmutable()->setTimezone($zone)->format('Y-m-d H:i:s');
+        // VAL-1: the store's wall clock, the text the (pinned) pickers show and PriceListWriter reads back through StoreDateTime::parse()
+        $local = static fn ($at): ?string => $at === null ? null : StoreDateTime::toStoreText($at->toDateTimeImmutable());
 
         $state = [
             'name' => $duplicate ? __('price_lists.copy_of', ['name' => $model->name]) : $model->name,

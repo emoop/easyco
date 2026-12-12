@@ -13,6 +13,8 @@ use EasyCo\Pricing\Price;
 use EasyCo\Pricing\PriceList;
 use EasyCo\Pricing\PriceListItem;
 use EasyCo\Pricing\ProductCost;
+use EasyCo\Pricing\RestrictedPriceWriteGuard;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -20,7 +22,9 @@ use RuntimeException;
  * Phase 2 (Price + Stock for SIMPLE products) + Step 2b (VARIABLE
  * products' own PRODUCT/VARIATION price mechanism) — the single place
  * ProductResource/CreateProduct/EditProduct/EditVariableProduct read
- * and write Regular Price, Sale Price, Cost, and Stock quantity. The
+ * and write Regular Price, Sale Price and Cost, and READ the Stock
+ * quantity (VAL-1: a stock WRITE goes through App\Services\StockAdjuster,
+ * the compare-and-swap a form that loaded a quantity needs). The
  * four original methods are keyed by a Variation's own priceableId()
  * (SIMPLE's universal Variation, or a VARIABLE product's own per-row
  * override); the four *ForProduct() methods are keyed by a Product's
@@ -99,6 +103,7 @@ final class ProductPricingAndStock
         private readonly PriceListItemRepository $priceListItems,
         private readonly ProductCostRepository $productCosts,
         private readonly StockLevelRepository $stockLevels,
+        private readonly RestrictedPriceWriteGuard $restrictedPriceGuard,
     ) {
     }
 
@@ -207,7 +212,10 @@ final class ProductPricingAndStock
         $this->writePriceInSystemList(self::REGULAR_PRICES_LIST, $priceableId, $decimal, PriceListItemTargetType::VARIATION);
     }
 
-    /** @throws RuntimeException If the "Manual Sale" system list is missing. */
+    /**
+     * @throws RuntimeException If the "Manual Sale" system list is missing.
+     * @throws \EasyCo\Pricing\Exceptions\RestrictedPriceExceedsRegularException If the price is not below the regular price (VAL-1).
+     */
     public function writeSalePrice(string $priceableId, ?string $decimal): void
     {
         $this->writePriceInSystemList(self::MANUAL_SALE_LIST, $priceableId, $decimal, PriceListItemTargetType::VARIATION);
@@ -244,13 +252,6 @@ final class ProductPricingAndStock
         }
 
         $this->productCosts->save(new ProductCost(id: null, priceableId: $priceableId, cost: $money));
-    }
-
-    public function writeStockQuantity(string $priceableId, int $quantity): void
-    {
-        $stockLevel = $this->stockLevels->findByVariationId($priceableId);
-        $stockLevel->setQuantity($quantity);
-        $this->stockLevels->save($stockLevel);
     }
 
     private function priceDisplayInSystemList(string $listName, string $targetId, PriceListItemTargetType $targetType): ?string
@@ -303,23 +304,32 @@ final class ProductPricingAndStock
         $existing = $this->priceListItems->findByPriceListIdAndTarget($list->id(), $targetType, $targetId);
 
         $money = $this->moneyFromTypedAmount($decimal);
+
+        // VAL-1 (owner decision): a price is at least 0.01 — a free item is a promo code or a campaign, never a 0 price
+        if ($money->minorValue() < 1) {
+            throw new InvalidArgumentException("Refused a {$listName} price below 0.01 for {$targetType->value} \"{$targetId}\".");
+        }
+
         $taxRateBasisPoints = (int) config('services.pricing.default_tax_rate_basis_points', 0);
         $price = Price::inclusiveOfTax($money, $taxRateBasisPoints);
 
-        if ($existing !== null) {
-            $existing->updatePrice($price);
-            $this->priceListItems->save($existing);
-
-            return;
-        }
-
-        $this->priceListItems->save(new PriceListItem(
+        $item = $existing ?? new PriceListItem(
             id: null,
             priceListId: $list->id(),
             targetType: $targetType,
             targetId: $targetId,
             price: $price,
-        ));
+        );
+        $existing === null || $existing->updatePrice($price);
+
+        // VAL-1 (VAL-0 #6): §4.8's write-time check, for every write here — a manual sale price below the regular price it stands
+        // over (the variation's own, or the product's it falls back to); "Regular Prices" itself is never restricted.
+        // @throws \EasyCo\Pricing\Exceptions\RestrictedPriceExceedsRegularException
+        $this->restrictedPriceGuard->assertPriceIsSane($item, $list, $targetType === PriceListItemTargetType::PRODUCT
+            ? $targetId
+            : (($productId = DB::table('catalog_variations')->where('id', $targetId)->value('product_id')) === null ? null : (string) $productId));
+
+        $this->priceListItems->save($item);
     }
 
     /**

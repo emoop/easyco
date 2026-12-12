@@ -148,6 +148,20 @@ return [
         'clear_sale_help' => ':count variants currently have their own sale price and will keep it unless you check this.',
     ],
 
+    // VAL-1: the regular / sale price fields of the product forms
+    'price' => [
+        'min' => 'A price is at least 0.01. A free item is made with a promo code or a campaign.',
+        'sale_not_below_regular' => 'The sale price must be lower than the regular price.',
+        'regular_not_above_sale' => 'The regular price must be higher than the sale price.',
+        'not_saved' => 'The prices were not saved: the sale price must be lower than the regular price.',
+    ],
+
+    // VAL-1: the stock field of the product forms (StockAdjuster's compare-and-swap)
+    'stock' => [
+        'required' => 'Enter the stock',
+        'changed' => 'The stock of ":variation" changed while you were editing (it is now :current). Check it and save again.',
+    ],
+
     'variation_archive' => [
         'button_label' => 'Archive variation',
         'confirm_heading' => 'Archive this variation?',

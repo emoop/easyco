@@ -80,11 +80,39 @@ Every other repository in this codebase branches on `$entity->id() === null` to 
 
 `save()` is specifically the **merchant's "set an absolute quantity" operation** — a single authoritative overwrite (`PUT /api/variations/{id}/stock` in the HTTP layer), not a delta, and not something concurrent callers are racing to apply at the same instant the way a checkout flow racing against itself would be. That's why it doesn't need §6's atomic-conditional-update treatment: there's exactly one actor (the merchant, deliberately setting a number) making exactly one authoritative statement of fact, not two competing writers whose *order* matters.
 
+**VAL-1 (2026-12-12) — the paragraph above was wrong in practice, and is superseded by §8a.** "Exactly one actor" held for the API, not for the admin forms: a form loads the quantity, a checkout sells while the page is open, and the form's save wrote the number it had LOADED back as an absolute value — undoing the sale (VAL-0 #2).
+
+---
+
+## 8a. Who may set a quantity: `App\Services\StockAdjuster` (VAL-1)
+
+A quantity is SET in one place only, `App\Services\StockAdjuster` (app layer):
+
+- `setIfUnchanged(variationId, expected, new)` — for anyone who READ the quantity earlier (the product edit pages, the API with `expected_quantity`). It is `StockLevelRepository::setIfQuantityIs()`: ONE conditional `UPDATE stock_levels SET quantity = new WHERE variation_id = ? AND quantity = expected`, decided by its affected-row count, the same posture as §6. `expected = 0` matches a variation with no row yet (the row is first created at 0 with `insertOrIgnore`, so two callers cannot collide on the unique key). MySQL reports CHANGED rows, so a "swap" to the same value is answered by a read and writes nothing. On a mismatch nothing is written and the current quantity is returned.
+- `set(variationId, new)` — the unconditional absolute set (`save()`), for a writer that IS the source of truth: an external system through the API without `expected_quantity`, and a product being created (its variation has no stock to race).
+
+Two doors, one each (VAL-1.1): **`StockAdjuster` is the door for SETTING a quantity; the atomic `StockLevelRepository::increase()` / `decrease()` (§6) are the door for ± changes** — checkout, the order editor and returns call them directly; each is one conditional statement already. `StockAdjuster` has no ± method of its own (the `delta()` VAL-1 added had no caller and was removed).
+
+The admin forms remember the quantity they loaded (a `#[Locked]` Livewire property). An UNCHANGED stock field writes nothing; a CHANGED one is `setIfUnchanged(loaded, typed)`. On a mismatch the whole save is refused and rolled back (the pages' existing Halt pattern), the admin sees «Наличността на „SKU“ се промени, докато редактираше (сега е X). Провери и запази отново.», the form keeps everything typed, and the remembered quantity becomes X — so a second save is a swap against X. A blank stock field on an edit page is a field error («Въведи наличност»), never 0; every stock input stops at 4294967295 (the unsigned INT column).
+
+`tests/Unit/Architecture/StockWriteCallersTest.php` pins every write to `stock_levels` (repository `save()` / `setIfQuantityIs()`, `StockLevel::setQuantity()`, raw writes on the table) to its known call sites.
+
 ---
 
 ## 9. No public HTTP endpoint for `increase()`/`decrease()`
 
-Only `GET` (read the current quantity) and `PUT` (the merchant sets an absolute value) are exposed in `StockLevelController`. Exposing `increase()`/`decrease()` directly over HTTP would itself be a business-logic hole: those two methods are supposed to be *side effects* of something else happening — a sale being recorded, a return being processed — never a raw value some API caller can push at will. The two methods exist, fully implemented and tested, ready to be called from inside whatever app-layer code eventually orchestrates a real sale or return; see §11 for exactly which future task that is.
+Only `GET` (read the current quantity) and `PUT` (set a value) are exposed in `StockLevelController`.
+
+**`PUT /api/variations/{variationId}/stock`** (staff auth), body:
+
+| field | | |
+|---|---|---|
+| `quantity` | required | integer, 0 – 4294967295 |
+| `expected_quantity` | optional (VAL-1) | integer, 0 – 4294967295 — the quantity the caller last read |
+
+- Without `expected_quantity`: an absolute set (an external system may be the source of truth). `200 {"variation_id", "quantity"}`.
+- With `expected_quantity`: a compare-and-swap (§8a). If the stock is still `expected_quantity`, it becomes `quantity`: `200 {"variation_id", "quantity"}`. If not (a checkout sold meanwhile), nothing is written: `409 {"message", "variation_id", "current_quantity"}` — read the current quantity, decide again, retry. A variation with no stock row yet has quantity 0.
+- `422` for a missing/invalid `quantity`, an invalid `expected_quantity`, or an unknown variation. Exposing `increase()`/`decrease()` directly over HTTP would itself be a business-logic hole: those two methods are supposed to be *side effects* of something else happening — a sale being recorded, a return being processed — never a raw value some API caller can push at will. The two methods exist, fully implemented and tested, ready to be called from inside whatever app-layer code eventually orchestrates a real sale or return; see §11 for exactly which future task that is.
 
 ---
 

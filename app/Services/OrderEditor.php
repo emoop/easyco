@@ -15,6 +15,7 @@ use EasyCo\Order\Exceptions\OrderNotEditableException;
 use EasyCo\Order\Order;
 use EasyCo\Payment\Contracts\PaymentRepository;
 use EasyCo\Payment\Payment;
+use EasyCo\Pricing\Contracts\PriceQuote;
 use EasyCo\Pricing\Money;
 use EasyCo\Promotions\Contracts\PromotionRedemptionRepository;
 use EasyCo\Promotions\Contracts\PromotionRepository;
@@ -127,7 +128,7 @@ final class OrderEditor
      * @throws OrderNotEditableException If the status is not placed/confirmed, or a payment has already settled.
      * @throws \App\Services\Exceptions\OrderEditBlockedByVoucherException If the order has a live voucher (COUR-3a.6).
      * @throws \App\Services\Exceptions\PaymentReceiptUnreconciledException If a bank transfer was received for the order and not reconciled.
-     * @throws PromotionNoLongerValidException If a code that is kept or newly set is not valid for the resulting lines — never silently dropped; the merchant removes it explicitly.
+     * @throws PromotionNoLongerValidException If a code that is kept or newly set is not valid for the resulting lines — never silently dropped; the merchant removes it explicitly. VAL-1 / VAL-1.1 (owner decisions): a KEPT code is not re-checked for being active, its dates or its usage limits, and when the edit takes the order below its minimum spend or above its maximum spend its discount is removed (not refused) — keptCodeRemovedByEdit() lets the dialog say so first.
      * @throws \EasyCo\Inventory\Exceptions\InsufficientStockException If an added/increased unit cannot be reserved.
      */
     public function apply(
@@ -317,7 +318,7 @@ final class OrderEditor
      *
      * @param  array<int, SaleLine>  $currentLines
      * @param  array<int, array<string, mixed>>  $lineChanges
-     * @return array{changes: array<int, array<string, mixed>>, appliedCode: ?string, promotionDiscount: ?Money, releaseRedemption: bool, redeem: ?Promotion}
+     * @return array{changes: array<int, array<string, mixed>>, appliedCode: ?string, promotionDiscount: ?Money, releaseRedemption: bool, redeem: ?Promotion, removedKeptCode?: ?array{code: string, limit: 'minimum'|'maximum', amount: Money}}
      */
     private function planPromotion(Order $order, array $currentLines, array $lineChanges, OrderPromotionCodeChange $codeChange): array
     {
@@ -344,7 +345,7 @@ final class OrderEditor
         // block an unrelated delivery edit. Every line already carries its
         // own share; nothing is recomputed and nothing is written here.
         if ($codeChange->isUnchanged() && $lineChanges === []) {
-            return ['changes' => [], 'appliedCode' => $applied, 'promotionDiscount' => null, 'releaseRedemption' => false, 'redeem' => null];
+            return ['changes' => [], 'appliedCode' => $applied, 'promotionDiscount' => null, 'releaseRedemption' => false, 'redeem' => null, 'removedKeptCode' => null];
         }
 
         $prospective = $this->prospectiveLines($currentLines, $lineChanges);
@@ -354,6 +355,7 @@ final class OrderEditor
         $usage = null;
         $release = false;
         $redeem = null;
+        $kept = false;
 
         if ($codeChange->isRemoved()) {
             $release = $applied !== null;
@@ -373,10 +375,14 @@ final class OrderEditor
             // checked then and this order's own redemption is what a
             // recount would now see: a neutral context answers "is it still
             // valid for these lines" without the order counting against
-            // itself.
+            // itself. VAL-1 / VAL-1.1 (owner decisions): neither are its
+            // DATES nor whether it is still ACTIVE (keptOnOrder below) — it
+            // was valid when the order was placed.
             $usage = new PromotionUsageContext(false, 0, 0);
+            $kept = true;
         }
 
+        $removedKeptCode = null;
         $shares = array_fill(0, count($prospective), $zero);
         $promotionDiscount = $zero;
 
@@ -398,14 +404,28 @@ final class OrderEditor
                 $subtotal = $subtotal->add($line['lineTotal']);
             }
 
-            $validation = $this->promotionValidator->validate($promotion, $scopes, $subtotal, $order->accountId(), $validatorLines, $usage);
+            $validation = $this->promotionValidator->validate($promotion, $scopes, $subtotal, $order->accountId(), $validatorLines, $usage, keptOnOrder: $kept);
+            $spendLimit = match ($validation->isValid() ? null : $validation->reason()) {
+                'minimum_spend_not_met' => ['minimum', $promotion->minimumSpend()],
+                'maximum_spend_exceeded' => ['maximum', $promotion->maximumSpend()],
+                default => null,
+            };
 
-            if (! $validation->isValid()) {
+            if ($kept && $spendLimit !== null) {
+                // VAL-1 / VAL-1.1 (owner decisions): the spend limits ARE still checked for a kept code; an edit that takes the order
+                // below its minimum or above its maximum removes the discount (the code leaves the order, its redemption is released)
+                // — the edit dialog says so before the merchant saves (keptCodeRemovedByEdit()).
+                $removedKeptCode = ['code' => $promotion->code(), 'limit' => $spendLimit[0], 'amount' => $spendLimit[1]];
+                $release = true;
+                $promotion = null;
+            } elseif (! $validation->isValid()) {
                 // Refused, never dropped: the merchant asked for (or kept)
                 // this code and must remove it explicitly to proceed.
                 throw new PromotionNoLongerValidException($promotion->code(), $validation->reason());
             }
+        }
 
+        if ($promotion !== null) {
             $applicableIds = array_flip($validation->applicableVariationIds());
             $applicableLines = array_filter(
                 $validatorLines,
@@ -428,7 +448,31 @@ final class OrderEditor
             'promotionDiscount' => $promotionDiscount,
             'releaseRedemption' => $release,
             'redeem' => $redeem,
+            'removedKeptCode' => $removedKeptCode,
         ];
+    }
+
+    /**
+     * VAL-1 / VAL-1.1 (owner decisions): would this edit REMOVE the code the order already carries, because the order falls below its
+     * minimum spend or goes over its maximum spend? The edit dialog's one plain line before saving ('limit' says which, 'amount' is it). Read-only — no lock, no write; the same plan apply() makes. Null when the
+     * code stays (or the edit is refused for another reason, which apply() reports itself).
+     *
+     * @param  array<int, array<string, mixed>>  $lineChanges  as apply() takes them
+     * @return ?array{code: string, limit: 'minimum'|'maximum', amount: Money}
+     */
+    public function keptCodeRemovedByEdit(string $orderId, array $lineChanges, OrderPromotionCodeChange $promotionCode): ?array
+    {
+        $order = $this->orders->findById($orderId);
+
+        if ($order === null || $order->appliedPromotionCode() === null || ! $promotionCode->isUnchanged() || $lineChanges === []) {
+            return null;
+        }
+
+        try {
+            return $this->planPromotion($order, $this->currentLinesResolver->resolve($order), $lineChanges, $promotionCode)['removedKeptCode'];
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**
@@ -437,9 +481,9 @@ final class OrderEditor
      * added lines follow in the order named), with the per-line facts
      * PromotionValidator needs. Scope facts come from one batched
      * CatalogScopeResolver::forVariations() call. isDiscounted is read off
-     * the line's OWN price snapshot (regular above final) — the only honest
-     * source for a line already sold, and the same fact the live quote's
-     * isDiscounted() answered at checkout.
+     * the line's OWN price snapshot by PriceQuote::isOnSale() (final below
+     * regular, VAL-1) — the only honest source for a line already sold, and
+     * the same definition the live quote's isDiscounted() uses at checkout.
      *
      * A malformed change entry is refused HERE, with a plain
      * InvalidArgumentException, because this method has to read the entries
@@ -512,7 +556,7 @@ final class OrderEditor
                 'variationId' => (string) $line->priceableId(),
                 'quantity' => $quantities[$id] ?? $line->quantity(),
                 'unitPrice' => $line->finalUnitPrice(),
-                'isDiscounted' => $line->regularUnitPrice()->subtract($line->finalUnitPrice())->isPositive(),
+                'isDiscounted' => PriceQuote::isOnSale($line->regularUnitPrice(), $line->finalUnitPrice()),
             ];
         }
 
@@ -522,7 +566,7 @@ final class OrderEditor
                 'variationId' => $priced['variationId'],
                 'quantity' => $priced['quantity'],
                 'unitPrice' => $priced['finalUnitPrice'],
-                'isDiscounted' => $priced['regularUnitPrice']->subtract($priced['finalUnitPrice'])->isPositive(),
+                'isDiscounted' => PriceQuote::isOnSale($priced['regularUnitPrice'], $priced['finalUnitPrice']),
             ];
         }
 

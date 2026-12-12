@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Services\Exceptions\PromotionInvalidException;
+use App\Support\StoreDateTime;
 use DateTimeImmutable;
 use EasyCo\Extensibility\Hook;
 use EasyCo\Pricing\DefaultCurrency;
@@ -345,13 +346,17 @@ final class PromotionWriter
             return null;
         }
 
-        try {
-            return new DateTimeImmutable($text);
-        } catch (Throwable) {
+        // VAL-1: StoreDateTime::parse(), the one reader of a typed date (text without an offset is the store's wall clock); the column is
+        // a TIMESTAMP, so past 2038-01-19 is a field error, never a database error
+        $utc = StoreDateTime::tryParse($text);
+
+        if ($utc === null || ! StoreDateTime::fitsTimestamp($utc)) {
             $errors[$field][] = __('promotions.errors.date_invalid');
 
             return null;
         }
+
+        return $utc;
     }
 
     /**
@@ -424,7 +429,7 @@ final class PromotionWriter
     }
 
     /**
-     * The values the audit compares, by the FORM's own field names, as short readable strings: money as 79.99, dates as Y-m-d H:i, booleans as 1 / 0, a missing value as an empty string, the scopes as one compact
+     * The values the audit compares, by the FORM's own field names, as short readable strings: money as 79.99, dates as the store's wall clock with the zone named («01.01.2031 12:00 (Europe/Sofia)», StoreDateTime::toLabelledStoreText() — VAL-1.1; entries written before keep their UTC «Y-m-d H:i»), booleans as 1 / 0, a missing value as an empty string, the scopes as one compact
      * sorted list (`brand:include:12, tag:exclude:7`). Only the scope types the form manages; nothing about a customer ever goes in.
      *
      * @param  list<string>  $scopeKeys  `type:mode:reference` of every managed scope
@@ -435,7 +440,7 @@ final class PromotionWriter
         $flag = static fn (bool $value): string => $value ? '1' : '0';
         $int = static fn (?int $value): string => $value === null ? '' : (string) $value;
         $money = static fn (?Money $value): string => $value === null ? '' : $value->decimalValue();
-        $date = static fn (?DateTimeImmutable $value): string => $value === null ? '' : $value->format('Y-m-d H:i');
+        $date = static fn (?DateTimeImmutable $value): string => (string) StoreDateTime::toLabelledStoreText($value);
 
         $keys = array_values(array_unique($scopeKeys));
         sort($keys);

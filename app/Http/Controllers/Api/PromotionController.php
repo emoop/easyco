@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Rules\PlainText;
+use App\Support\StoreDateTime;
 use DateTimeImmutable;
 use EasyCo\Pricing\Currency;
 use EasyCo\Pricing\DefaultCurrency;
@@ -74,8 +75,10 @@ class PromotionController extends Controller
             'usage_limit_total' => 'nullable|integer|min:1|max:4294967295',
             'usage_limit_per_customer' => 'nullable|integer|min:1|max:4294967295',
             'usage_limit_items' => 'nullable|integer|min:1|max:4294967295',
-            'valid_from' => 'nullable|date',
-            'valid_until' => 'nullable|date',
+            // VAL-1: StoreDateTime is the one reader — text without an offset is the store's wall clock, ISO 8601 with an offset keeps
+            // it; the columns are TIMESTAMPs, so past 2038-01-19 is a 422, never a 500 from MySQL
+            'valid_from' => ['nullable', 'string', self::storeDateRule()],
+            'valid_until' => ['nullable', 'string', self::storeDateRule()],
             // P5: a PUBLIC code is listed in every customer's cart, so it must carry a short plain-text description for them.
             'is_public' => 'boolean',
             'public_description' => ['nullable', 'string', 'max:120', 'required_if:is_public,true,1', new PlainText()],
@@ -102,8 +105,8 @@ class PromotionController extends Controller
             usageLimitTotal: $validated['usage_limit_total'] ?? null,
             usageLimitPerCustomer: $validated['usage_limit_per_customer'] ?? null,
             usageLimitItems: $validated['usage_limit_items'] ?? null,
-            validFrom: isset($validated['valid_from']) ? new DateTimeImmutable($validated['valid_from']) : null,
-            validUntil: isset($validated['valid_until']) ? new DateTimeImmutable($validated['valid_until']) : null,
+            validFrom: isset($validated['valid_from']) ? StoreDateTime::parse($validated['valid_from']) : null,
+            validUntil: isset($validated['valid_until']) ? StoreDateTime::parse($validated['valid_until']) : null,
             isPublic: (bool) ($validated['is_public'] ?? false),
             publicDescription: $validated['public_description'] ?? null,
         );
@@ -115,6 +118,18 @@ class PromotionController extends Controller
         }
 
         return response()->json($this->toListItem($promotion), 201);
+    }
+
+    /** A date StoreDateTime::parse() reads that fits a TIMESTAMP column. */
+    private static function storeDateRule(): \Closure
+    {
+        return static function (string $attribute, mixed $value, \Closure $fail): void {
+            $instant = StoreDateTime::tryParse($value);
+
+            if ($instant === null || ! StoreDateTime::fitsTimestamp($instant)) {
+                $fail(__('promotions.errors.date_invalid'));
+            }
+        };
     }
 
     public function index(): JsonResponse

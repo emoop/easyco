@@ -7,11 +7,14 @@ use EasyCo\Inventory\StockLevel;
 interface StockLevelRepository
 {
     /**
-     * The merchant's "set absolute quantity" flow — upserts keyed on
+     * The "set absolute quantity" write — upserts keyed on
      * variation_id (the true 1:1 business identity here), not on
      * StockLevel's own surrogate id. See inventory-domain-design.md
      * §8 for why this deliberately differs from every other
-     * repository in this codebase.
+     * repository in this codebase. VAL-1: an UNCONDITIONAL overwrite —
+     * called only from App\Services\StockAdjuster (pinned by
+     * tests/Unit/Architecture/StockWriteCallersTest.php); a form that
+     * loaded a quantity earlier uses setIfQuantityIs() instead.
      */
     public function save(StockLevel $stockLevel): void;
 
@@ -41,4 +44,17 @@ interface StockLevelRepository
      * (order-lifecycle-design.md §7.1, its own stage 6b-i).
      */
     public function increase(string $variationId, int $amount): void;
+
+    /**
+     * Atomic compare-and-swap (inventory-domain-design.md §8a): one
+     * conditional UPDATE ... SET quantity = $quantity WHERE quantity =
+     * $expected, decided by its affected-row count — never a
+     * load/compare-in-PHP/save() round trip. "No row" is quantity 0, so
+     * $expected = 0 matches a variation that has no row yet (the row is
+     * created at 0 first, exactly as increase() does).
+     *
+     * @return bool true = the quantity was $expected and is now $quantity;
+     *   false = it was something else, and nothing was written.
+     */
+    public function setIfQuantityIs(string $variationId, int $expected, int $quantity): bool;
 }

@@ -6,8 +6,8 @@ use App\Services\Exceptions\PriceListInvalidException;
 use App\Services\PriceSort\SortPriceRefreshDispatcher;
 use App\Services\PriceSort\SortPriceTriggers;
 use App\Settings\StoreTimezone;
+use App\Support\StoreDateTime;
 use DateTimeImmutable;
-use DateTimeZone;
 use EasyCo\Extensibility\Hook;
 use EasyCo\Pricing\Contracts\PriceListRepository;
 use EasyCo\Pricing\Contracts\PriceListScopeRepository;
@@ -270,7 +270,9 @@ final class PriceListWriter
     }
 
     /**
-     * A date typed in the SHOP time zone, to the minute, as the UTC instant the database stores.
+     * A date typed in the SHOP time zone, to the minute, as the UTC instant the database stores — read by StoreDateTime::parse(), the one
+     * reader of a typed date (VAL-1: before it, this read the picker's text in the store zone AFTER the picker had already converted it
+     * to UTC, a double conversion). The column is a TIMESTAMP: past 2038-01-19 it is a field error, never a database error.
      *
      * @param  array<string, list<string>>  $errors
      */
@@ -282,24 +284,15 @@ final class PriceListWriter
             return null;
         }
 
-        try {
-            $local = new DateTimeImmutable($text, $this->timezone->zone());
-        } catch (Throwable) {
+        $utc = StoreDateTime::tryParse($text);
+
+        if ($utc === null || ! StoreDateTime::fitsTimestamp($utc)) {
             $errors[$field][] = __('price_lists.errors.date_invalid');
 
             return null;
         }
 
-        $utc = $local->setTime((int) $local->format('H'), (int) $local->format('i'), 0)->setTimezone(new DateTimeZone((string) config('app.timezone', 'UTC')));
-
-        // the column is a TIMESTAMP: it ends on 2038-01-19; a later date would be a database error, so it is a field error
-        if ($utc >= new DateTimeImmutable('2038-01-01 00:00:00', new DateTimeZone('UTC'))) {
-            $errors[$field][] = __('price_lists.errors.date_invalid');
-
-            return null;
-        }
-
-        return $utc;
+        return $utc->setTime((int) $utc->format('H'), (int) $utc->format('i'), 0);
     }
 
     /**

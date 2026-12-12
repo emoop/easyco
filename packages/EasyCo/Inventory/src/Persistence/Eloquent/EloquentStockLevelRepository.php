@@ -69,6 +69,31 @@ final class EloquentStockLevelRepository implements StockLevelRepository
         StockLevelModel::where('variation_id', $variationId)->increment('quantity', $amount);
     }
 
+    /**
+     * The row is made to exist at 0 first when $expected is 0 (insertOrIgnore: two callers creating it at once cannot collide on the
+     * unique variation_id), then ONE conditional UPDATE decides. MySQL reports CHANGED rows, not matched ones, so a swap to the same
+     * value would always read as "0 affected": that case is answered by reading instead, and writes nothing either way.
+     */
+    public function setIfQuantityIs(string $variationId, int $expected, int $quantity): bool
+    {
+        if ($expected < 0 || $quantity < 0) {
+            throw new InvalidArgumentException("Stock quantities cannot be negative, got expected {$expected} and new {$quantity}.");
+        }
+
+        if ($expected === 0) {
+            $now = now();
+            StockLevelModel::query()->insertOrIgnore(['variation_id' => $variationId, 'quantity' => 0, 'created_at' => $now, 'updated_at' => $now]);
+        }
+
+        if ($quantity === $expected) {
+            return StockLevelModel::where('variation_id', $variationId)->where('quantity', $expected)->exists();
+        }
+
+        return StockLevelModel::where('variation_id', $variationId)
+            ->where('quantity', $expected)
+            ->update(['quantity' => $quantity]) === 1;
+    }
+
     private static function assertPositiveAmount(int $amount): void
     {
         if ($amount <= 0) {
