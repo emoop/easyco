@@ -11,6 +11,13 @@ interface PaymentRefundRepository
 
     public function findById(string $id): ?PaymentRefund;
 
+    /**
+     * findById()'s LOCKING sibling (SEC-5b): the same mapping and the same null, with `FOR UPDATE` on the refund row, so the refund is
+     * read as it was last committed — never from an older consistent snapshot of the calling transaction — and nobody else changes
+     * it until that transaction ends. Meaningful only inside a transaction; take the ORDER's lock first (the one lock order).
+     */
+    public function findByIdForUpdate(string $id): ?PaymentRefund;
+
     /** @return PaymentRefund[] */
     public function findByPaymentId(string $paymentId): array;
 

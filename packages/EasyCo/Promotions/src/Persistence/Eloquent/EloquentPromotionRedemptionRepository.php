@@ -41,6 +41,15 @@ final class EloquentPromotionRedemptionRepository implements PromotionRedemption
             ->count();
     }
 
+    /** countForPromotion() with `LOCK IN SHARE MODE`: a locking read sees the latest committed rows whatever the isolation level. */
+    public function countForPromotionForShare(string $promotionId): int
+    {
+        return PromotionRedemptionModel::where('promotion_id', $promotionId)
+            ->whereNull('released_at')
+            ->sharedLock()
+            ->count();
+    }
+
     /** Excludes a released redemption — same rule as countForPromotion(). */
     public function countForPromotionAndAccount(string $promotionId, string $accountId): int
     {

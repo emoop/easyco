@@ -47,8 +47,13 @@ final class PromotionRedeemer
     ): void {
         DB::table('promotions')->where('id', $promotion->id())->lockForUpdate()->first();
 
+        // SEC-5b: the two counts that decide are LOCKING reads. The calling transaction has made plain reads long before this lock
+        // (the checkout's cart and soft promotion check, the editor's plan): under REPEATABLE READ a plain count here would read
+        // THAT old snapshot and miss a redemption another checkout committed while this one waited on the lock — a single-use
+        // code taken twice. The sessions run at READ COMMITTED (config/database.php), where a plain count would see it too; the
+        // locking reads make this check hold on its own, whatever the session's level.
         if ($promotion->usageLimitTotal() !== null) {
-            $count = $this->promotionRedemptions->countForPromotion($promotion->id());
+            $count = $this->promotionRedemptions->countForPromotionForShare($promotion->id());
 
             if ($count >= $promotion->usageLimitTotal()) {
                 throw new PromotionNoLongerValidException($promotion->code(), 'usage_limit_reached');
@@ -56,7 +61,7 @@ final class PromotionRedeemer
         }
 
         if ($promotion->usageLimitPerCustomer() !== null) {
-            $countForCustomer = $this->history->redemptions((string) $promotion->id(), $customer);
+            $countForCustomer = $this->history->redemptionsForShare((string) $promotion->id(), $customer);
 
             if ($countForCustomer >= $promotion->usageLimitPerCustomer()) {
                 throw new PromotionNoLongerValidException($promotion->code(), 'usage_limit_per_customer_reached');

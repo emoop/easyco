@@ -27,6 +27,30 @@ class MailSettingsPageTest extends TestCase
         );
     }
 
+    private function logSize(): int
+    {
+        clearstatcache(true, storage_path('logs/laravel.log'));
+
+        return is_file(storage_path('logs/laravel.log')) ? (int) filesize(storage_path('logs/laravel.log')) : 0;
+    }
+
+    /** What was appended to laravel.log after `$offset` (all of it when the file was rotated or truncated meanwhile), never the older content. */
+    private function logWrittenSince(int $offset): string
+    {
+        $size = $this->logSize();
+
+        if ($size === 0) {
+            return '';
+        }
+
+        $handle = fopen(storage_path('logs/laravel.log'), 'rb');
+        fseek($handle, $size < $offset ? 0 : $offset);
+        $written = (string) stream_get_contents($handle);
+        fclose($handle);
+
+        return $written;
+    }
+
     private function snapshotJson($component): string
     {
         return json_encode(\Livewire\invade($component)->lastState->getSnapshot());
@@ -96,6 +120,8 @@ class MailSettingsPageTest extends TestCase
         $this->actAsPanelAdministrator();
         $this->storeSetting('admin.activity_log_enabled', '1');
         Log::spy();
+        // SEC-5b.1: only the part of the log written from here on is read (the file may be any size: a 187 MB local log ran the suite out of memory)
+        $logFrom = $this->logSize();
 
         $component = Livewire::test(MailSettings::class)->fillForm($this->smtpForm());
         $this->saveWithPassword($component, self::SECRET);
@@ -118,7 +144,7 @@ class MailSettingsPageTest extends TestCase
 
         Log::shouldNotHaveReceived('error');
         Log::shouldNotHaveReceived('warning');
-        $this->assertStringNotContainsString(self::SECRET, (string) @file_get_contents(storage_path('logs/laravel.log')));
+        $this->assertStringNotContainsString(self::SECRET, $this->logWrittenSince($logFrom));
 
         // A later request, even a plain re-render with a saved password, never carries it either.
         $component->call('$refresh');
