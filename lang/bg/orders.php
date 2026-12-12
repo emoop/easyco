@@ -697,6 +697,9 @@ return [
         'edit_discount' => 'Ръчна отстъпка',
         'edit_invalid_discount' => 'Въведете отстъпка, например 12.50.',
         'edit_promotion_code' => 'Промо код',
+        // VAL-1: the one line the edit dialog shows BEFORE saving when the edit takes the order below the kept code's minimum spend
+        'edit_kept_code_removed' => 'С тази промяна поръчката пада под минималната сума от :minimum за код :code — отстъпката ще бъде премахната.',
+        'edit_kept_code_over_maximum' => 'С тази промяна поръчката надхвърля максималната сума от :maximum за код :code — отстъпката ще бъде премахната.',
         'edit_promotion_code_hint' => 'Оставете непроменен, за да запазите кода, или въведете друг код, за да го замените.',
         'edit_remove_promotion_code' => 'Премахни промо кода изцяло',
         'edit_nothing_to_change' => 'Нищо не е променено, затова няма какво да се запази.',

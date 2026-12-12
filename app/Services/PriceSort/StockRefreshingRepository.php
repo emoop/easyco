@@ -10,7 +10,8 @@ use Illuminate\Support\Facades\DB;
  * P6a: the stock part of the fast path. A stock level is written by atomic increment / decrement (no Eloquent event), so this app-layer decorator of StockLevelRepository (registered in AppServiceProvider with
  * `extend()`; the Inventory package is untouched) queues a refresh of the variation's product whenever a stock change can change what is AVAILABLE:
  *
- *  - save() (the admin edit, an import): always;
+ *  - save() (StockAdjuster's absolute set: the API, a new product): always;
+ *  - setIfQuantityIs() (StockAdjuster's compare-and-swap: the admin edit forms, the API with expected_quantity): when it wrote;
  *  - decrease() (checkout): only when it takes the stock to zero or below, i.e. the variation just became unavailable;
  *  - increase() (a return, a restock): only when the stock was zero, i.e. the variation just became available.
  * decrease() / increase() read the quantity once before the write (one cheap primary-key query); a change that does not cross zero costs nothing else. The nightly pass repairs anything missed.
@@ -61,6 +62,19 @@ final class StockRefreshingRepository implements StockLevelRepository
             app(\App\Storefront\Cache\CachePurgeCollector::class)->addVariationProducts([$variationId]);
             $this->refreshProductOf($variationId);
         }
+    }
+
+    /** VAL-1: the compare-and-swap of StockAdjuster::setIfUnchanged(); refreshes like save() does, and only when it really wrote. */
+    public function setIfQuantityIs(string $variationId, int $expected, int $quantity): bool
+    {
+        $swapped = $this->inner->setIfQuantityIs($variationId, $expected, $quantity);
+
+        if ($swapped && $quantity !== $expected) {
+            app(\App\Storefront\Cache\CachePurgeCollector::class)->addVariations([$variationId]);
+            $this->refreshProductOf($variationId);
+        }
+
+        return $swapped;
     }
 
     private function refreshProductOf(string $variationId): void

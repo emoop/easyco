@@ -7,6 +7,7 @@ use App\Settings\AppearanceSettings as Appearance;
 use App\Storefront\Appearance\AppearanceWriter;
 use App\Storefront\Appearance\BannerDrafts;
 use App\Storefront\Design\FieldKinds;
+use App\Support\StoreDateTime;
 use Filament\Forms\Components\ColorPicker;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\TextInput;
@@ -172,8 +173,8 @@ final class TopbarZone implements DesignZone
             ColorPicker::make('text_color')->label(__('appearance.colors.banner_text'))->hex(),
             ColorPicker::make('bg_color')->label(__('appearance.colors.banner_bg'))->hex(),
             $this->contrast(),
-            DateTimePicker::make('starts_at')->label(__('appearance.fields.banner_starts_at'))->seconds(false)->format('Y-m-d H:i'),
-            DateTimePicker::make('ends_at')->label(__('appearance.fields.banner_ends_at'))->seconds(false)->format('Y-m-d H:i'),
+            DateTimePicker::make('starts_at')->timezone(StoreDateTime::pickerTimezone())->label(__('appearance.fields.banner_starts_at'))->seconds(false)->format('Y-m-d H:i'),
+            DateTimePicker::make('ends_at')->timezone(StoreDateTime::pickerTimezone())->label(__('appearance.fields.banner_ends_at'))->seconds(false)->format('Y-m-d H:i'),
         ])->columns(1)];
     }
 
@@ -258,12 +259,15 @@ final class TopbarZone implements DesignZone
             $out[$key] = strtolower($color);
         }
 
+        // VAL-1: read by StoreDateTime::parse() (the store's wall clock; the pickers are pinned so they convert nothing) and stored as
+        // that wall clock, 'Y-m-d H:i' — what StorefrontAppearance::banner() reads back the same way
         foreach (['starts_at', 'ends_at'] as $key) {
             $date = trim((string) ($v[$key] ?? ''));
             $out[$key] = $date === '' ? null : $date;
 
-            if ($date !== '' && ! $this->isDate($date)) {
-                $fail($key, 'bad_date');
+            if ($date !== '') {
+                $instant = StoreDateTime::tryParse($date);
+                $instant === null ? $fail($key, 'bad_date') : $out[$key] = substr((string) StoreDateTime::toStoreText($instant), 0, 16);
             }
         }
 
@@ -272,13 +276,6 @@ final class TopbarZone implements DesignZone
         }
 
         return [$out, $errors];
-    }
-
-    private function isDate(string $date): bool
-    {
-        $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d H:i', $date);
-
-        return $parsed !== false && $parsed->format('Y-m-d H:i') === $date;
     }
 
     public function locate(array $tree, string $path): ?array

@@ -147,6 +147,20 @@ return [
         'clear_sale_help' => ':count варианта в момента имат собствена промоционална цена и ще я запазят, освен ако не отметнете това.',
     ],
 
+    // VAL-1: the regular / sale price fields of the product forms
+    'price' => [
+        'min' => 'Цената трябва да е поне 0,01. Безплатен артикул се прави с промокод или кампания.',
+        'sale_not_below_regular' => 'Промоционалната цена трябва да е по-ниска от редовната.',
+        'regular_not_above_sale' => 'Редовната цена трябва да е по-висока от промоционалната.',
+        'not_saved' => 'Цените не са запазени: промоционалната цена трябва да е по-ниска от редовната.',
+    ],
+
+    // VAL-1: the stock field of the product forms (StockAdjuster's compare-and-swap)
+    'stock' => [
+        'required' => 'Въведи наличност',
+        'changed' => 'Наличността на „:variation“ се промени, докато редактираше (сега е :current). Провери и запази отново.',
+    ],
+
     'variation_archive' => [
         'button_label' => 'Архивирай варианта',
         'confirm_heading' => 'Архивиране на този вариант?',

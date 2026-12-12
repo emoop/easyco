@@ -2480,11 +2480,20 @@ class OrderResource extends Resource
                     TextInput::make('promotion_code')
                         ->label(__('orders.actions.edit_promotion_code'))
                         ->helperText(__('orders.actions.edit_promotion_code_hint'))
-                        ->default($record->applied_promotion_code),
+                        ->default($record->applied_promotion_code)
+                        ->live(onBlur: true),
                     Toggle::make('remove_promotion_code')
                         ->label(__('orders.actions.edit_remove_promotion_code'))
                         ->default(false)
+                        ->live()
                         ->visible($record->applied_promotion_code !== null),
+                    // VAL-1 / VAL-1.1 (owner decisions): the kept code's minimum and maximum spend are still checked; when the edit as
+                    // it stands takes the order below the one or above the other, its discount is removed on save — said here, in one
+                    // plain line, BEFORE the merchant saves
+                    Text::make(static fn (Get $get): string => (string) static::keptCodeRemovalNotice($get, $record))
+                        ->key('promotion.kept_code_removed')
+                        ->color('warning')
+                        ->visible(static fn (Get $get): bool => static::keptCodeRemovalNotice($get, $record) !== null),
                 ]),
             Textarea::make('reason')->label(__('orders.actions.reason_label')),
         ];
@@ -3494,6 +3503,62 @@ class OrderResource extends Resource
         ];
 
         return array_values($lineChanges);
+    }
+
+    /**
+     * VAL-1: the edit dialog's line «the discount of the kept code will be removed», or null. The form's current state is mapped by the
+     * SAME mapper and merge rule the submission uses, and asked of OrderEditor::keptCodeRemovedByEdit() — the same plan apply() makes,
+     * read-only. Anything that cannot be mapped or priced yet shows nothing here; the submission reports it itself. Memoised per state,
+     * since a render asks twice (visible + text).
+     */
+    private static function keptCodeRemovalNotice(Get $get, OrderModel $record): ?string
+    {
+        static $memo = [];
+
+        if ($record->applied_promotion_code === null) {
+            return null;
+        }
+
+        $state = ['lines' => $get('lines'), 'add' => $get('add'), 'code' => $get('promotion_code'), 'remove' => (bool) $get('remove_promotion_code')];
+        $key = $record->id.':'.$record->edit_revision.':'.md5(serialize($state));
+
+        if (array_key_exists($key, $memo)) {
+            return $memo[$key];
+        }
+
+        try {
+            $order = app(OrderRepository::class)->findById((string) $record->id);
+            $promotionCode = OrderEditFormMapper::promotionCodeChange($order?->appliedPromotionCode(), is_string($state['code']) ? $state['code'] : null, $state['remove']);
+
+            if ($order === null || ! $promotionCode->isUnchanged()) {
+                return $memo[$key] = null;
+            }
+
+            $currentLinesById = [];
+            foreach (app(OrderCurrentLinesResolver::class)->resolve($order) as $line) {
+                $currentLinesById[(string) $line->id()] = $line;
+            }
+
+            $lineChanges = OrderEditFormMapper::lineChanges(array_values(is_array($state['lines']) ? $state['lines'] : []), $currentLinesById, static::staffHasPermission(Permission::ORDER_DISCOUNT), $order->currency());
+            $addRequest = OrderEditFormMapper::addLineRequest(is_array($state['add']) ? $state['add'] : []);
+
+            if ($addRequest !== null) {
+                $mergeTarget = static::mergeTargetFor(array_values($currentLinesById), $addRequest['variationId']);
+                $lineChanges = $mergeTarget !== null
+                    ? static::foldAddIntoLine($lineChanges, $mergeTarget, $addRequest['quantity'])
+                    : [...$lineChanges, app(OrderAddLinePricer::class)->pricedChange(variationId: $addRequest['variationId'], quantity: $addRequest['quantity'], currency: $order->currency())];
+            }
+
+            $removed = app(OrderEditor::class)->keptCodeRemovedByEdit((string) $record->id, $lineChanges, $promotionCode);
+        } catch (\Throwable) {
+            return $memo[$key] = null;
+        }
+
+        return $memo[$key] = match ($removed['limit'] ?? null) {
+            'minimum' => __('orders.actions.edit_kept_code_removed', ['code' => $removed['code'], 'minimum' => static::formatLineMoney($removed['amount'])]),
+            'maximum' => __('orders.actions.edit_kept_code_over_maximum', ['code' => $removed['code'], 'maximum' => static::formatLineMoney($removed['amount'])]),
+            default => null,
+        };
     }
 
     /**

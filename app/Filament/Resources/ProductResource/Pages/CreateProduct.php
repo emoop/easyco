@@ -70,13 +70,21 @@ class CreateProduct extends CreateRecord
 
     protected function handleRecordCreation(array $data): Model
     {
-        $created = DB::transaction(function () use ($data): Model {
-            $created = $this->createProduct($data);
-            // P4b: the texts of the «Информация» tab, saved with the product (the same transaction)
-            \App\Storefront\Sections\SectionTexts::save((int) $created->getKey(), is_array($data['section_texts'] ?? null) ? $data['section_texts'] : [], \App\Storefront\Sections\SectionTexts::formKeys(), is_array($data['section_shown'] ?? null) ? $data['section_shown'] : [], \App\Storefront\Sections\SectionTexts::switchKeys());
+        try {
+            $created = DB::transaction(function () use ($data): Model {
+                $created = $this->createProduct($data);
+                // P4b: the texts of the «Информация» tab, saved with the product (the same transaction)
+                \App\Storefront\Sections\SectionTexts::save((int) $created->getKey(), is_array($data['section_texts'] ?? null) ? $data['section_texts'] : [], \App\Storefront\Sections\SectionTexts::formKeys(), is_array($data['section_shown'] ?? null) ? $data['section_shown'] : [], \App\Storefront\Sections\SectionTexts::switchKeys());
 
-            return $created;
-        });
+                return $created;
+            });
+        } catch (\EasyCo\Pricing\Exceptions\RestrictedPriceExceedsRegularException) {
+            // VAL-1: the write-time guard refused a sale price not below its regular one (the form's own rules stop this first; this
+            // is a submission that got past them). The transaction above has rolled back: nothing is saved.
+            Notification::make()->title(__('products.price.not_saved'))->danger()->send();
+
+            throw new Halt;
+        }
 
         // After the commit: ShippingClassAssigner is its own write (one audit entry, hook after commit).
         ProductResource::applyShippingClass('product', (string) $created->id, $data['shipping_class'] ?? null, null);
@@ -176,8 +184,9 @@ class CreateProduct extends CreateRecord
             $pricingAndStock->writeCost($priceableId, $data['cost'] ?? null);
         }
 
+        // VAL-1: through StockAdjuster, the one place a stock quantity is set; a brand-new variation has no stock to race
         if (filled($data['stock_quantity'] ?? null)) {
-            $pricingAndStock->writeStockQuantity($priceableId, (int) $data['stock_quantity']);
+            app(\App\Services\StockAdjuster::class)->set($priceableId, (int) $data['stock_quantity']);
         }
 
         app(ActivityLogger::class)->logCreated('product', $productId);

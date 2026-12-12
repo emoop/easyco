@@ -14,6 +14,8 @@ use App\Services\MoneyInput;
 use App\Services\PriceDisplayFormatter;
 use App\Services\PromotionAdminReader;
 use App\Services\PromotionWriter;
+use App\Settings\StoreTimezone;
+use App\Support\StoreDateTime;
 use BackedEnum;
 use EasyCo\Pricing\DefaultCurrency;
 use EasyCo\Pricing\Money;
@@ -222,11 +224,11 @@ class PromotionResource extends Resource
                         ->inputMode('numeric')
                         ->maxLength(10)
                         ->live(onBlur: true),
-                    DateTimePicker::make('valid_from')
+                    DateTimePicker::make('valid_from')->timezone(StoreDateTime::pickerTimezone())
                         ->label(__('promotions.fields.valid_from'))
                         ->afterLabel(InfoHint::make(__('promotions.hints.valid_from'), 'valid_from'))
                         ->seconds(false),
-                    DateTimePicker::make('valid_until')
+                    DateTimePicker::make('valid_until')->timezone(StoreDateTime::pickerTimezone())
                         ->label(__('promotions.fields.valid_until'))
                         ->afterLabel(InfoHint::make(__('promotions.hints.valid_until'), 'valid_until'))
                         ->seconds(false)
@@ -383,8 +385,9 @@ class PromotionResource extends Resource
             'usage_limit_total' => $model->usage_limit_total,
             'usage_limit_per_customer' => $model->usage_limit_per_customer,
             'usage_limit_items' => $model->usage_limit_items,
-            'valid_from' => $model->valid_from?->format('Y-m-d H:i:s'),
-            'valid_until' => $model->valid_until?->format('Y-m-d H:i:s'),
+            // VAL-1: the store's wall clock, the text the (pinned) pickers show and PromotionWriter reads back through StoreDateTime::parse()
+            'valid_from' => StoreDateTime::toStoreText($model->valid_from?->toDateTimeImmutable()),
+            'valid_until' => StoreDateTime::toStoreText($model->valid_until?->toDateTimeImmutable()),
             'is_active' => $duplicate ? true : $model->status === 'active',
             'is_public' => (bool) $model->is_public,
             'public_description' => $model->public_description,
@@ -531,8 +534,10 @@ class PromotionResource extends Resource
 
     public static function validityText(PromotionModel $record): string
     {
-        $until = $record->valid_until?->format('d.m.Y');
-        $from = $record->valid_from?->format('d.m.Y');
+        // the store's calendar day, as the price-list table shows it (VAL-1): a promotion valid until 31.12 00:00 in Sofia is stored as 30.12 22:00 UTC
+        $zone = app(StoreTimezone::class)->zone();
+        $until = $record->valid_until?->toDateTimeImmutable()->setTimezone($zone)->format('d.m.Y');
+        $from = $record->valid_from?->toDateTimeImmutable()->setTimezone($zone)->format('d.m.Y');
 
         if ($until !== null) {
             return __('promotions.table.until', ['date' => $until]);

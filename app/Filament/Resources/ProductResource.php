@@ -98,6 +98,7 @@ use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Utilities\Get;
+use Closure;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\IconPosition;
@@ -1004,16 +1005,21 @@ class ProductResource extends Resource
             // hidden case).
             Grid::make(2)
                 ->schema([
+                    // VAL-1: at least 0.01 (a free item is a promo code or a campaign), and a sale price below the regular one —
+                    // ProductPricingAndStock refuses both again at the write (RestrictedPriceWriteGuard)
                     TextInput::make('regular_price')
                         ->label(__('products.fields.regular_price'))
                         ->numeric()
-                        ->minValue(0)
+                        ->minValue(static::MIN_PRICE)
+                        ->validationMessages(['min' => __('products.price.min')])
                         ->step(0.01)
                         ->disabled(fn (): bool => ! static::staffCanForAction(Permission::PRICE_MANAGE)),
                     TextInput::make('sale_price')
                         ->label(__('products.fields.sale_price'))
                         ->numeric()
-                        ->minValue(0)
+                        ->minValue(static::MIN_PRICE)
+                        ->validationMessages(['min' => __('products.price.min')])
+                        ->rule(static::saleBelowRegularRule(static fn (Get $get): mixed => $get('regular_price')))
                         ->step(0.01)
                         ->disabled(fn (): bool => ! static::staffCanForAction(Permission::PRICE_MANAGE)),
                 ]),
@@ -1026,12 +1032,17 @@ class ProductResource extends Resource
                         ->step(0.01)
                         ->visible(fn (): bool => static::staffCanForAction(Permission::COST_VIEW))
                         ->disabled(fn (): bool => ! static::staffCanForAction(Permission::COST_MANAGE)),
+                    // VAL-1: blank on EDIT is a field error, never a silent 0 (the edit page writes it as a compare-and-swap against
+                    // what it loaded — StockAdjuster); blank on create still means "no stock yet". The ceiling is the column's width.
                     TextInput::make('stock_quantity')
                         ->label(__('products.fields.stock_quantity'))
                         ->numeric()
                         ->integer()
                         ->minValue(0)
+                        ->maxValue(\App\Services\StockAdjuster::MAX_QUANTITY)
                         ->default(0)
+                        ->required(fn (string $operation): bool => $operation === 'edit')
+                        ->validationMessages(['required' => __('products.stock.required')])
                         ->disabled(fn (): bool => ! static::staffCanForAction(Permission::PRODUCT_MANAGE)),
                 ]),
             // The optional shipping class (shipping stage 5b): stored on the single universal variation and written
@@ -1041,6 +1052,49 @@ class ProductResource extends Resource
             Text::make(__('shipping.classes.assignment.required_fact'))->color('gray')->size('sm'),
             HelpLink::group(['class_assignment', 'class_required'], 'shipping'),
         ];
+    }
+
+    /** VAL-1 (owner decision): the lowest regular or sale price; a free item is a promo code or a campaign, never a 0 price. */
+    public const MIN_PRICE = 0.01;
+
+    /**
+     * VAL-1 (VAL-0 #6): a sale price field's rule — lower than the regular price it stands over, which $regularOf reads from the form
+     * (null or blank = no regular to compare with). Amounts are read by MoneyInput, as the write reads them.
+     *
+     * @param  Closure(Get): mixed  $regularOf
+     */
+    public static function saleBelowRegularRule(Closure $regularOf): Closure
+    {
+        return static fn (Get $get): Closure => static function (string $attribute, mixed $value, Closure $fail) use ($get, $regularOf): void {
+            if (! self::isBelow($value, $regularOf($get))) {
+                $fail(__('products.price.sale_not_below_regular'));
+            }
+        };
+    }
+
+    /**
+     * VAL-1: a regular price field's rule — higher than the sale price that falls back onto it, which $saleOf reads from the form (null
+     * or blank = no such sale price). For a variation row whose own sale field is empty (the product's sale price applies to it).
+     *
+     * @param  Closure(Get): mixed  $saleOf
+     */
+    public static function regularAboveSaleRule(Closure $saleOf): Closure
+    {
+        return static fn (Get $get): Closure => static function (string $attribute, mixed $value, Closure $fail) use ($get, $saleOf): void {
+            if (! self::isBelow($saleOf($get), $value)) {
+                $fail(__('products.price.regular_not_above_sale'));
+            }
+        };
+    }
+
+    /** Is $lower strictly below $upper? True when either is blank or not an amount (nothing to compare; the field's own rules speak). */
+    private static function isBelow(mixed $lower, mixed $upper): bool
+    {
+        $currency = \EasyCo\Pricing\DefaultCurrency::get();
+        $low = is_scalar($lower) && trim((string) $lower) !== '' ? \App\Services\MoneyInput::parse((string) $lower, $currency) : null;
+        $high = is_scalar($upper) && trim((string) $upper) !== '' ? \App\Services\MoneyInput::parse((string) $upper, $currency) : null;
+
+        return $low === null || $high === null || $low->minorValue() < $high->minorValue();
     }
 
     /**

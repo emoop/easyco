@@ -37,7 +37,7 @@ final class PromotionRedeemer
      * the same definition as the soft check) — so a GUEST is limited too. The redemption row still records only the account (null for a guest):
      * its order carries the email and the phone.
      *
-     * @throws PromotionNoLongerValidException With reason `usage_limit_reached` or `usage_limit_per_customer_reached`.
+     * @throws PromotionNoLongerValidException With reason `new_customers_only`, `usage_limit_reached` or `usage_limit_per_customer_reached`.
      */
     public function redeemAtomically(
         Promotion $promotion,
@@ -52,6 +52,12 @@ final class PromotionRedeemer
         // THAT old snapshot and miss a redemption another checkout committed while this one waited on the lock — a single-use
         // code taken twice. The sessions run at READ COMMITTED (config/database.php), where a plain count would see it too; the
         // locking reads make this check hold on its own, whatever the session's level.
+        // VAL-1 (VAL-0 #1): «new customers only» decided again, under the lock, by a LOCKING read: two first orders of the same new
+        // customer placed at once both passed the soft check; the second must see the first. The order being placed is left out.
+        if ($promotion->newCustomersOnly() && $this->history->hasPreviousOrdersForShare($customer, $orderId)) {
+            throw new PromotionNoLongerValidException($promotion->code(), 'new_customers_only');
+        }
+
         if ($promotion->usageLimitTotal() !== null) {
             $count = $this->promotionRedemptions->countForPromotionForShare($promotion->id());
 

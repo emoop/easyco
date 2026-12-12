@@ -96,8 +96,10 @@ class PromotionAuditTest extends TestCase
         $row = $this->make();
         DB::table('activity_log')->delete();
 
+        // VAL-1: the writer reads a date without an offset as the store's wall clock; this one is an explicit UTC instant. VAL-1.1: the
+        // database keeps it in UTC, the audit writes it as the store's wall clock with the zone named (Europe/Sofia, UTC+2 in January)
         app(PromotionWriter::class)->update((string) $row->id, $this->state([
-            'is_public' => true, 'public_description' => 'Ten off', 'valid_until' => '2031-01-01 10:00:00', 'usage_limit_total' => '5', 'new_customers_only' => true, 'is_active' => true,
+            'is_public' => true, 'public_description' => 'Ten off', 'valid_until' => '2031-01-01T10:00:00Z', 'usage_limit_total' => '5', 'new_customers_only' => true, 'is_active' => true,
         ]));
 
         $byField = [];
@@ -108,10 +110,33 @@ class PromotionAuditTest extends TestCase
         $this->assertEqualsCanonicalizing(['is_public', 'public_description', 'valid_until', 'usage_limit_total', 'new_customers_only'], array_keys($byField));
         $this->assertSame(['0', '1'], $byField['is_public']);
         $this->assertSame(['', 'Ten off'], $byField['public_description']);
-        $this->assertSame(['', '2031-01-01 10:00'], $byField['valid_until']);
+        $this->assertSame(['', '01.01.2031 12:00 (Europe/Sofia)'], $byField['valid_until']);
+        $this->assertSame('2031-01-01 10:00:00', PromotionModel::query()->findOrFail($row->id)->getRawOriginal('valid_until'), 'the database keeps UTC');
         $this->assertSame(['', '5'], $byField['usage_limit_total']);
         $this->assertSame(['0', '1'], $byField['new_customers_only']);
         $this->assertCount(5, $this->entries(), 'one entry per field, nothing else');
+    }
+
+    /**
+     * VAL-1.1 point 3: a NEW entry writes a date as the store's wall clock with its zone (StoreDateTime::toLabelledStoreText(), the one
+     * helper), summer time included; an entry written before keeps its old form — nothing rewrites the log.
+     */
+    public function test_audit_dates_are_the_stores_wall_clock_with_the_zone_and_old_entries_stay_as_they_were(): void
+    {
+        $row = $this->make();
+        DB::table('activity_log')->delete();
+        $old = DB::table('activity_log')->insertGetId([
+            'entity_type' => 'promotion', 'entity_id' => (string) $row->id, 'action' => 'updated', 'field' => 'valid_from',
+            'old_value' => '', 'new_value' => '2030-06-01 07:00', 'occurred_at' => now(),
+        ]);
+        $before = (array) DB::table('activity_log')->find($old);
+
+        // typed in the form: the store's wall clock, 10:00 Sofia summer time (UTC+3)
+        app(PromotionWriter::class)->update((string) $row->id, $this->state(['valid_from' => '2031-07-01 10:00', 'is_active' => true]));
+
+        $this->assertSame('2031-07-01 07:00:00', PromotionModel::query()->findOrFail($row->id)->getRawOriginal('valid_from'), 'the database keeps UTC');
+        $this->assertSame(['', '01.07.2031 10:00 (Europe/Sofia)'], [$this->entries()[1]['old_value'], $this->entries()[1]['new_value']]);
+        $this->assertSame($before, (array) DB::table('activity_log')->find($old), 'an entry written before is not changed');
     }
 
     /** ★ an update that changes nothing writes no entry and does not save */

@@ -30,6 +30,7 @@ Rules that follow:
 3. The core's tests read the list below and fail when a listed class or method disappears (`tests/Feature/Modules/ModuleApiListTest.php`). Removing a line from the list is a **major** step too: it must raise `module_api` to the next major.
 4. A module never calls into a class that is not listed, never reads a table of the core directly, and never touches a core view.
 5. A module reaches the core through: the classes below, the container keys of the carrier registry (`CarrierRegistration::*Key()`), hooks (`HookRegistry`), site settings through the module's own keys (`modules.<code>.*`), and its own tables (prefix chosen by the module).
+6. A module follows [validation-architecture.md](validation-architecture.md): for every value, decision and state change that has an owner there (§3) it calls that owner and never writes the check again; the core checks what a module returns anyway (§5 there).
 
 ## 3. The list
 

@@ -1,0 +1,193 @@
+# Data boundary and validation architecture
+
+Binding for the core and every module. Each VAL package updates §3 and §6 in the same change.
+
+Source: the VAL-0 inventory (2026-12-12). `CLAUDE.md` and `module-api.md` link to this document.
+
+This document is binding for the core and for every module or extension. A rule that is not followed here is enforced by an architecture test. A rule that has no test yet is marked **planned** and gets one in the package named next to it.
+
+---
+
+## 1. The rule
+
+**Every rule about data has exactly one owner in the code. Everything else calls that owner. Nobody writes the check again.**
+
+That covers how data comes in (parsing, validation, normalisation), how it is changed (stock, prices, limits), and how it goes out (display, keys, payloads to couriers).
+
+Three consequences:
+
+1. **Parse at the boundary.** Raw input (a request field, a form value, a console argument, a job payload, a module's return value, an external API response) is turned into a value object or a refusal **at the point where it enters**. Code inside the core never receives a raw phone, email, price or date string.
+2. **Change state through one door.** A stock quantity, a price, a promotion's usage or a tracking number is changed only through its service. No direct `DB::table()` or repository write from anywhere else.
+3. **Format at the exit.** Money, phone numbers and dates are shown through their formatter, never with `number_format()`, `/100` or a hand-written date format in a view.
+
+---
+
+## 2. The four kinds of owner
+
+| Kind | What it owns | Example | Who may create or call it |
+|---|---|---|---|
+| **Value object** | the shape of one value: valid or not, its normal form, its key | `PhoneNumber`, `EmailAddress`, `Money` | built only through its own factory (`::from()` / `::parse()`); immutable |
+| **Policy** | a business decision that needs data from the store | `SellabilityPolicy`, `PasswordPolicy`, `StaffPermissionPolicy` | called by services and boundaries; never re-implemented |
+| **Writer / adjuster** | one kind of state change, with its locks, audit and hooks | `StockAdjuster`, `PromotionWriter`, `OrderTrackingRecorder` | the ONLY code that writes that state |
+| **Formatter** | how a value is shown or sent out | `PriceFormatter`, store-time display | views, mails, PDFs, API resources |
+
+### 2.1 How a value object is built
+
+Every value object offers the same three entry points, so the form, the API and the domain run the **same code**:
+
+```php
+PhoneNumber::from(string $raw, ?CountryCode $country): PhoneNumber   // throws InvalidValue with a stable code
+PhoneNumber::tryFrom(string $raw, ?CountryCode $country): ?PhoneNumber
+PhoneNumber::rule(?CountryCode $country): ValidationRule              // for FormRequest and Filament; calls from() inside
+```
+
+- `rule()` never has its own regex. It calls `from()` and turns the error code into a message.
+- The constructor is private. There is no other way to get the object.
+- The object carries its normal form (`->e164()`), its key (`->key()`) and nothing that can change.
+
+### 2.2 Errors and messages
+
+- A value object or policy refuses with a **stable error code** (`phone.needs_country`, `stock.changed_meanwhile`), never with a finished sentence.
+- The boundary turns the code into text from the language files:
+  - pages use «ти»;
+  - API answers and mails use «Вие».
+- One code, one message in each register. A module adds its own codes under `modules.<code>.*`.
+
+---
+
+## 3. The registry
+
+One line per rule. **Status** says whether the owner is in force today or arrives with a later package.
+
+### 3.1 Values
+
+| Value | Owner | Status | Forbidden elsewhere |
+|---|---|---|---|
+| Phone number + its identity key | `PhoneNumber` (built through `PhoneNumbers::parse`); one `key()` | planned, VAL-3. Today: `PhoneNumbers::parse/e164` is canonical, but two key builders exist (`IdentityKeys::phone`, `PhoneNumbers::identityKey`) | `IdentityKeys::phone(`; any `preg_replace('/\D` on a phone; storing a phone that did not come from `PhoneNumber` |
+| A legacy phone that cannot be parsed | `UnverifiedPhone`, with its own key | planned, VAL-3 | mixing it silently with `PhoneNumber` |
+| Email | `EmailAddress`: trim + lower-case, max 254, one validator | planned, VAL-3. Today: `IdentityKeys::email` for the key, but three different validators | `strtolower(` / `mb_strtolower(trim(` on an email; Laravel's bare `email` rule; `filter_var(..., FILTER_VALIDATE_EMAIL)` |
+| Postcode | `PostalCode(country)` through `BgPostcodes` | planned, VAL-3. Today: only the checkout checks the format | a postcode regex outside it |
+| Country code | `KnownCountryCode::normalize` → `CountryCode` | exists (rule); VO planned, VAL-3 | `strtoupper(` on a country |
+| Money | `Money` + `Currency`; parsing admin input through `MoneyInput` | exists. Planned (VAL-2): `Money` across the courier and shipment boundary, with an upper bound | `float` for money; `number_format(` with `/ 100`; a raw `*_minor` int crossing a package boundary |
+| Percent | `BasisPoints` + one `Rounding` policy | planned, VAL-4 | percent maths outside it |
+| Quantity | `Quantity` (integer, 1 … the configured maximum) | planned, VAL-4. Today: the cart caps at 99, but the guest-cart merge and order editing do not | a quantity check outside it |
+| Date and time typed by a person | `App\Support\StoreDateTime::parse(text)` → a UTC instant. Text without an offset is read in the store's time zone; ISO 8601 text with an offset keeps it. Dates after 2038-01-19 03:14:07 UTC are a validation message (`fitsTimestamp()`). A store date-time picker is pinned with `->timezone(StoreDateTime::pickerTimezone())` and filled with `StoreDateTime::toStoreText()` | in force (VAL-1): price lists, promotions (form and API), the top-bar banner. Planned, VAL-4: the date pickers outside the writers — the refund `paid_out_at` (not pinned, read as UTC) | `new DateTimeImmutable($input)` / `Carbon::parse($input)` on request or form data; a store date-time picker without `pickerTimezone()` |
+| Courier code | `CarrierCode`, built only through `CourierDirectory::canonicalCode` | exists (function); VO planned, VAL-2 | a string literal `'boxnow'`, `'econt'` or `'speedy'` in a comparison outside `CourierDirectory` and the courier packages |
+| Tracking number | `TrackingNumber`: one length limit and one pattern | planned, VAL-2. Today four different limits | a length or pattern check outside it |
+| Free text from a person | the `PlainText` / `PlainMultilineText` rules plus a maximum length | exists; missing on order notes and refund reasons (VAL-4) | a text field that writes to the database without both |
+| HTML from a person or a module | `DescriptionSanitizer`, `HtmlBlockSanitizer`, mail `HtmlSanitizer` | exists; the module panel is printed unsanitised (VAL-2) | `{!! !!}` on anything that did not pass a sanitiser |
+
+### 3.2 Decisions
+
+| Decision | Owner | Status |
+|---|---|---|
+| Can this be sold, shown, counted as available | `SellabilityPolicy`, with one explicit mode per caller (storefront, cart, admin search, sort price) | planned, VAL-4. Today `PurchasableVariations` for selling, and separate copies for visibility |
+| Is this on sale | `PriceQuote::isOnSale(regular, final)`: the final unit price is lower than the regular price. Checkout and the order editor (`exclude_sale_items`) and `PriceQuote::isDiscounted()` use it | in force (VAL-1) |
+| Is a price allowed | `EasyCo\Pricing\RestrictedPriceWriteGuard` (sale < regular, including the product-level regular a variation falls back to), called by `ProductPricingAndStock` before every price write; ≥ 0.01 in the same write and in the product forms (`ProductResource::MIN_PRICE`, `saleBelowRegularRule()`) | in force (VAL-1). No API writes prices today |
+| Is a promo code valid, and are its limits reached | `PromotionValidator` (soft check), `PromotionRedeemer::redeemAtomically()` (the final check under the lock). Counts that decide are locking reads. A code an order already carries (`validate(..., keptOnOrder: true)`, the order editor) is not re-checked for being active, its dates or its usage limits; its minimum and maximum spend are, and crossing one removes the discount (`OrderEditor::keptCodeRemovedByEdit()` announces it) | exists; limits fixed in SEC-5b; «new customers only» under the lock in VAL-1; the kept code in VAL-1 / VAL-1.1 |
+| Who is «the same customer» | `PromotionCustomerHistory` (the account, the email key, the phone key); its locking reads `redemptionsForShare()` and `hasPreviousOrdersForShare()` lock only that customer's rows — one index lookup per identity | exists; the lookups in VAL-1.1 (`tests/Feature/Concurrency/CustomerLockScopeTest`) |
+| Password strength | `PasswordPolicy` (customers, 8+); the same policy with 12+ for staff | staff in STAFF-fix-1 |
+| May this staff member do this | `StaffPermissionPolicy`, `RefundPermissionPolicy`, `PaymentReconcilePolicy`; fail-closed; checked inside the service, not only in the UI | exists; services that still trust the caller are fixed in SEC-5c/5d/5e |
+| Isolation and locks | sessions at READ COMMITTED; `RepeatableRead::transaction` where gap locks are needed | exists (SEC-5b), with an architecture test |
+
+### 3.3 State changes
+
+| State | The only door | Status |
+|---|---|---|
+| Stock quantity | SET: `App\Services\StockAdjuster` — `setIfUnchanged(expected, new)` for the admin forms and the API with `expected_quantity`, `set()` for a source of truth (the API without it, a product being created). ± CHANGE: the atomic `StockLevelRepository::increase()` / `decrease()`, for sales, returns and order edits | in force (VAL-1; `delta()` removed in VAL-1.1) |
+| Promotion redemption | `PromotionRedeemer` | exists |
+| Price lists, promotions | `PriceListWriter`, `PromotionWriter` (the promotion API goes through the writer too) | the API bypass is fixed in VAL-4 |
+| Order data | the order aggregate and its repository (`edit_revision` bump, events) | raw `DB::table('orders')` writes are removed or whitelisted in VAL-4 |
+| Tracking number on an order | `OrderTrackingRecorder`, with a permission check and the `TrackingNumber` rule for every source | `OrderTrackingRecorder` exists; the permission check and `TrackingNumber` planned, VAL-2 |
+| A shipment created from a module's draft | `ShipmentService`, which runs `ShipmentDraftVerifier` (order id, courier, cash on delivery, phone) | `ShipmentService` exists; `ShipmentDraftVerifier` planned, VAL-2 |
+| Site settings | core settings through their own service; a module writes only `modules.<code>.*` through `ModuleSettings` | VAL-2 |
+
+### 3.4 Output
+
+| Output | Owner | Status |
+|---|---|---|
+| A price shown to a person | `App\Services\PriceDisplayFormatter` (symbol and position from the site settings); views use `App\Storefront\Support\PriceFormatter`, which calls it for minor units; `Money::decimalValue` | exists; the voucher block's `/100` is fixed in VAL-4 |
+| A date shown to a person | the store zone: `StoreDateTime::toStoreText()` (form fields), `StoreDateTime::toLabelledStoreText()` («01.01.2031 12:00 (Europe/Sofia)», the activity log) | exists for Filament; forms and the promotion audit in VAL-1 / VAL-1.1; a shared helper for views and mails is still planned |
+| A phone sent to a courier | `PhoneNumber->e164()` | VAL-2/3 |
+| Personal data passed to a module view | only what the module needs; no phone or email in panel data | VAL-2 |
+
+---
+
+## 4. Where data enters, and what each entry must do
+
+| Entry | Must |
+|---|---|
+| Storefront and `/api` requests | validate with the owners' `rule()`, build the value objects in the controller or FormRequest, pass only value objects to services |
+| Filament forms and Livewire actions | the same `rule()` in the form schema; a form never has its own regex or limit. Form values that feed a state change (stock, price) go through the writer, with the value the form loaded when it matters |
+| Console commands and jobs | build value objects from arguments and payloads; refuse with a clear message and exit code 1 |
+| Hook filters (a value a listener returns) | the core validates the returned value with the same owner as the original. A filter can never remove core data (GDPR export sections, media usage) |
+| Hook actions | listeners receive read-only data or a copy. They change state only through the doors in §3.3 |
+| A module's draft or response (courier gateway, rate provider, pickup catalogue) | the core verifies it against the order and the owners before anything is stored |
+| Responses from external APIs | parsed into value objects; a value outside the limits is a logged, handled error, never an uncaught exception after the external side has already acted |
+
+---
+
+## 5. For module and extension developers
+
+**You must:**
+- Use the owners in §3 for every value, decision and state change. If the owner is not in the module API list (`module-api.md`), ask for it to be added. Do not copy it.
+- Write your own settings only through `ModuleSettings` (your `modules.<code>.*` keys).
+- Return value objects from your drafts and providers (`Money`, `PhoneNumber`, `CarrierCode`, `TrackingNumber`).
+- Add your own rules the same way: a value object or policy in your module, with `from()` / `rule()` and stable error codes.
+
+**You must not:**
+- Write a regex, length limit or normal form for a value that already has an owner.
+- Write to core tables directly, or call a core class that is not in the module API list.
+- Print HTML that has not passed a sanitiser.
+- Trust any amount, phone or order id that came from the browser.
+
+**The core checks you anyway.** Whatever a module returns goes through `ShipmentDraftVerifier`, the hook-return validators and the settings fence. A module that breaks a rule fails loudly; its result is not stored.
+
+**Check your module before release** (planned, VAL-2): `php artisan easyco:check-module <path>` runs the same static scans as the core's architecture tests on your code, plus the module contract tests.
+
+---
+
+## 6. How the rules are enforced
+
+Architecture tests in `tests/Unit/Architecture/` scan `app/` and `packages/EasyCo/*/src` and fail the build when a bypass appears. Each one names the file and line.
+
+| Test | Forbids | Status |
+|---|---|---|
+| `RepeatableReadCallersTest` | a gap-lock method called inside a plain transaction | in force |
+| `StockWriteCallersTest` | a stock write (`StockLevelRepository::save()` / `setIfQuantityIs()`, `StockLevel::setQuantity()`, a raw write on `stock_levels`) outside `StockAdjuster` and the atomic repository methods | in force (VAL-1) |
+| `StoreDateTimeParsingTest` | `new DateTimeImmutable($` / `Carbon::parse(` on input in `app/Services/*Writer.php` and `app/Http` | in force (VAL-1) |
+| date pickers | a store date-time picker (`DateTimePicker`) not pinned with `StoreDateTime::pickerTimezone()` | planned, VAL-4 |
+| courier and module boundary | courier-code literals; unescaped module HTML; unvalidated hook returns | VAL-2 |
+| phone and email | `IdentityKeys::phone(`; hand-made phone or email normalisation | VAL-3 |
+| raw writes | `DB::table('orders' / 'stock_levels' / 'promotion_redemptions')` writes outside a whitelist | VAL-4 |
+| views | `number_format(` with `/ 100` | VAL-4 |
+| text fields | an order text field without PlainText and a maximum length | VAL-4 |
+| passwords | a password field without the shared policy | STAFF-fix-1 |
+
+Every architecture test also pins the list of allowed call sites. A new call site fails the test until someone looks at it and adds it on purpose.
+
+---
+
+## 7. Adding a new rule
+
+1. Look in §3. If the rule has an owner, use it.
+2. If it does not: write the value object, policy or writer in the right package, with `from()` / `rule()` and stable error codes.
+3. Add a line to §3 in the same change.
+4. Add, or extend, the architecture test that forbids the bypass.
+5. Add the messages in both registers to the language files.
+
+## 8. Review checklist
+
+Every review of a change that touches input, money, stock, limits or output asks:
+- Does this rule already have an owner? Is it used?
+- Where else in the code is the same rule? Do they agree?
+- Can this be reached by another path (API, admin, module, console, job) that skips the check?
+- Do the tests cover two sessions at once, where money or stock is decided, and the store's time zone, where dates are typed?
+
+---
+
+## 9. Open points
+
+- **Where shared value objects live** (`PhoneNumber`, `EmailAddress`, `CountryCode`): a core package that modules may depend on and that is listed in `module-api.md`. Decided in VAL-3.
+- **Rounding:** one policy for percent maths (per unit vs on the summed base; half-up vs floor for refunds). Decided in VAL-4 with the owner, with examples.
+- Each VAL package updates the status column of §3 and §6 as part of its own change.

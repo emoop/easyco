@@ -19,6 +19,7 @@ use App\Services\VariationAxisRestructure;
 use App\Services\VariationDeletionImpact;
 use App\Services\VariationDeletionRefusalMessage;
 use App\Services\ProductPricingAndStock;
+use App\Services\StockAdjuster;
 use App\Settings\Contracts\SiteSettingsRepository;
 use EasyCo\Catalog\Contracts\ProductCategoryRepository;
 use EasyCo\Catalog\Contracts\ProductRepository;
@@ -92,6 +93,7 @@ use Filament\Support\Exceptions\Halt;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
+use Livewire\Attributes\Locked;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use RuntimeException;
 
@@ -267,6 +269,16 @@ class EditVariableProduct extends EditRecord
      * apply() derives itself.
      */
     public ?string $axesPlanFingerprint = null;
+
+    /**
+     * VAL-1: variation id => the stock quantity its row was FILLED with (server-side; #[Locked]). On save an unchanged row writes no
+     * stock and a changed one is a compare-and-swap against this number (StockAdjuster::setIfUnchanged()). Refilled with the rows
+     * (existingVariationRows(), also after every successful save); moved to the quantity found when a swap is refused.
+     *
+     * @var array<string, int>
+     */
+    #[Locked]
+    public array $loadedStockQuantities = [];
 
     /**
      * Filament/Livewire hydration hook: runs at the start of every request after
@@ -1176,7 +1188,8 @@ class EditVariableProduct extends EditRecord
             TextInput::make('product_regular_price')
                 ->label(__('products.fields.regular_price'))
                 ->numeric()
-                ->minValue(0)
+                ->minValue(ProductResource::MIN_PRICE)
+                ->validationMessages(['min' => __('products.price.min')])
                 ->step(0.01)
                 ->visible(fn (Get $get): bool => (bool) $get('edit_all'))
                 // See this method's own docblock: without this, hiding
@@ -1188,7 +1201,10 @@ class EditVariableProduct extends EditRecord
             TextInput::make('product_sale_price')
                 ->label(__('products.fields.sale_price'))
                 ->numeric()
-                ->minValue(0)
+                ->minValue(ProductResource::MIN_PRICE)
+                ->validationMessages(['min' => __('products.price.min')])
+                // VAL-1: below the product's own regular price
+                ->rule(ProductResource::saleBelowRegularRule(static fn (Get $get): mixed => $get('product_regular_price')))
                 ->step(0.01)
                 ->visible(fn (Get $get): bool => (bool) $get('edit_all'))
                 ->dehydratedWhenHidden()
@@ -1258,6 +1274,7 @@ class EditVariableProduct extends EditRecord
                 ->numeric()
                 ->integer()
                 ->minValue(0)
+                ->maxValue(\App\Services\StockAdjuster::MAX_QUANTITY)
                 ->dehydrated(false)
                 ->visible(fn (Get $get): bool => (bool) $get('edit_all'))
                 ->disabled(fn (): bool => ! ProductResource::staffHasPermission(Permission::PRODUCT_MANAGE))
@@ -1556,25 +1573,40 @@ class EditVariableProduct extends EditRecord
                         ->visible(fn (): bool => ProductResource::staffHasPermission(Permission::COST_VIEW))
                         ->disabled(fn (): bool => ! ProductResource::staffHasPermission(Permission::COST_MANAGE))
                         ->extraInputAttributes(['style' => 'color: #9ca3af;']),
+                    // VAL-1: blank is a field error, never a silent 0; the ceiling is the column's width (see ProductResource's own field)
                     TextInput::make('stock_quantity')
                         ->label(__('products.fields.stock_quantity'))
                         ->numeric()
                         ->integer()
                         ->minValue(0)
+                        ->maxValue(\App\Services\StockAdjuster::MAX_QUANTITY)
+                        ->required()
+                        ->validationMessages(['required' => __('products.stock.required')])
                         ->disabled(fn (): bool => ! ProductResource::staffHasPermission(Permission::PRODUCT_MANAGE)),
                     // MEAS-1: whole grams, empty = unknown (never shown on the storefront)
                     ProductResource::weightGramsInput(),
+                    // VAL-1: at least 0.01, and the sale price that applies to the row below the regular that applies to it — the
+                    // row's own, or the product's when the row has none (or its overrides are being cleared)
                     TextInput::make('regular_price')
                         ->label(__('products.fields.regular_price'))
                         ->numeric()
-                        ->minValue(0)
+                        ->minValue(ProductResource::MIN_PRICE)
+                        ->validationMessages(['min' => __('products.price.min')])
+                        ->rule(ProductResource::regularAboveSaleRule(static fn (Get $get): mixed => $get('../../clear_regular_price_overrides')
+                            || (! $get('../../clear_sale_price_overrides') && filled($get('sale_price'))) ? null : $get('../../product_sale_price')))
                         ->step(0.01)
                         ->disabled(fn (): bool => ! ProductResource::staffHasPermission(Permission::PRICE_MANAGE))
                         ->placeholder(fn (Get $get): ?string => $get('regular_price_placeholder')),
                     TextInput::make('sale_price')
                         ->label(__('products.fields.sale_price'))
                         ->numeric()
-                        ->minValue(0)
+                        ->minValue(ProductResource::MIN_PRICE)
+                        ->validationMessages(['min' => __('products.price.min')])
+                        ->rule(ProductResource::saleBelowRegularRule(static fn (Get $get): mixed => match (true) {
+                            (bool) $get('../../clear_sale_price_overrides') => null,
+                            (bool) $get('../../clear_regular_price_overrides') || blank($get('regular_price')) => $get('../../product_regular_price'),
+                            default => $get('regular_price'),
+                        }))
                         ->step(0.01)
                         ->disabled(fn (): bool => ! ProductResource::staffHasPermission(Permission::PRICE_MANAGE))
                         ->placeholder(fn (Get $get): ?string => $get('sale_price_placeholder')),
@@ -2102,7 +2134,7 @@ class EditVariableProduct extends EditRecord
                 'was_active' => $variation->status() === VariationStatus::ACTIVE,
                 'is_visible' => $variation->isVisible(),
                 'cost' => $pricingAndStock->costDisplay($variation->id()),
-                'stock_quantity' => $pricingAndStock->stockQuantity($variation->id()),
+                'stock_quantity' => $this->loadedStockQuantities[(string) $variation->id()] = $pricingAndStock->stockQuantity($variation->id()),
                 'weight_grams' => $variation->weightGrams(),
                 'regular_price' => $pricingAndStock->regularPriceDisplay($variation->id()),
                 'sale_price' => $pricingAndStock->salePriceDisplay($variation->id()),
@@ -2175,13 +2207,21 @@ class EditVariableProduct extends EditRecord
             $storedCodes[(string) $variation->id()] = $variation->shippingClass();
         }
 
-        $saved = DB::transaction(function () use ($record, $data): Model {
-            $saved = $this->updateProduct($record, $data);
-            // P4b: the texts of the «Информация» tab, saved with the product (the same transaction)
-            \App\Storefront\Sections\SectionTexts::save((int) $record->getKey(), is_array($data['section_texts'] ?? null) ? $data['section_texts'] : [], \App\Storefront\Sections\SectionTexts::formKeys(), is_array($data['section_shown'] ?? null) ? $data['section_shown'] : [], \App\Storefront\Sections\SectionTexts::switchKeys());
+        try {
+            $saved = DB::transaction(function () use ($record, $data): Model {
+                $saved = $this->updateProduct($record, $data);
+                // P4b: the texts of the «Информация» tab, saved with the product (the same transaction)
+                \App\Storefront\Sections\SectionTexts::save((int) $record->getKey(), is_array($data['section_texts'] ?? null) ? $data['section_texts'] : [], \App\Storefront\Sections\SectionTexts::formKeys(), is_array($data['section_shown'] ?? null) ? $data['section_shown'] : [], \App\Storefront\Sections\SectionTexts::switchKeys());
 
-            return $saved;
-        });
+                return $saved;
+            });
+        } catch (\EasyCo\Pricing\Exceptions\RestrictedPriceExceedsRegularException) {
+            // VAL-1: the write-time guard refused a sale price not below its regular one (the form's own rules stop this first; this
+            // is a submission that got past them). The transaction above has rolled back: nothing is saved.
+            Notification::make()->title(__('products.price.not_saved'))->danger()->send();
+
+            throw new Halt;
+        }
 
         // After the commit: ShippingClassAssigner is its own write per variation (one audit entry and one hook each).
         foreach ($data['existing_variations'] ?? [] as $row) {
@@ -3408,14 +3448,29 @@ class EditVariableProduct extends EditRecord
     {
         $pricingAndStock = app(ProductPricingAndStock::class);
 
-        $variationIds = array_map(fn (Variation $variation): string => (string) $variation->id(), $variations);
-        $validVariationIds = array_flip($variationIds);
+        $skus = [];
+        foreach ($variations as $variation) {
+            $skus[(string) $variation->id()] = (string) $variation->sku();
+        }
+        $validVariationIds = $skus;
+        $stockRefusals = [];
 
         foreach ($rows as $row) {
             $variationId = (string) ($row['variation_id'] ?? '');
 
             if (! isset($validVariationIds[$variationId])) {
                 continue;
+            }
+
+            // VAL-1: the stock FIRST, as a compare-and-swap against what the row was filled with (see writeStockIfUnchanged()).
+            if (ProductResource::staffHasPermission(Permission::PRODUCT_MANAGE) && array_key_exists('stock_quantity', $row)) {
+                $refusal = $this->writeStockIfUnchanged($variationId, (int) $row['stock_quantity'], $logger, $productId, $skus[$variationId]);
+
+                if ($refusal !== null) {
+                    $stockRefusals[] = $refusal;
+
+                    continue;
+                }
             }
 
             if (ProductResource::staffHasPermission(Permission::COST_MANAGE)) {
@@ -3425,16 +3480,6 @@ class EditVariableProduct extends EditRecord
                 if ($newCost !== null && $currentCost !== $newCost) {
                     $logger->logFieldChanged('product', $productId, "variation[{$variationId}].cost", $currentCost, $newCost);
                     $pricingAndStock->writeCost($variationId, $newCost);
-                }
-            }
-
-            if (ProductResource::staffHasPermission(Permission::PRODUCT_MANAGE)) {
-                $currentStock = $pricingAndStock->stockQuantity($variationId);
-                $newStock = (int) ($row['stock_quantity'] ?? 0);
-
-                if ($currentStock !== $newStock) {
-                    $logger->logFieldChanged('product', $productId, "variation[{$variationId}].stock_quantity", (string) $currentStock, (string) $newStock);
-                    $pricingAndStock->writeStockQuantity($variationId, $newStock);
                 }
             }
 
@@ -3464,6 +3509,40 @@ class EditVariableProduct extends EditRecord
                 }
             }
         }
+
+        // VAL-1: a stock that moved while the page was open stops the WHOLE save (rolled back, like every other refusal of this page);
+        // the admin is told each current quantity and the form keeps everything that was typed.
+        if ($stockRefusals !== []) {
+            Notification::make()->title(implode(' ', $stockRefusals))->warning()->persistent()->send();
+
+            throw (new Halt)->rollBackDatabaseTransaction();
+        }
+    }
+
+    /**
+     * VAL-1 (VAL-0 #2): the row's stock as FILLED writes nothing; a changed one is a compare-and-swap against the filled quantity.
+     * Returns the plain refusal line when the stock moved meanwhile (a checkout, the API, another admin) — nothing is written then,
+     * and the row's remembered quantity becomes the one found, so a second save is a swap against it.
+     */
+    private function writeStockIfUnchanged(string $variationId, int $newStock, ActivityLogger $logger, string $productId, string $sku): ?string
+    {
+        $loaded = $this->loadedStockQuantities[$variationId] ?? app(ProductPricingAndStock::class)->stockQuantity($variationId);
+
+        if ($newStock === $loaded) {
+            return null;
+        }
+
+        $swap = app(StockAdjuster::class)->setIfUnchanged($variationId, $loaded, $newStock);
+
+        if (! $swap->swapped) {
+            $this->loadedStockQuantities[$variationId] = $swap->current;
+
+            return (string) __('products.stock.changed', ['variation' => $sku, 'current' => $swap->current]);
+        }
+
+        $logger->logFieldChanged('product', $productId, "variation[{$variationId}].stock_quantity", (string) $loaded, (string) $newStock);
+
+        return null;
     }
 
     /**

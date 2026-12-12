@@ -116,6 +116,13 @@ packages/EasyCo/documents/{domain}-domain-design.md before working in it.
     NEVER call Hook:: directly — only app/ layer code does. Add new hooks
     to the Hook Reference table in the same commit.
 
+11. **Before writing any validation, normalisation, limit, or state change
+    for money, stock, prices, promotions, phones, emails, dates, courier
+    codes or tracking numbers, look it up in
+    packages/EasyCo/documents/validation-architecture.md §3. If it has an
+    owner, call the owner; never write the check again. A new rule gets an
+    owner, a line in §3 and an architecture test in the same change.**
+
 ## Working relationship / expected behavior
 
 - **Scope discipline: do NOT expand scope beyond what was explicitly

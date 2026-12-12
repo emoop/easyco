@@ -121,13 +121,14 @@ class OrderEditorTest extends TestCase
         $this->variation('D', '15.00');
     }
 
-    private function promotion(string $code, int $basisPoints = 1000, ?int $minimumSpendMinor = null): Promotion
+    private function promotion(string $code, int $basisPoints = 1000, ?int $minimumSpendMinor = null, ?int $maximumSpendMinor = null): Promotion
     {
         $promotion = Promotion::create(
             code: $code,
             discountType: PromotionDiscountType::PERCENTAGE,
             percentageBasisPoints: $basisPoints,
             minimumSpend: $minimumSpendMinor !== null ? $this->money($minimumSpendMinor) : null,
+            maximumSpend: $maximumSpendMinor !== null ? $this->money($maximumSpendMinor) : null,
         );
         app(PromotionRepository::class)->save($promotion);
 
@@ -566,29 +567,140 @@ class OrderEditorTest extends TestCase
         $this->assertSame(['A' => [2, 1500]], $this->state($order->id()));
     }
 
-    public function test_an_edit_that_invalidates_the_code_is_refused_unless_the_code_is_removed(): void
+    /**
+     * VAL-1 point 5 (owner decision; it REPLACES the earlier "an edit that invalidates the kept code is refused"): the minimum spend of a
+     * code the order already carries IS still checked, and an edit that takes the order below it REMOVES the discount — the code leaves
+     * the order and its redemption is released. keptCodeRemovedByEdit() answers it first, for the dialog's line before saving.
+     */
+    public function test_an_edit_below_the_kept_codes_minimum_spend_removes_its_discount(): void
     {
         $promotion = $this->promotion('MIN30', 1000, minimumSpendMinor: 3000);
         $order = $this->place(['A' => 2, 'B' => 3], 'MIN30');
-        $lineB = $this->lineFor($order->id(), 'B');
+        $changes = [['change' => 'remove', 'originatingLine' => $this->lineFor($order->id(), 'B')]];
+
+        $removed = app(OrderEditor::class)->keptCodeRemovedByEdit($order->id(), $changes, OrderPromotionCodeChange::unchanged());
+        $this->assertSame('min30', $removed['code'] ?? null, 'the dialog is told before saving');
+        $this->assertSame('minimum', $removed['limit']);
+        $this->assertSame(3000, $removed['amount']->minorValue());
+        $this->assertSame(1, app(PromotionRedemptionRepository::class)->countForPromotion($promotion->id()), 'asking writes nothing');
+
+        $this->edit($order, $changes);
+
+        $this->assertSame(['subtotal' => 2000, 'discount' => 0, 'total' => 2000, 'revision' => 1, 'code' => null], $this->orderRow($order->id()));
+        $this->assertSame(['A' => [2, 2000]], $this->state($order->id()), 'no share of the removed discount is left on the line');
+        $this->assertSame(0, app(PromotionRedemptionRepository::class)->countForPromotion($promotion->id()), 'the redemption was released');
+        $this->assertSame(2000, (int) $this->payments($order->id())[1]->amount_minor, 'the payment followed the new total');
+    }
+
+    public function test_an_edit_that_stays_above_the_kept_codes_minimum_spend_keeps_it(): void
+    {
+        $this->promotion('MIN30', 1000, minimumSpendMinor: 3000);
+        $order = $this->place(['A' => 2, 'B' => 3], 'MIN30');
+        $changes = [$this->addChange('C', 1)];
+
+        $this->assertNull(app(OrderEditor::class)->keptCodeRemovedByEdit($order->id(), $changes, OrderPromotionCodeChange::unchanged()));
+
+        $this->edit($order, $changes);
+        $this->assertSame('min30', $this->orderRow($order->id())['code']);
+        $this->assertSame(430, $this->orderRow($order->id())['discount']);
+    }
+
+    /**
+     * VAL-1.1 point 2 (owner decision): the maximum spend works like the minimum — an edit that takes the order ABOVE the kept code's
+     * maximum removes its discount (code off the order, redemption released), and keptCodeRemovedByEdit() says so first.
+     */
+    public function test_an_edit_above_the_kept_codes_maximum_spend_removes_its_discount(): void
+    {
+        $promotion = $this->promotion('MAX40', 1000, maximumSpendMinor: 4000);
+        $order = $this->place(['A' => 2, 'B' => 3], 'MAX40');
+        $changes = [$this->addChange('C', 1)];
+
+        $removed = app(OrderEditor::class)->keptCodeRemovedByEdit($order->id(), $changes, OrderPromotionCodeChange::unchanged());
+        $this->assertSame(['code' => 'max40', 'limit' => 'maximum', 'amount' => 4000], $removed === null ? null : ['code' => $removed['code'], 'limit' => $removed['limit'], 'amount' => $removed['amount']->minorValue()], 'the dialog is told before saving');
+        $this->assertSame(1, app(PromotionRedemptionRepository::class)->countForPromotion($promotion->id()), 'asking writes nothing');
+
+        $this->edit($order, $changes);
+
+        $this->assertSame(['subtotal' => 4300, 'discount' => 0, 'total' => 4300, 'revision' => 1, 'code' => null], $this->orderRow($order->id()));
+        $this->assertSame(0, app(PromotionRedemptionRepository::class)->countForPromotion($promotion->id()), 'the redemption was released');
+    }
+
+    public function test_an_edit_that_stays_below_the_kept_codes_maximum_spend_keeps_it(): void
+    {
+        $this->promotion('MAX40', 1000, maximumSpendMinor: 4000);
+        $order = $this->place(['A' => 2, 'B' => 3], 'MAX40');
+        $changes = [['change' => 'remove', 'originatingLine' => $this->lineFor($order->id(), 'B')]];
+
+        $this->assertNull(app(OrderEditor::class)->keptCodeRemovedByEdit($order->id(), $changes, OrderPromotionCodeChange::unchanged()));
+
+        $this->edit($order, $changes);
+        $this->assertSame(['subtotal' => 2000, 'discount' => 200, 'total' => 1800, 'revision' => 1, 'code' => 'max40'], $this->orderRow($order->id()));
+    }
+
+    /** VAL-1.1 point 2 (owner decision): a code the order already carries is not refused for being inactive now — like its dates. */
+    public function test_a_kept_code_that_was_deactivated_since_placement_still_applies_to_the_edited_lines(): void
+    {
+        $this->promotion('PAUSED', 1000);
+        $order = $this->place(['A' => 2, 'B' => 3], 'PAUSED');
+
+        DB::table('promotions')->where('code', 'paused')->update(['status' => 'inactive']);
+        $this->edit($order, [['change' => 'remove', 'originatingLine' => $this->lineFor($order->id(), 'B')]]);
+
+        $this->assertSame(['subtotal' => 2000, 'discount' => 200, 'total' => 1800, 'revision' => 1, 'code' => 'paused'], $this->orderRow($order->id()));
+    }
+
+    /** VAL-1 point 5 (owner decision): a code the order already carries is not re-checked for its dates — it was valid at placement. */
+    public function test_a_kept_code_that_expired_or_is_not_yet_valid_since_placement_still_applies_to_the_edited_lines(): void
+    {
+        $this->promotion('LATE', 1000);
+        $order = $this->place(['A' => 2, 'B' => 3], 'LATE');
+
+        DB::table('promotions')->where('code', 'late')->update(['valid_until' => '2020-01-01 00:00:00']);
+        $this->edit($order, [['change' => 'remove', 'originatingLine' => $this->lineFor($order->id(), 'B')]]);
+        $this->assertSame(['subtotal' => 2000, 'discount' => 200, 'total' => 1800, 'revision' => 1, 'code' => 'late'], $this->orderRow($order->id()));
+
+        DB::table('promotions')->where('code', 'late')->update(['valid_until' => null, 'valid_from' => '2037-01-01 00:00:00']);
+        $this->edit($order, [$this->addChange('C', 1)]);
+        $this->assertSame(['subtotal' => 2800, 'discount' => 280, 'total' => 2520, 'revision' => 2, 'code' => 'late'], $this->orderRow($order->id()));
+    }
+
+    /** VAL-1 point 5: nor for its usage limits — this order's own use is the one a recount would find. */
+    public function test_a_kept_code_whose_usage_limit_is_now_used_up_still_applies_to_the_edited_lines(): void
+    {
+        $promotion = Promotion::create(code: 'ONCE', discountType: PromotionDiscountType::PERCENTAGE, percentageBasisPoints: 1000, usageLimitTotal: 1, usageLimitPerCustomer: 1);
+        app(PromotionRepository::class)->save($promotion);
+        $order = $this->place(['A' => 2, 'B' => 3], 'ONCE');
+
+        $this->edit($order, [['change' => 'remove', 'originatingLine' => $this->lineFor($order->id(), 'B')]]);
+
+        $this->assertSame(['subtotal' => 2000, 'discount' => 200, 'total' => 1800, 'revision' => 1, 'code' => 'once'], $this->orderRow($order->id()));
+        $this->assertSame(1, app(PromotionRedemptionRepository::class)->countForPromotion($promotion->id()));
+    }
+
+    /** VAL-1 point 5, VAL-1.1 point 2: a NEW code set in an edit is checked fully — dates, limits, being active, the maximum spend. */
+    public function test_a_new_code_set_in_an_edit_is_checked_for_dates_and_limits(): void
+    {
+        $this->promotion('OFF', 1000);
+        DB::table('promotions')->where('code', 'off')->update(['status' => 'inactive']);
+        $this->promotion('MAX40', 1000, maximumSpendMinor: 4000);
+        $expired = Promotion::create(code: 'GONE', discountType: PromotionDiscountType::PERCENTAGE, percentageBasisPoints: 1000, validUntil: new DateTimeImmutable('2020-01-01'));
+        app(PromotionRepository::class)->save($expired);
+        $usedUp = Promotion::create(code: 'TAKEN', discountType: PromotionDiscountType::PERCENTAGE, percentageBasisPoints: 1000, usageLimitTotal: 1);
+        app(PromotionRepository::class)->save($usedUp);
+        $this->place(['A' => 1], 'TAKEN');
+        $order = $this->place();
         $before = $this->counts();
 
-        try {
-            $this->edit($order, [['change' => 'remove', 'originatingLine' => $lineB]]);
-            $this->fail('Dropping below the minimum spend must refuse the edit.');
-        } catch (PromotionNoLongerValidException $e) {
-            $this->assertStringContainsString('minimum_spend_not_met', $e->getMessage());
+        foreach (['GONE' => 'expired', 'TAKEN' => 'usage_limit_reached', 'OFF' => 'inactive', 'MAX40' => 'maximum_spend_exceeded'] as $code => $reason) {
+            try {
+                $this->edit($order, [$this->addChange('C', 1)], code: OrderPromotionCodeChange::set($code));
+                $this->fail("the new code {$code} was accepted");
+            } catch (PromotionNoLongerValidException $e) {
+                $this->assertSame($reason, $e->reason());
+            }
         }
 
         $this->assertSame($before, $this->counts(), 'nothing written');
-        $this->assertSame(20 - 3, $this->stock('B'));
-        $this->assertSame(1, app(PromotionRedemptionRepository::class)->countForPromotion($promotion->id()));
-
-        // The same edit, with the code explicitly removed in the same call.
-        $this->edit($order, [['change' => 'remove', 'originatingLine' => $lineB]], code: OrderPromotionCodeChange::removed());
-
-        $this->assertSame(['subtotal' => 2000, 'discount' => 0, 'total' => 2000, 'revision' => 1, 'code' => null], $this->orderRow($order->id()));
-        $this->assertSame(0, app(PromotionRedemptionRepository::class)->countForPromotion($promotion->id()), 'the redemption was released');
     }
 
     public function test_removing_a_code_releases_its_redemption_and_clears_the_discount(): void

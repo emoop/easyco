@@ -9,4 +9,6 @@ return [
     'promotion_code_invalid' => 'Кодът не е валиден.',
     // SEC-4a.1: POST /api/checkout/email-check from a signed-in customer or a visitor without a cart: no answer
     'email_check_refused' => 'Само гост с продукти в количката може да провери имейл.',
+    // VAL-1: PUT /api/variations/{id}/stock with expected_quantity, when the stock is no longer that number (409)
+    'stock' => ['changed' => 'Наличността вече е друга. Прочети текущата и опитай отново.'],
 ];

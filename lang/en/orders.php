@@ -709,6 +709,9 @@ return [
         'edit_discount' => 'Manual discount',
         'edit_invalid_discount' => 'Enter a discount such as 12.50.',
         'edit_promotion_code' => 'Promotion code',
+        // VAL-1: the one line the edit dialog shows BEFORE saving when the edit takes the order below the kept code's minimum spend
+        'edit_kept_code_removed' => 'With this change the order falls below the :minimum minimum spend of code :code — its discount will be removed.',
+        'edit_kept_code_over_maximum' => 'With this change the order goes over the :maximum maximum spend of code :code — its discount will be removed.',
         'edit_promotion_code_hint' => 'Leave as is to keep the code, type another code to replace it.',
         'edit_remove_promotion_code' => 'Remove the promotion code entirely',
         'edit_nothing_to_change' => 'Nothing was changed, so there is nothing to save.',

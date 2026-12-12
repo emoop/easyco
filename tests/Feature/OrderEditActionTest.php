@@ -142,13 +142,14 @@ class OrderEditActionTest extends TestCase
         $this->variations[$key] = $variationId;
     }
 
-    private function promotion(string $code, int $basisPoints = 1000, ?int $minimumSpendMinor = null): Promotion
+    private function promotion(string $code, int $basisPoints = 1000, ?int $minimumSpendMinor = null, ?int $maximumSpendMinor = null): Promotion
     {
         $promotion = Promotion::create(
             code: $code,
             discountType: PromotionDiscountType::PERCENTAGE,
             percentageBasisPoints: $basisPoints,
             minimumSpend: $minimumSpendMinor !== null ? Money::fromMinorUnits($minimumSpendMinor, 'EUR') : null,
+            maximumSpend: $maximumSpendMinor !== null ? Money::fromMinorUnits($maximumSpendMinor, 'EUR') : null,
         );
         app(PromotionRepository::class)->save($promotion);
 
@@ -706,24 +707,96 @@ class OrderEditActionTest extends TestCase
         $this->assertTrue($body === null || $body === __('orders.actions.edit_not_editable_status_body', ['id' => $order->id(), 'status' => __('orders.status_options.shipped')]), (string) $body);
     }
 
-    public function test_a_kept_code_that_the_edit_invalidates_is_refused_with_its_reason(): void
+    /**
+     * VAL-1 point 5 (owner decision; it REPLACES the earlier "a kept code the edit invalidates is refused"): the dialog says, in one plain
+     * line BEFORE saving, that the edit takes the order below the kept code's minimum spend; saving then removes the discount.
+     */
+    public function test_an_edit_below_the_kept_codes_minimum_spend_is_announced_before_saving_and_removes_the_discount(): void
+    {
+        $this->actingAsStaffRole('Administrator');
+        $this->promotion('min30', 1000, minimumSpendMinor: 3000);
+        $order = $this->place('min30');
+        $notice = __('orders.actions.edit_kept_code_removed', [
+            'code' => 'min30',
+            'minimum' => app(\App\Services\PriceDisplayFormatter::class)->format('30.00', \EasyCo\Pricing\Currency::of('EUR')),
+        ]);
+
+        $component = $this->mount($order);
+        $component->assertSchemaComponentHidden(self::KEPT_CODE_NOTICE);
+
+        $lines = $this->seeded($component)['lines'];
+        foreach ($lines as $key => $row) {
+            str_starts_with($row['product'], 'Beta') && $lines[$key]['quantity'] = 0;
+        }
+
+        $component->fillForm(['lines' => $lines])->assertSchemaComponentVisible(self::KEPT_CODE_NOTICE);
+        $this->assertSame($notice, $this->keptCodeNotice($component));
+        $this->assertSame(['Alpha Widget' => 2, 'Beta Widget' => 3], $this->currentQuantities($order), 'nothing saved yet');
+
+        $component->callMountedAction();
+
+        $this->assertSame(['Alpha Widget' => 2], $this->currentQuantities($order));
+        $this->assertNull($this->row($order->id())->applied_promotion_code);
+        $this->assertSame(0, (int) $this->row($order->id())->discount_minor);
+    }
+
+    /** VAL-1.1 point 2 (owner decision): above the kept code's maximum spend — the same, with its own plain line. */
+    public function test_an_edit_above_the_kept_codes_maximum_spend_is_announced_before_saving_and_removes_the_discount(): void
+    {
+        $this->actingAsStaffRole('Administrator');
+        $this->promotion('max40', 1000, maximumSpendMinor: 4000);
+        $order = $this->place('max40');
+        $notice = __('orders.actions.edit_kept_code_over_maximum', [
+            'code' => 'max40',
+            'maximum' => app(\App\Services\PriceDisplayFormatter::class)->format('40.00', \EasyCo\Pricing\Currency::of('EUR')),
+        ]);
+
+        $component = $this->mount($order);
+        $component->assertSchemaComponentHidden(self::KEPT_CODE_NOTICE);
+
+        // three more Alpha, through «add a product» (merged into the Alpha line): 50.00 + 15.00 = 65.00, over the 40.00 maximum
+        $component->fillForm(['add' => ['variation_id' => $this->variations['A'], 'quantity' => 3]])->assertSchemaComponentVisible(self::KEPT_CODE_NOTICE);
+        $this->assertSame($notice, $this->keptCodeNotice($component));
+        $this->assertSame(['Alpha Widget' => 2, 'Beta Widget' => 3], $this->currentQuantities($order), 'nothing saved yet');
+
+        $component->callMountedAction();
+
+        $this->assertSame(['Alpha Widget' => 5, 'Beta Widget' => 3], $this->currentQuantities($order));
+        $this->assertNull($this->row($order->id())->applied_promotion_code);
+        $this->assertSame(0, (int) $this->row($order->id())->discount_minor);
+    }
+
+    public function test_the_notice_is_not_shown_when_the_code_is_being_removed_or_replaced(): void
     {
         $this->actingAsStaffRole('Administrator');
         $this->promotion('min30', 1000, minimumSpendMinor: 3000);
         $order = $this->place('min30');
 
-        $this->submitLines($this->mount($order), ['Beta' => ['quantity' => 0]]);
+        $component = $this->mount($order);
+        $lines = $this->seeded($component)['lines'];
+        foreach ($lines as $key => $row) {
+            str_starts_with($row['product'], 'Beta') && $lines[$key]['quantity'] = 0;
+        }
 
-        $this->assertSame(
-            __('orders.actions.edit_promotion_invalid_body', ['code' => 'min30', 'reason' => __('orders.promotion_refusal_reasons.minimum_spend_not_met')]),
-            $this->lastNotificationBody(),
-        );
-        $this->assertSame(['Alpha Widget' => 2, 'Beta Widget' => 3], $this->currentQuantities($order));
+        $component->fillForm(['lines' => $lines])->assertSchemaComponentVisible(self::KEPT_CODE_NOTICE);
 
-        // The same edit with the removal toggle succeeds.
-        $this->submitLines($this->mount($order), ['Beta' => ['quantity' => 0]], ['remove_promotion_code' => true]);
-        $this->assertSame(['Alpha Widget' => 2], $this->currentQuantities($order));
-        $this->assertNull($this->row($order->id())->applied_promotion_code);
+        $component->fillForm(['lines' => $lines, 'remove_promotion_code' => true])
+            ->assertSchemaComponentHidden(self::KEPT_CODE_NOTICE);
+
+        $this->promotion('other', 500);
+        $component->fillForm(['lines' => $lines, 'remove_promotion_code' => false, 'promotion_code' => 'other'])
+            ->assertSchemaComponentHidden(self::KEPT_CODE_NOTICE);
+    }
+
+    private const KEPT_CODE_NOTICE = 'promotion.kept_code_removed';
+
+    /** The kept-code notice's text as the modal would show it. */
+    private function keptCodeNotice($component): ?string
+    {
+        $schema = $component->instance()->{$component->instance()->getMountedActionSchemaName()};
+        $notice = $schema->getFlatComponents(withHidden: false)[self::KEPT_CODE_NOTICE] ?? null;
+
+        return $notice === null ? null : (string) $notice->getContent();
     }
 
     public function test_an_unknown_new_code_is_refused_with_its_reason(): void

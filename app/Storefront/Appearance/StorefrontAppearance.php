@@ -14,10 +14,10 @@ use App\Storefront\Header\HeaderView;
 use App\Storefront\Menu\CompiledMenus;
 use App\Storefront\Menu\MenuRecompiler;
 use App\Storefront\PageDesign\PageDesign;
+use App\Support\StoreDateTime;
 use DateTimeImmutable;
 use Illuminate\Container\Attributes\Scoped;
 use Illuminate\Support\Facades\Cache;
-use Throwable;
 
 /**
  * THE ONE READER of everything the storefront shows from the appearance settings (storefront-customization-design.md 3.4): the compiled token
@@ -826,9 +826,10 @@ final class StorefrontAppearance
                 continue;
             }
 
-            try {
-                $edge = new DateTimeImmutable($banner[$field], $zone);
-            } catch (Throwable) {
+            // VAL-1: the stored text is the store's wall clock; StoreDateTime is the one reader of it
+            $edge = StoreDateTime::tryParse($banner[$field]);
+
+            if ($edge === null) {
                 continue;
             }
 

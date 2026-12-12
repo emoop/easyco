@@ -7,6 +7,7 @@ use App\Media\SyncsProductPhotos;
 use App\Services\ActivityLogger;
 use App\Services\ProductStatusChanger;
 use App\Services\ProductPricingAndStock;
+use App\Services\StockAdjuster;
 use App\Services\VariationWeightWriter;
 use EasyCo\Catalog\Contracts\ProductCategoryRepository;
 use EasyCo\Catalog\Contracts\ProductRepository;
@@ -32,6 +33,7 @@ use Filament\Resources\Pages\EditRecord;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
+use Livewire\Attributes\Locked;
 use RuntimeException;
 
 /**
@@ -61,6 +63,18 @@ class EditProduct extends EditRecord
     }
 
     protected static string $resource = ProductResource::class;
+
+    /**
+     * VAL-1: the stock quantity this form LOADED (server-side; #[Locked], so the browser cannot rewrite it). On save an unchanged stock
+     * field writes nothing, and a changed one is a compare-and-swap against THIS number (StockAdjuster::setIfUnchanged()), so a sale
+     * made while the page was open is never overwritten. Moved to what was written after a save, and to the quantity found after a
+     * refused one (the admin has been told it and saves again knowingly).
+     */
+    #[Locked]
+    public ?int $loadedStockQuantity = null;
+
+    /** The quantity a save wrote, applied to $loadedStockQuantity only once that save's transaction has committed. */
+    private ?int $stockWrittenThisSave = null;
 
     /**
      * Seeds categories/tags/descriptive_attributes_picker/main_photo/
@@ -138,7 +152,7 @@ class EditProduct extends EditRecord
         $data['regular_price'] = $pricingAndStock->regularPriceDisplay($priceableId);
         $data['sale_price'] = $pricingAndStock->salePriceDisplay($priceableId);
         $data['cost'] = $pricingAndStock->costDisplay($priceableId);
-        $data['stock_quantity'] = $pricingAndStock->stockQuantity($priceableId);
+        $data['stock_quantity'] = $this->loadedStockQuantity = $pricingAndStock->stockQuantity($priceableId);
 
         // The optional shipping class of the single variation, as the class id the select holds.
         $data['shipping_class'] = ProductResource::shippingClassIdForCode($universal->shippingClass());
@@ -150,13 +164,26 @@ class EditProduct extends EditRecord
     {
         $storedCode = app(ProductRepository::class)->findByIdWithVariations((string) $record->id)?->universalVariation()?->shippingClass();
 
-        $saved = DB::transaction(function () use ($record, $data): Model {
-            $saved = $this->updateProduct($record, $data);
-            // P4b: the texts of the «Информация» tab, saved with the product (the same transaction)
-            \App\Storefront\Sections\SectionTexts::save((int) $record->getKey(), is_array($data['section_texts'] ?? null) ? $data['section_texts'] : [], \App\Storefront\Sections\SectionTexts::formKeys(), is_array($data['section_shown'] ?? null) ? $data['section_shown'] : [], \App\Storefront\Sections\SectionTexts::switchKeys());
+        $this->stockWrittenThisSave = null;
 
-            return $saved;
-        });
+        try {
+            $saved = DB::transaction(function () use ($record, $data): Model {
+                $saved = $this->updateProduct($record, $data);
+                // P4b: the texts of the «Информация» tab, saved with the product (the same transaction)
+                \App\Storefront\Sections\SectionTexts::save((int) $record->getKey(), is_array($data['section_texts'] ?? null) ? $data['section_texts'] : [], \App\Storefront\Sections\SectionTexts::formKeys(), is_array($data['section_shown'] ?? null) ? $data['section_shown'] : [], \App\Storefront\Sections\SectionTexts::switchKeys());
+
+                return $saved;
+            });
+        } catch (\EasyCo\Pricing\Exceptions\RestrictedPriceExceedsRegularException) {
+            // VAL-1: the write-time guard refused a sale price not below its regular one (the form's own rules stop this first; this
+            // is a submission that got past them). The transaction above has rolled back: nothing is saved.
+            Notification::make()->title(__('products.price.not_saved'))->danger()->send();
+
+            throw new Halt;
+        }
+
+        // VAL-1: committed — the stock this form now stands on is the one it wrote
+        $this->stockWrittenThisSave === null || $this->loadedStockQuantity = $this->stockWrittenThisSave;
 
         // After the commit: ShippingClassAssigner is its own write (one audit entry, hook after commit).
         ProductResource::applyShippingClass('product', (string) $record->id, $data['shipping_class'] ?? null, $storedCode);
@@ -336,7 +363,7 @@ class EditProduct extends EditRecord
             $statusChanger->cleanArchivedMedia((string) $product->id());
         }
 
-        $this->updatePricingAndStock($universal->priceableId(), $data, $logger, $product->id());
+        $this->updatePricingAndStock($universal->priceableId(), $data, $logger, $product->id(), (string) $universal->sku());
 
         return ProductModel::find($product->id());
     }
@@ -360,9 +387,14 @@ class EditProduct extends EditRecord
      * so in practice this branch is always taken whenever this method
      * runs at all — checked explicitly anyway, not assumed.
      */
-    private function updatePricingAndStock(string $priceableId, array $data, ActivityLogger $logger, string $productId): void
+    private function updatePricingAndStock(string $priceableId, array $data, ActivityLogger $logger, string $productId, string $sku): void
     {
         $pricingAndStock = app(ProductPricingAndStock::class);
+
+        // VAL-1: the stock FIRST — a refused swap stops the whole save before anything else of the variation is written.
+        if (ProductResource::staffHasPermission(Permission::PRODUCT_MANAGE) && array_key_exists('stock_quantity', $data)) {
+            $this->writeStockIfUnchanged($priceableId, (int) $data['stock_quantity'], $logger, $productId, $sku);
+        }
 
         if (ProductResource::staffHasPermission(Permission::PRICE_MANAGE)) {
             $currentRegularPrice = $pricingAndStock->regularPriceDisplay($priceableId);
@@ -403,15 +435,38 @@ class EditProduct extends EditRecord
                 $pricingAndStock->writeCost($priceableId, $newCost);
             }
         }
+    }
 
-        if (ProductResource::staffHasPermission(Permission::PRODUCT_MANAGE)) {
-            $currentStock = $pricingAndStock->stockQuantity($priceableId);
-            $newStock = (int) ($data['stock_quantity'] ?? 0);
-            if ($currentStock !== $newStock) {
-                $logger->logFieldChanged('product', $productId, 'stock_quantity', (string) $currentStock, (string) $newStock);
-                $pricingAndStock->writeStockQuantity($priceableId, $newStock);
-            }
+    /**
+     * VAL-1 (VAL-0 #2): the field as LOADED writes nothing; a changed field is a compare-and-swap against the loaded quantity. When the
+     * stock moved meanwhile (a checkout, the API, another admin), NOTHING of this save is kept: the transaction is rolled back (Halt),
+     * the admin is told the quantity it is now, and the form keeps everything that was typed — a second save is a swap against that
+     * quantity. (The required rule makes a blank field a form error before this runs; ProductResource::priceStockTabComponents().)
+     */
+    private function writeStockIfUnchanged(string $priceableId, int $newStock, ActivityLogger $logger, string $productId, string $sku): void
+    {
+        $loaded = $this->loadedStockQuantity ?? app(ProductPricingAndStock::class)->stockQuantity($priceableId);
+
+        if ($newStock === $loaded) {
+            return;
         }
+
+        $swap = app(StockAdjuster::class)->setIfUnchanged($priceableId, $loaded, $newStock);
+
+        if (! $swap->swapped) {
+            $this->loadedStockQuantity = $swap->current;
+
+            Notification::make()
+                ->title(__('products.stock.changed', ['variation' => $sku, 'current' => $swap->current]))
+                ->warning()
+                ->persistent()
+                ->send();
+
+            throw (new Halt)->rollBackDatabaseTransaction();
+        }
+
+        $logger->logFieldChanged('product', $productId, 'stock_quantity', (string) $loaded, (string) $newStock);
+        $this->stockWrittenThisSave = $newStock;
     }
 
     protected function syncCategories(string $productId, array $submittedCategoryIds): void

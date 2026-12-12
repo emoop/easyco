@@ -23,8 +23,10 @@ use InvalidArgumentException;
  * exactly.
  *
  * reason() codes returned by an invalid PromotionValidationResult:
- * - `inactive` — Promotion::isActive() is false.
- * - `not_yet_active` — now is before validFrom().
+ * - `inactive` — Promotion::isActive() is false. Not checked with
+ *   $keptOnOrder = true (a code the order already carries, VAL-1.1).
+ * - `not_yet_active` — now is before validFrom(). Not checked with
+ *   $keptOnOrder = true (VAL-1), nor is `expired`.
  * - `expired` — now is after validUntil().
  * - `minimum_spend_not_met` — cart subtotal is below minimumSpend().
  * - `maximum_spend_exceeded` — cart subtotal is above maximumSpend().
@@ -83,14 +85,18 @@ final class PromotionValidator
         ?string $accountId,
         array $cartLines,
         PromotionUsageContext $usage,
+        bool $keptOnOrder = false,
     ): PromotionValidationResult {
-        if (! $promotion->isActive()) {
+        // VAL-1 / VAL-1.1 (owner decisions): $keptOnOrder = true for a code an order ALREADY carries, re-checked by the order editor — it
+        // was valid when the order was placed, so being switched off or expiring since then does not take it away (its usage limits are
+        // neutral there too, through the caller's context). The spend limits and the scopes still decide, over the edited lines.
+        if (! $keptOnOrder && ! $promotion->isActive()) {
             return PromotionValidationResult::invalid('inactive');
         }
 
         $now = new DateTimeImmutable();
 
-        if (! $promotion->isValidAt($now)) {
+        if (! $keptOnOrder && ! $promotion->isValidAt($now)) {
             if ($promotion->validFrom() !== null && $now < $promotion->validFrom()) {
                 return PromotionValidationResult::invalid('not_yet_active');
             }
