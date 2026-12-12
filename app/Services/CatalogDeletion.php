@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\Database\RepeatableRead;
 use EasyCo\Catalog\Contracts\ProductRepository;
 use EasyCo\Catalog\Contracts\VariationRepository;
 use EasyCo\Catalog\Enums\ProductStatus;
@@ -156,7 +157,9 @@ final class CatalogDeletion
      */
     public function deleteVariation(string $variationId): void
     {
-        DB::transaction(function () use ($variationId): void {
+        // SEC-5b: REPEATABLE READ for this one transaction (the app's sessions run at READ COMMITTED): the two locks below rely on
+        // its GAP locks — a missing stock row, and no new sale line for this id — see App\Support\Database\RepeatableRead.
+        RepeatableRead::transaction(function () use ($variationId): void {
             $variation = $this->requireVariation($variationId);
 
             // §3.19.5 rule 1: the stock row is locked FIRST, and that same
@@ -258,7 +261,8 @@ final class CatalogDeletion
      */
     public function deleteProduct(string $productId): void
     {
-        DB::transaction(function () use ($productId): void {
+        // SEC-5b: REPEATABLE READ for this one transaction, for the same gap locks as deleteVariation() (App\Support\Database\RepeatableRead).
+        RepeatableRead::transaction(function () use ($productId): void {
             // 1. The product row's own lock, and G-D3's re-check on it.
             $status = DB::table('catalog_products')
                 ->where('id', $productId)

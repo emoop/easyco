@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Providers\CatalogSkuGeneratorServiceProvider;
+use App\Support\Database\RepeatableRead;
 use EasyCo\Catalog\Contracts\ProductRepository;
 use EasyCo\Catalog\Enums\VariationStatus;
 use EasyCo\Catalog\Enums\VariationType;
@@ -15,7 +16,6 @@ use EasyCo\Catalog\Product;
 use EasyCo\Catalog\Services\VariationCombinationGenerator;
 use EasyCo\Catalog\Variation;
 use EasyCo\Catalog\VariationAxis;
-use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 /**
@@ -116,7 +116,11 @@ final class VariationAxisRestructure
      */
     public function apply(string $productId, array $newAxes, bool $mayDelete = true, ?string $expectedFingerprint = null): AxesRestructureResult
     {
-        return DB::transaction(function () use ($productId, $newAxes, $mayDelete, $expectedFingerprint): AxesRestructureResult {
+        // SEC-5b.1: REPEATABLE READ for the WHOLE restructure. It reaches CatalogDeletion::deleteVariation() inside this transaction,
+        // and a transaction's isolation level is fixed when it starts: opened at the session's READ COMMITTED, the deletion's locking
+        // reads would take no GAP locks, and a sale line inserted for a variation being deleted would no longer be blocked.
+        // See App\Support\Database\RepeatableRead (and RepeatableReadCallersTest, which keeps every caller on this path).
+        return RepeatableRead::transaction(function () use ($productId, $newAxes, $mayDelete, $expectedFingerprint): AxesRestructureResult {
             $plan = $this->planFor($this->requireProduct($productId), $newAxes, $mayDelete);
 
             if (! $plan->canApply()) {

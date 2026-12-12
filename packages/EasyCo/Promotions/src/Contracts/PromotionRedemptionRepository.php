@@ -19,6 +19,13 @@ interface PromotionRedemptionRepository
     /** Excludes a released redemption (order-lifecycle-design.md §7.4, R11) — a cancelled order's code no longer counts. */
     public function countForPromotion(string $promotionId): int;
 
+    /**
+     * countForPromotion()'s LOCKING sibling (SEC-5b): the same rule, read with a shared row lock, so it always reads the latest
+     * committed rows — never an older consistent snapshot of the calling transaction. For the locked re-check inside a transaction
+     * that already holds the promotion's row lock; meaningless outside one.
+     */
+    public function countForPromotionForShare(string $promotionId): int;
+
     /** Excludes a released redemption — same rule as countForPromotion(). */
     public function countForPromotionAndAccount(string $promotionId, string $accountId): int;
 

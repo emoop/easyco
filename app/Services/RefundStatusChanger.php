@@ -170,7 +170,11 @@ final class RefundStatusChanger
                 // under it: the first read only told us which order to lock.
                 $order = $this->orders->findByIdForUpdate($unlocked->orderId())
                     ?? throw new InvalidArgumentException("RefundStatusChanger: refund \"{$refundId}\" belongs to an order that does not exist.");
-                $refund = $this->refunds->findById($refundId) ?? throw new RefundTransitionRefusedException(RefundTransitionRefusedException::REFUND_NOT_FOUND);
+                // SEC-5b: AGAIN as a LOCKING read. The first read above was a plain one, and under REPEATABLE READ it fixed this
+                // transaction's snapshot: a plain re-read would return the refund as it was BEFORE the lock, so a «paid out» and a
+                // «cancel» of one owed refund could both pass (the later save overwrites the status, the cancel writes its storno).
+                // At READ COMMITTED (config/database.php) a plain re-read is fresh too; the locking read holds whatever the level.
+                $refund = $this->refunds->findByIdForUpdate($refundId) ?? throw new RefundTransitionRefusedException(RefundTransitionRefusedException::REFUND_NOT_FOUND);
 
                 $this->permissions->assertMayRecord($refund->channel());
 

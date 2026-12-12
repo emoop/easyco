@@ -59,6 +59,15 @@ return [
             'prefix_indexes' => true,
             'strict' => true,
             'engine' => null,
+            // SEC-5b: every session of the app runs at READ COMMITTED (Laravel's MySqlConnector sends
+            // `SET SESSION TRANSACTION ISOLATION LEVEL ...` on every connect and reconnect). The app's pattern is
+            // «lock a row, then read and decide»: under InnoDB's default REPEATABLE READ a plain read after the lock
+            // still sees the snapshot of the transaction's FIRST plain read, so a row another session committed while
+            // this one waited on the lock was invisible (two checkouts could both take a single-use code). At READ
+            // COMMITTED every statement reads the latest committed data. Not an env value on purpose: correctness
+            // depends on it. Needs binlog_format=ROW (MySQL 8.4's default) — see deploy-docker.md. A transaction
+            // that relies on REPEATABLE READ's gap locks asks for it itself (App\Support\Database\RepeatableRead).
+            'isolation_level' => 'READ COMMITTED',
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 Mysql::ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
             ]) : [],
@@ -79,6 +88,9 @@ return [
             'prefix_indexes' => true,
             'strict' => true,
             'engine' => null,
+            // SEC-5b: the same as `mysql` above (MariaDbConnector extends MySqlConnector). MariaDB's binlog_format
+            // default is MIXED, which READ COMMITTED also accepts.
+            'isolation_level' => 'READ COMMITTED',
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 Mysql::ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
             ]) : [],

@@ -246,6 +246,26 @@ class EloquentPromotionRedemptionRepositoryTest extends TestCase
         $this->assertSame(0, $this->repository()->countForPromotion($promotionId));
     }
 
+    /** SEC-5b: the locking count is the same rule as countForPromotion() — a released redemption excluded, another promotion's ignored. */
+    public function test_count_for_promotion_for_share_counts_exactly_what_count_for_promotion_counts(): void
+    {
+        $promotionId = $this->promotionId('summer20');
+        $other = $this->promotionId('winter10');
+
+        foreach ([$promotionId, $promotionId, $other] as $id) {
+            $this->repository()->save(new PromotionRedemption(id: null, promotionId: $id, orderId: $this->orderId(), accountId: null, redeemedAt: $this->redeemedAt()));
+        }
+
+        $released = new PromotionRedemption(id: null, promotionId: $promotionId, orderId: $this->orderId(), accountId: null, redeemedAt: $this->redeemedAt());
+        $this->repository()->save($released);
+        $released->release(new DateTimeImmutable('2026-01-05 09:00:00'));
+        $this->repository()->save($released);
+
+        $this->assertSame(2, $this->repository()->countForPromotionForShare($promotionId));
+        $this->assertSame($this->repository()->countForPromotion($promotionId), $this->repository()->countForPromotionForShare($promotionId));
+        $this->assertSame(1, $this->repository()->countForPromotionForShare($other));
+    }
+
     public function test_a_released_redemption_is_excluded_from_count_for_promotion_and_account(): void
     {
         $promotionId = $this->promotionId('summer20');

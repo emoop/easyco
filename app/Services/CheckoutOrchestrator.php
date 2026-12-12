@@ -42,9 +42,11 @@ use EasyCo\Payment\PaymentContext;
 use EasyCo\Pricing\DefaultCurrency;
 use EasyCo\Pricing\Exceptions\PriceNotConfiguredException;
 use EasyCo\Pricing\Money;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
+use Closure;
 use Throwable;
 
 /**
@@ -230,7 +232,7 @@ final class CheckoutOrchestrator
         }
 
         try {
-            $result = DB::transaction(fn () => $this->placeWithinTransaction($input, $placedAt, $selection, $destination, $region, $customerNote));
+            $result = $this->retryingOneDeadlock(fn (): CheckoutResult => DB::transaction(fn () => $this->placeWithinTransaction($input, $placedAt, $selection, $destination, $region, $customerNote)));
         } catch (CartClaimLostException) {
             // A concurrent request claimed this cart between the fast
             // path above and this attempt's own claim (step 10) —
@@ -379,6 +381,46 @@ final class CheckoutOrchestrator
     }
 
     /** The claim on this request's cart, iff the requester is the identity it was claimed by. */
+    /**
+     * SEC-5b.1: a DEADLOCK inside the placement transaction is retried ONCE, the whole transaction from the start. Before, it
+     * reached the buyer as a 500 (`checkout_failed`). Two checkouts that lock the same rows (stock, the promotion, the cart) in a
+     * different order can deadlock now and then; InnoDB has already rolled the victim back completely, so running it again is the
+     * ordinary answer, and immediate.
+     *
+     * Safe because the closure touches nothing but the database: no hook (order.placed fires after the commit), no mail, no queue,
+     * no network, no file — the payment step runs after it. Only a real deadlock (SQLSTATE 40001 / MySQL 1213, read from errorInfo —
+     * CLAUDE.md rule 3), never a lock wait timeout (that already waited innodb_lock_wait_timeout; a second wait would hold the buyer
+     * twice as long), and only when THIS call opened the transaction: inside a caller's own transaction a deadlock has rolled
+     * that one back too, and it is the caller's to answer. A second deadlock goes out as before: `checkout_failed`, the cart kept,
+     * «try again in a moment».
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $attempt
+     * @return T
+     */
+    private function retryingOneDeadlock(Closure $attempt): mixed
+    {
+        $topLevel = DB::transactionLevel() === 0;
+
+        try {
+            return $attempt();
+        } catch (QueryException $e) {
+            if (! $topLevel || ! self::isDeadlock($e)) {
+                throw $e;
+            }
+
+            Log::warning('checkout.deadlock_retried', ['exception' => $e::class]);
+
+            return $attempt();
+        }
+    }
+
+    private static function isDeadlock(QueryException $e): bool
+    {
+        return ($e->errorInfo[0] ?? null) === '40001' && (int) ($e->errorInfo[1] ?? 0) === 1213;
+    }
+
     private function claimFor(CheckoutInput $input): ?CartClaim
     {
         return $this->carts->findClaimForIdentity($input->cartId, $input->accountId, $input->guestCartToken);

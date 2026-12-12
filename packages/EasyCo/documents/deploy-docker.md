@@ -388,6 +388,16 @@ docker compose --env-file .env.docker build
 
 ---
 
+## Приложение: ниво на изолация на MySQL · Appendix: the MySQL isolation level (SEC-5b)
+
+* Всяка сесия на приложението работи на **READ COMMITTED** — `'isolation_level' => 'READ COMMITTED'` във `config/database.php` (връзките `mysql` и `mariadb`); Laravel изпраща `SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED` при всяко свързване и повторно свързване. Не е променлива на средата нарочно: от нея зависи коректността. **Сървърът не се пипа** (глобалното ниво си остава REPEATABLE READ; други клиенти, напр. `mysqldump --single-transaction`, не се засягат). · Every app session runs at **READ COMMITTED**, set per connection in `config/database.php`; Laravel sends it on every connect and reconnect. Not an env value on purpose. The server's global level is left alone.
+* **Защо · Why:** приложението заключва ред и после брои/решава («lock, then read»). При REPEATABLE READ обикновено четене след заключването вижда снимката от ПЪРВОТО четене в транзакцията, т.е. отпреди заключването: две едновременни поръчки можеха да използват код за еднократна употреба два пъти (rights review 2026-12-11, F2). При READ COMMITTED всяко четене вижда последните потвърдени данни. Там, където се решават пари или лимити, решаващите четения са и заключващи (или заключването е първата заявка). · The app locks a row, then counts and decides. At REPEATABLE READ a plain read after the lock still sees the snapshot of the transaction's first read; at READ COMMITTED every read sees the latest committed data. Where money or limits are decided the deciding reads are also locking reads, or the lock is the first statement.
+* **binlog_format трябва да е ROW (или MIXED) · binlog_format must be ROW (or MIXED).** InnoDB отказва запис при READ COMMITTED с `binlog_format=STATEMENT`, когато binlog е включен. MySQL 8.4 по подразбиране е `ROW` (и binlog е включен), а `docker-compose.yml` не го променя — **не добавяйте `--binlog-format=STATEMENT`**. Проверка · Check: `docker exec "$DB" sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "SELECT @@binlog_format, @@log_bin"'` → `ROW 1`.
+* **Изключение · The exception:** две транзакции разчитат на gap заключванията на REPEATABLE READ и си го искат сами, само за себе си (`App\Support\Database\RepeatableRead`): изтриването в каталога (`CatalogDeletion`, catalog-domain-design.md §3.19.5) и блокирането на клиент (`OrderBlockService::block`). · Two transactions rely on REPEATABLE READ's gap locks and ask for it for themselves only.
+* **След deploy · After a deploy:** контейнерите `queue` и `scheduler` се стартират наново с новия образ, така че и те свързват с READ COMMITTED. Работник, стартиран преди промяната (локално: услугата `easyco-queue-worker`), пази старата си връзка до рестарт. · The queue and scheduler containers restart with the new image; a worker started before the change keeps its old session until restarted.
+
+---
+
 ## Приложение: HTTPS зад proxy · Appendix: HTTPS behind the proxy (COUR-DEV-HTTPS)
 
 TLS се прекратява в proxy-то (Coolify/Traefik); приложението получава обикновена `http` заявка. · TLS ends at the proxy (Coolify/Traefik); the app receives a plain `http` request.

@@ -189,6 +189,18 @@ class EloquentPaymentRefundRepositoryTest extends TestCase
         $this->assertNull($this->repository()->findById('999999'));
     }
 
+    /** SEC-5b: the locking sibling maps exactly like findById(), lines included, and has the same null. */
+    public function test_find_by_id_for_update_is_find_by_id_with_the_row_locked(): void
+    {
+        [$lineA, $lineB] = $this->twoSaleLines();
+        $breakdown = new RefundBreakdown($this->amount(900), $this->amount(300), $this->amount(0), $this->amount(200), 'damaged on return', [new RefundLine($lineA, $this->amount(900)), new RefundLine($lineB, $this->amount(0))]);
+        $refund = $this->refund('payment-u', 1000, breakdown: $breakdown);
+        $this->repository()->save($refund);
+
+        $this->assertEquals($this->repository()->findById($refund->id()), $this->repository()->findByIdForUpdate($refund->id()));
+        $this->assertNull($this->repository()->findByIdForUpdate('999999'));
+    }
+
     public function test_find_by_payment_id_returns_every_matching_refund_with_its_lines(): void
     {
         [$lineA] = $this->twoSaleLines();

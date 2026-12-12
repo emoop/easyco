@@ -14,11 +14,9 @@ use EasyCo\Catalog\Contracts\AttributeValueRepository;
 use EasyCo\Catalog\Contracts\ProductRepository;
 use EasyCo\Catalog\Enums\AttributeType;
 use EasyCo\Catalog\Enums\AxesRestructureRefusal;
-use EasyCo\Catalog\Enums\VariationDeletionRefusal;
 use EasyCo\Catalog\Enums\VariationStatus;
 use EasyCo\Catalog\Exceptions\AxesRestructureRefused;
 use EasyCo\Catalog\Exceptions\UnsafeAxisRedeclarationException;
-use EasyCo\Catalog\Exceptions\VariationNotDeletableException;
 use EasyCo\Catalog\Exceptions\VariationNotRestorableException;
 use EasyCo\Catalog\Persistence\Eloquent\VariationModel;
 use EasyCo\Catalog\Product;
@@ -652,13 +650,17 @@ class VariationAxisRestructureTest extends TestCase
 
     /**
      * The locking window §3.19.5 exists for, on the restructure's own path: a
-     * sale line committed on a variation the plan would DELETE, after the impact
-     * was read. `apply()` re-derives the plan inside its transaction, but this
-     * connection's snapshot predates that commit — so the plan still says
-     * "deletable", and it is CatalogDeletion::deleteVariation()'s own LOCKING
-     * history read that sees the line and refuses. The whole restructure rolls
-     * back: the axes are untouched, the variation is still live, and the only
-     * new row anywhere is the sale line the other connection committed.
+     * sale line committed on a variation the plan would DELETE, after the
+     * merchant was shown the impact. SEC-5b: the sessions run at READ
+     * COMMITTED, so `apply()`'s own re-derivation of the plan inside its
+     * transaction SEES that sale line — the variation would now be archived,
+     * not deleted — and the confirmed plan is no longer the plan: refused as
+     * PLAN_CHANGED before a row is touched. (Under REPEATABLE READ the re-derived
+     * plan was blind to it and CatalogDeletion::deleteVariation()'s LOCKING
+     * history read refused instead — that backstop is pinned by
+     * CatalogDeletionTest's own snapshot test.) The whole restructure rolls back:
+     * the axes are untouched, the variation is still live, and the only new row
+     * anywhere is the sale line the other connection committed.
      */
     public function test_a_sale_line_committed_after_the_impact_makes_the_variation_delete_refuse_and_rolls_everything_back(): void
     {
@@ -696,14 +698,15 @@ class VariationAxisRestructureTest extends TestCase
 
         $refusal = null;
 
+        // The merchant confirms the plan they were shown.
         try {
-            $this->applyFor($product, $newAxes);
+            app(VariationAxisRestructure::class)->apply($productId, $newAxes, true, $impact->fingerprint);
         } catch (\Throwable $e) {
             $refusal = $e;
         }
 
-        $this->assertInstanceOf(VariationNotDeletableException::class, $refusal);
-        $this->assertSame(VariationDeletionRefusal::HAS_HISTORY, $refusal->reason);
+        $this->assertInstanceOf(AxesRestructureRefused::class, $refusal, 'a variation sold meanwhile is never deleted through a stale plan');
+        $this->assertSame(AxesRestructureRefusal::PLAN_CHANGED, $refusal->reason);
 
         // Nothing was restructured...
         $this->assertSame([
@@ -713,9 +716,7 @@ class VariationAxisRestructureTest extends TestCase
         $this->assertSame(['SKU-AX-1' => 'draft'], $this->variationStatusBySku($productId));
         $this->assertSame(0, DB::table('activity_log')->count());
 
-        // ...and the sale line is counted on the OTHER connection, because this
-        // one's snapshot genuinely cannot see it — the blindness the locking
-        // read had to see past.
+        // ...and the sale line the other connection committed is still there.
         $this->assertSame(
             1,
             DB::connection('deletion_race')->table('operational_sales_sale_lines')

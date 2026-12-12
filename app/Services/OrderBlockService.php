@@ -5,11 +5,11 @@ namespace App\Services;
 use App\Enums\OrderBlockType;
 use App\Models\OrderBlockModel;
 use App\Settings\StoreCountry;
+use App\Support\Database\RepeatableRead;
 use Carbon\CarbonInterface;
 use EasyCo\Order\IdentityKeys;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Date;
 use InvalidArgumentException;
 
@@ -72,7 +72,10 @@ final class OrderBlockService
         $expiresAt = $this->expiryFor($days, $now);
         $reason = $this->cleanReason($reason);
 
-        return DB::transaction(function () use ($type, $value, $key, $expiresAt, $reason, $sourceOrderId, $now): OrderBlockModel {
+        // SEC-5b: REPEATABLE READ for this one transaction (the app's sessions run at READ COMMITTED): «one active block per (type, key)»
+        // has no unique key behind it, only the GAP lock the locking lookup below takes on (type, value_key), which stops a second
+        // block() of the same value from inserting meanwhile. See App\Support\Database\RepeatableRead.
+        return RepeatableRead::transaction(function () use ($type, $value, $key, $expiresAt, $reason, $sourceOrderId, $now): OrderBlockModel {
             $existing = OrderBlockModel::query()->active($now)->where('type', $type->value)->where('value_key', $key)->lockForUpdate()->first();
 
             if ($existing !== null) {

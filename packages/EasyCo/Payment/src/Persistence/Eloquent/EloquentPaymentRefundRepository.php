@@ -69,6 +69,14 @@ class EloquentPaymentRefundRepository implements PaymentRefundRepository
         return $model !== null ? $this->toDomainPaymentRefund($model, $this->linesFor([$model->id])) : null;
     }
 
+    /** findById() with `FOR UPDATE` on the refund row; its per-line rows are written once with the refund and never change. */
+    public function findByIdForUpdate(string $id): ?PaymentRefund
+    {
+        $model = PaymentRefundModel::query()->lockForUpdate()->find($id);
+
+        return $model !== null ? $this->toDomainPaymentRefund($model, $this->linesFor([$model->id])) : null;
+    }
+
     /** @return PaymentRefund[] */
     public function findByPaymentId(string $paymentId): array
     {

@@ -138,9 +138,25 @@ final class OrderPaymentConfirmer
      */
     public function confirm(string $paymentId, DateTimeImmutable $confirmedAt): void
     {
-        $payment = DB::transaction(
-            fn (): Payment => $this->confirmWithinOpenTransaction($paymentId, $confirmedAt)
-        );
+        // SEC-5b: the order to lock is read BEFORE the transaction, so THE LOCK is its first statement (PaymentReceiptRecorder's
+        // pattern). settle()'s own first read is a plain one: inside the transaction it would fix the REPEATABLE READ snapshot before
+        // the lock, and a confirmation committed by the session that held the lock would be invisible to the checks below it — the
+        // same payment confirmed twice (two `order.payment_confirmed`, the first confirmed_at overwritten). With the lock first,
+        // every read after it is taken after the lock was granted. A payment never changes its order. The refusals (no payment, no
+        // order) are settle()'s own, word for word; settle() is told the order is locked already, so it is locked ONCE.
+        $orderId = ($this->payments->findById($paymentId) ?? throw new InvalidArgumentException(
+            "OrderPaymentConfirmer: no payment exists with id \"{$paymentId}\"."
+        ))->orderId();
+
+        $payment = DB::transaction(function () use ($paymentId, $confirmedAt, $orderId): Payment {
+            if ($this->orders->findByIdForUpdate($orderId) === null) {
+                throw new InvalidArgumentException(
+                    "OrderPaymentConfirmer: payment \"{$paymentId}\" belongs to order \"{$orderId}\", which does not exist."
+                );
+            }
+
+            return $this->settle($paymentId, $confirmedAt, true, orderLocked: true);
+        });
 
         // AFTER the commit, and only after it (§12): the confirmation is
         // durable before any listener hears about it.
@@ -199,12 +215,16 @@ final class OrderPaymentConfirmer
         return $this->settle($paymentId, $confirmedAt, false, $acceptedAmount, $reason);
     }
 
-    private function settle(string $paymentId, DateTimeImmutable $confirmedAt, bool $refuseUnreconciledReceipts, ?Money $acceptedAmount = null, ?string $acceptedReason = null): Payment
+    /** @param bool $orderLocked confirm() has taken the order lock as its transaction's first statement already (SEC-5b) */
+    private function settle(string $paymentId, DateTimeImmutable $confirmedAt, bool $refuseUnreconciledReceipts, ?Money $acceptedAmount = null, ?string $acceptedReason = null, bool $orderLocked = false): Payment
     {
-        // 1. The payment itself — a plain read, and deliberately the first
-        //    statement, because the order to lock is only known from this
-        //    row. The lock below, not this read, is what makes the
-        //    decision that follows hold.
+        // 1. The payment itself — a plain read: the order to lock is only
+        //    known from this row. The lock below, not this read, is what
+        //    makes the decision that follows hold — PROVIDED no plain read
+        //    came before that lock in the transaction (SEC-5b): every
+        //    caller takes the order lock first (confirm(), the
+        //    transition's own findByIdForUpdate(), PaymentReceiptRecorder),
+        //    so this read and the ones below are all taken after it.
         $payment = $this->payments->findById($paymentId);
 
         if ($payment === null) {
@@ -221,7 +241,7 @@ final class OrderPaymentConfirmer
         //    row this same transaction already holds (deliver()'s own
         //    findByIdForUpdate() call, before this method runs) is a safe,
         //    reentrant no-op under InnoDB — not a second, competing lock.
-        if ($this->orders->findByIdForUpdate($payment->orderId()) === null) {
+        if (! $orderLocked && $this->orders->findByIdForUpdate($payment->orderId()) === null) {
             throw new InvalidArgumentException(
                 "OrderPaymentConfirmer: payment \"{$paymentId}\" belongs to order \"{$payment->orderId()}\", which does not exist."
             );

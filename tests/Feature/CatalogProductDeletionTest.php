@@ -986,13 +986,16 @@ class CatalogProductDeletionTest extends TestCase
             DB::connection('deletion_race')->table('catalog_products')->where('id', $productId)->value('status'),
         );
 
-        // A NON-locking read on this connection still sees the old value: the
-        // snapshot predates the commit. That staleness is exactly what the
-        // delete's locking re-read must not suffer from.
+        // SEC-5b: the sessions run at READ COMMITTED (config/database.php), so a
+        // NON-locking read on this connection now sees the commit too. Under
+        // MySQL's default REPEATABLE READ it would still see ARCHIVED (the
+        // snapshot predates the commit) — the staleness the delete's LOCKING
+        // re-read is there to be immune to, whatever the level; the refusal
+        // below is what this test proves.
         $this->assertSame(
-            ProductStatus::ARCHIVED->value,
+            ProductStatus::ACTIVE->value,
             DB::table('catalog_products')->where('id', $productId)->value('status'),
-            'A plain read must still see this transaction\'s snapshot — which is why the gate cannot use one.',
+            'At READ COMMITTED a plain read sees the committed un-archive.',
         );
 
         try {
