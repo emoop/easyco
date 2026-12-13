@@ -172,6 +172,7 @@ class AttributeValueResource extends Resource
         return $table
             ->columns([
                 TextColumn::make('value')
+                    ->label(__('attribute_values.fields.value'))
                     ->searchable()
                     ->sortable(),
                 // AT-1: a small colour dot (Filament's own column) only for a value of a colour attribute
@@ -215,6 +216,7 @@ class AttributeValueResource extends Resource
                     ->tooltip(fn (int $state): ?string => $state > 0 ? __('related_products.count_tooltip.axis_list') : null)
                     ->url(fn (AttributeValueModel $record, int $state): ?string => $state > 0 ? static::getUrl('products-axis', ['record' => $record]) : null),
                 TextColumn::make('created_at')
+                    ->label(__('attribute_values.fields.created_at'))
                     ->dateTime()
                     ->sortable(),
             ])

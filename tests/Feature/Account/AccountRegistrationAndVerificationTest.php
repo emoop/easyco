@@ -240,6 +240,7 @@ class AccountRegistrationAndVerificationTest extends TestCase
     {
         $cases = [
             'seven characters' => ['abcdefg', 'too_short'],
+            'four Cyrillic letters (8 bytes)' => ['абвг', 'too_short'], // STAFF-fix-1.1: the minimum counts characters, not bytes
             '73 bytes' => [str_repeat('k7', 36).'x', 'too_long'],
             'multibyte over 72 bytes' => [str_repeat('я', 37), 'too_long'], // 74 bytes, 37 characters
             'the email' => ['User@Example.com', 'same_as_email'],

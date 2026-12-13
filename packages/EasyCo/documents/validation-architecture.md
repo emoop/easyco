@@ -86,7 +86,7 @@ One line per rule. **Status** says whether the owner is in force today or arrive
 | Is a price allowed | `EasyCo\Pricing\RestrictedPriceWriteGuard` (sale < regular, including the product-level regular a variation falls back to), called by `ProductPricingAndStock` before every price write; ≥ 0.01 in the same write and in the product forms (`ProductResource::MIN_PRICE`, `saleBelowRegularRule()`) | in force (VAL-1). No API writes prices today |
 | Is a promo code valid, and are its limits reached | `PromotionValidator` (soft check), `PromotionRedeemer::redeemAtomically()` (the final check under the lock). Counts that decide are locking reads. A code an order already carries (`validate(..., keptOnOrder: true)`, the order editor) is not re-checked for being active, its dates or its usage limits; its minimum and maximum spend are, and crossing one removes the discount (`OrderEditor::keptCodeRemovedByEdit()` announces it) | exists; limits fixed in SEC-5b; «new customers only» under the lock in VAL-1; the kept code in VAL-1 / VAL-1.1 |
 | Who is «the same customer» | `PromotionCustomerHistory` (the account, the email key, the phone key); its locking reads `redemptionsForShare()` and `hasPreviousOrdersForShare()` lock only that customer's rows — one index lookup per identity | exists; the lookups in VAL-1.1 (`tests/Feature/Concurrency/CustomerLockScopeTest`) |
-| Password strength | `PasswordPolicy` (customers, 8+); the same policy with 12+ for staff | staff in STAFF-fix-1 |
+| Password strength | `EasyCo\Account\Security\PasswordPolicy`, configured by `PasswordAudience`: at least 8 characters for customers and 12 for staff, counted in UTF-8 characters (`mb_strlen`, a Cyrillic letter is one; STAFF-fix-1.1); at most 72 bytes (what bcrypt reads); not the email; not a common password. The Laravel/Filament boundary is `App\Rules\PasswordRule::staff()` / `::customer()`; `staff:create-administrator` uses `PasswordRule::staff()->message()`. Existing hashes are not re-checked | in force (customers ACC-1; staff STAFF-fix-1: admin create/edit and the console command) |
 | May this staff member do this | `StaffPermissionPolicy`, `RefundPermissionPolicy`, `PaymentReconcilePolicy`; fail-closed; checked inside the service, not only in the UI | exists; services that still trust the caller are fixed in SEC-5c/5d/5e |
 | Isolation and locks | sessions at READ COMMITTED; `RepeatableRead::transaction` where gap locks are needed | exists (SEC-5b), with an architecture test |
 
@@ -162,7 +162,7 @@ Architecture tests in `tests/Unit/Architecture/` scan `app/` and `packages/EasyC
 | raw writes | `DB::table('orders' / 'stock_levels' / 'promotion_redemptions')` writes outside a whitelist | VAL-4 |
 | views | `number_format(` with `/ 100` | VAL-4 |
 | text fields | an order text field without PlainText and a maximum length | VAL-4 |
-| passwords | a password field without the shared policy | STAFF-fix-1 |
+| `PasswordFieldsUsePolicyTest` | a Filament password field (staff or customer) without `PasswordRule` of its audience, or with its own length/pattern rule; every password field is pinned and classified | in force (STAFF-fix-1) |
 
 Every architecture test also pins the list of allowed call sites. A new call site fails the test until someone looks at it and adds it on purpose.
 

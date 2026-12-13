@@ -12,6 +12,7 @@ return [
         'parent_id' => 'Родителска категория',
         'products_count' => 'Продукти',
         'header_block' => 'Блок отгоре',
+        'created_at' => 'Създадена',
     ],
 
     'header_block' => 'Блок отгоре',

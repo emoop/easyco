@@ -22,6 +22,7 @@ return [
         'sort_order' => 'Sort order',
         'descriptive_count' => 'Used descriptively',
         'axis_count' => 'Used as a variation option',
+        'created_at' => 'Created',
     ],
 
     'products_count' => [

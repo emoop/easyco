@@ -149,9 +149,11 @@ class CollectionResource extends Resource
                     ->imageWidth(40)
                     ->square(),
                 TextColumn::make('name')
+                    ->label(__('collections.fields.name'))
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('slug')
+                    ->label(__('collections.fields.slug'))
                     ->searchable(),
                 TextColumn::make('products_count')
                     ->label(__('collections.fields.products_count'))
@@ -174,6 +176,7 @@ class CollectionResource extends Resource
                         ])
                         : null),
                 TextColumn::make('created_at')
+                    ->label(__('collections.fields.created_at'))
                     ->dateTime()
                     ->sortable(),
             ])

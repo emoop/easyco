@@ -8,7 +8,17 @@ return [
     'fields' => [
         'name' => 'Име',
         'permissions' => 'Права',
+        'created_at' => 'Създадена',
     ],
+
+    // STAFF-fix-1.1: the system roles, keyed by their stable code (StaffSystemRolesSeeder::CODES), not by the stored English name
+    'system' => [
+        'administrator' => 'Администратор',
+        'manager' => 'Мениджър',
+        'product_entry' => 'Въвеждане на продукти',
+    ],
+
+    'permissions_count' => '{0} Няма права|{1} :count право|[2,*] :count права',
 
     'table' => [
         'type' => 'Вид',

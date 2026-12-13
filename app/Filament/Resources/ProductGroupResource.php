@@ -122,9 +122,11 @@ class ProductGroupResource extends Resource
         return $table
             ->columns([
                 TextColumn::make('code')
+                    ->label(__('product_groups.fields.code'))
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('name')
+                    ->label(__('product_groups.fields.name'))
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('products_count')
@@ -148,6 +150,7 @@ class ProductGroupResource extends Resource
                         ])
                         : null),
                 TextColumn::make('created_at')
+                    ->label(__('product_groups.fields.created_at'))
                     ->dateTime()
                     ->sortable(),
             ])

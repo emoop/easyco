@@ -8,7 +8,17 @@ return [
     'fields' => [
         'name' => 'Name',
         'permissions' => 'Permissions',
+        'created_at' => 'Created',
     ],
+
+    // STAFF-fix-1.1: the system roles, keyed by their stable code (StaffSystemRolesSeeder::CODES), not by the stored English name
+    'system' => [
+        'administrator' => 'Administrator',
+        'manager' => 'Manager',
+        'product_entry' => 'Product Entry',
+    ],
+
+    'permissions_count' => '{0} No permissions|{1} :count permission|[2,*] :count permissions',
 
     'table' => [
         'type' => 'Type',

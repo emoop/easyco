@@ -2,11 +2,15 @@
 
 namespace App\Console\Commands;
 
+use App\Rules\PasswordRule;
+use App\Rules\StaffAccountFields;
 use EasyCo\Staff\Contracts\PasswordHasher;
 use EasyCo\Staff\Contracts\RoleRepository;
 use EasyCo\Staff\Contracts\StaffRepository;
+use EasyCo\Staff\Seeders\StaffSystemRolesSeeder;
 use EasyCo\Staff\Staff;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Validator;
 
 /**
  * `php artisan staff:create-administrator` — bootstraps the first Staff
@@ -22,6 +26,17 @@ use Illuminate\Console\Command;
  * Refuses to run if any Staff already exists, unless --force is given —
  * bootstrapping is a one-time act; a command that can silently mint
  * administrators forever on a live system is itself a hazard.
+ *
+ * STAFF-fix-1: the password passes the same PasswordPolicy as the admin
+ * form (staff audience, App\Rules\PasswordRule). An empty or weak secret
+ * prints the policy's message and exits 1, before anything is hashed or
+ * saved; `secret()` returns null for an empty answer, which used to reach
+ * PasswordHasher::hash(string) as a TypeError.
+ *
+ * STAFF-fix-1.1: the name and email pass the staff form's own rules
+ * (App\Rules\StaffAccountFields) right after they are asked; an empty or
+ * invalid one prints the validation message and exits 1 before the
+ * password is even asked, so nothing reaches Staff::create().
  */
 class CreateStaffAdministrator extends Command
 {
@@ -37,7 +52,7 @@ class CreateStaffAdministrator extends Command
             return self::FAILURE;
         }
 
-        $administratorRole = $roleRepository->findSystemRoleByName('Administrator');
+        $administratorRole = $roleRepository->findSystemRoleByName(StaffSystemRolesSeeder::ADMINISTRATOR);
 
         if ($administratorRole === null) {
             // Fail loud, do not fabricate a Role — mirrors
@@ -53,7 +68,31 @@ class CreateStaffAdministrator extends Command
 
         $name = $this->ask('Name');
         $email = $this->ask('Email');
-        $password = $this->secret('Password');
+
+        $fields = Validator::make(
+            ['name' => $name, 'email' => $email],
+            ['name' => StaffAccountFields::name(), 'email' => StaffAccountFields::email()],
+            [],
+            StaffAccountFields::attributes(),
+        );
+
+        if ($fields->fails()) {
+            foreach ($fields->errors()->all() as $message) {
+                $this->error($message);
+            }
+
+            return self::FAILURE;
+        }
+
+        $password = (string) $this->secret('Password');
+
+        $problem = $password === '' ? __('staff.password.required') : PasswordRule::staff($email)->message($password);
+
+        if ($problem !== null) {
+            $this->error($problem);
+
+            return self::FAILURE;
+        }
 
         $passwordHash = $passwordHasher->hash($password);
         $staff = Staff::create($email, $passwordHash, $name, $administratorRole);

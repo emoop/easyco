@@ -8,6 +8,7 @@ use App\Filament\Resources\RoleResource\Pages\CreateRole;
 use App\Filament\Resources\RoleResource\Pages\EditRole;
 use App\Filament\Resources\RoleResource\Pages\ListRoles;
 use App\Filament\Resources\RoleResource\Pages\ViewRole;
+use App\Filament\Support\RoleLabel;
 use BackedEnum;
 use EasyCo\Staff\Enums\Permission;
 use EasyCo\Staff\Persistence\Eloquent\RoleModel;
@@ -144,6 +145,9 @@ class RoleResource extends Resource
         return $table
             ->columns([
                 TextColumn::make('name')
+                    ->label(__('roles.fields.name'))
+                    // STAFF-fix-1.1: a system role shows its label (keyed by its code), a custom one its name as typed
+                    ->formatStateUsing(fn (RoleModel $record): string => RoleLabel::of($record))
                     ->searchable()
                     ->sortable(),
                 IconColumn::make('is_system')
@@ -155,8 +159,9 @@ class RoleResource extends Resource
                     ->falseColor('success'),
                 TextColumn::make('permissions')
                     ->label(__('roles.fields.permissions'))
-                    ->state(fn (RoleModel $record): string => count($record->permissions).' permissions'),
+                    ->state(fn (RoleModel $record): string => trans_choice('roles.permissions_count', count($record->permissions), ['count' => count($record->permissions)])),
                 TextColumn::make('created_at')
+                    ->label(__('roles.fields.created_at'))
                     ->dateTime()
                     ->sortable(),
             ])
@@ -213,7 +218,8 @@ class RoleResource extends Resource
 
         return $schema->components([
             TextEntry::make('name')
-                ->label(__('roles.fields.name')),
+                ->label(__('roles.fields.name'))
+                ->formatStateUsing(fn (RoleModel $record): string => RoleLabel::of($record)),
             TextEntry::make('is_system')
                 ->label(__('roles.table.type'))
                 ->formatStateUsing(fn (bool $state): string => $state ? __('roles.type.system') : __('roles.type.custom')),

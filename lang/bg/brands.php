@@ -10,6 +10,7 @@ return [
         'slug' => 'Слъг',
         'logo' => 'Лого',
         'products_count' => 'Продукти',
+        'created_at' => 'Създадена',
     ],
 
     'products_count' => [

@@ -21,6 +21,7 @@ return [
         'filter_display_help' => 'A list with checkmarks, text links (e.g. sizes) or colour circles (for colours that have a colour set). The shop shows only values that give products.',
         'display_type' => 'How it is shown on the product page',
         'display_type_help' => 'Sets how the attribute\'s values are shown on the product and in the card. Buttons suit sizes. Colour dots: each value gets a colour, set on the attribute\'s values. Changing the type never changes or deletes the values. For now this changes nothing for visitors.',
+        'created_at' => 'Created',
     ],
 
     'display_type' => [

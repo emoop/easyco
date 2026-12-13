@@ -5,6 +5,7 @@ namespace EasyCo\Staff\Persistence\Eloquent;
 use Illuminate\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\Authenticatable as AuthenticatableContract;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
@@ -32,4 +33,16 @@ class StaffModel extends Model implements AuthenticatableContract
     protected $hidden = ['password', 'remember_token'];
 
     protected $casts = ['is_active' => 'boolean'];
+
+    /**
+     * STAFF-fix-1: the read-side relation the admin staff list needs for its «Роля» column (`role.name`). Without it the column's
+     * state path had nothing to follow: Eloquent returned null for `role` and every row showed an empty cell. Read-only use: role
+     * changes still go through Staff::changeRole() and StaffRepository (admin-panel-design.md §5).
+     *
+     * @return BelongsTo<RoleModel, $this>
+     */
+    public function role(): BelongsTo
+    {
+        return $this->belongsTo(RoleModel::class, 'role_id');
+    }
 }

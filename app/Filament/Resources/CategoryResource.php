@@ -205,12 +205,14 @@ class CategoryResource extends Resource
                     ->imageWidth(40)
                     ->square(),
                 TextColumn::make('name')
+                    ->label(__('categories.fields.name'))
                     ->formatStateUsing(fn (CategoryModel $record, string $state): string => str_repeat('— ', $depthById[$record->id] ?? 0).$state)
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('parent.name')
                     ->label(__('categories.fields.parent_id')),
                 TextColumn::make('slug')
+                    ->label(__('categories.fields.slug'))
                     ->searchable(),
                 TextColumn::make('products_count')
                     ->label(__('categories.fields.products_count'))
@@ -233,6 +235,7 @@ class CategoryResource extends Resource
                         ])
                         : null),
                 TextColumn::make('created_at')
+                    ->label(__('categories.fields.created_at'))
                     ->dateTime()
                     ->sortable(),
             ])
