@@ -26,6 +26,12 @@ class MailProviderTransportTest extends TestCase
     use RefreshDatabase;
 
     /** @return array<string, array{0: string, 1: string, 2: string}> provider, send URL, the header that carries the key */
+    /** @return array<string, array{string}> for the tests that take only the provider */
+    public static function providerKeys(): array
+    {
+        return ['brevo' => ['brevo'], 'mailersend' => ['mailersend']];
+    }
+
     public static function providers(): array
     {
         return [
@@ -62,7 +68,7 @@ class MailProviderTransportTest extends TestCase
         );
     }
 
-    #[DataProvider('providers')]
+    #[DataProvider('providerKeys')]
     public function test_the_mailer_config_carries_the_decrypted_key_and_a_20_second_timeout(string $provider): void
     {
         $this->storeProvider($provider);
@@ -96,7 +102,7 @@ class MailProviderTransportTest extends TestCase
         $this->assertEquals(10, $options['max_duration']);
     }
 
-    #[DataProvider('providers')]
+    #[DataProvider('providerKeys')]
     public function test_a_send_without_a_stored_key_is_a_plain_configuration_error(string $provider): void
     {
         app(SiteSettingsRepository::class)->set('mail.transport', $provider);
@@ -106,7 +112,7 @@ class MailProviderTransportTest extends TestCase
         app(MailConfigurator::class)->apply('transactional');
     }
 
-    #[DataProvider('providers')]
+    #[DataProvider('providerKeys')]
     public function test_verify_accepts_a_key_the_provider_accepts(string $provider): void
     {
         $api = $this->fakeProviderApi(self::provider($provider));
@@ -123,7 +129,7 @@ class MailProviderTransportTest extends TestCase
         }
     }
 
-    #[DataProvider('providers')]
+    #[DataProvider('providerKeys')]
     public function test_verify_refuses_a_key_the_provider_answers_401(string $provider): void
     {
         $this->fakeProviderApi(self::provider($provider, status: 401));
@@ -161,7 +167,7 @@ class MailProviderTransportTest extends TestCase
         $this->assertSame('mail.check.brevo_ip', $this->verify('brevo')->failure);
     }
 
-    #[DataProvider('providers')]
+    #[DataProvider('providerKeys')]
     public function test_verify_says_it_cannot_reach_the_provider_on_a_timeout(string $provider): void
     {
         $this->fakeProviderApi(static fn () => self::timedOut());
@@ -169,7 +175,7 @@ class MailProviderTransportTest extends TestCase
         $this->assertSame('mail.check.unreachable', $this->verify($provider)->failure);
     }
 
-    #[DataProvider('providers')]
+    #[DataProvider('providerKeys')]
     public function test_verify_does_not_accept_a_key_on_a_server_error(string $provider): void
     {
         $this->fakeProviderApi(self::provider($provider, status: 500));
@@ -180,7 +186,7 @@ class MailProviderTransportTest extends TestCase
         $this->assertSame('500', $result->params['status']);
     }
 
-    #[DataProvider('providers')]
+    #[DataProvider('providerKeys')]
     public function test_verify_reports_an_unverified_sender(string $provider): void
     {
         $this->fakeProviderApi(self::provider($provider, verified: false));
@@ -204,7 +210,7 @@ class MailProviderTransportTest extends TestCase
         $this->assertTrue($this->verify('mailersend')->senderVerified);
     }
 
-    #[DataProvider('providers')]
+    #[DataProvider('providerKeys')]
     public function test_a_timeout_during_a_send_is_transient_and_a_401_is_permanent(string $provider): void
     {
         $this->storeProvider($provider);

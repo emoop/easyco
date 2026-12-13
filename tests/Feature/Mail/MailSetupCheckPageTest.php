@@ -7,6 +7,7 @@ use App\Jobs\QueueHeartbeat;
 use App\Models\ActivityLogModel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -29,6 +30,9 @@ class MailSetupCheckPageTest extends TestCase
         config(['app.locale' => 'bg']);
         app()->setLocale('bg');
         $this->actAsPanelAdministrator('owner@shop.example');
+
+        // MAIL-1.2: every test here starts with no worker heartbeat, whatever ran before it
+        Cache::store('database')->forget('queue.heartbeat');
     }
 
     /** One request carrying the typed key AND the save call, exactly like the browser sends it. */

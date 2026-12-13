@@ -6,6 +6,7 @@ use App\Jobs\QueueHeartbeat;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -17,6 +18,8 @@ use Tests\TestCase;
  */
 class HeartbeatTest extends TestCase
 {
+    use RefreshDatabase; // MAIL-1.2: the job writes `queue.heartbeat` to the database cache; a committed row would look alive to later tests
+
     private function event(string $name): Event
     {
         foreach (app(Schedule::class)->events() as $event) {
