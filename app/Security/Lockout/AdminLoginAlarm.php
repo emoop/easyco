@@ -2,14 +2,9 @@
 
 namespace App\Security\Lockout;
 
-use App\Mail\MailConfigurator;
-use App\Mail\MailHeader;
-use App\Mail\RenderedMail;
-use App\Mail\RenderedMailable;
-use App\Settings\Contracts\SiteSettingsRepository;
+use App\Mail\SendAdminAlarmJob;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Throwable;
 
 /**
@@ -62,18 +57,11 @@ final class AdminLoginAlarm
         return (int) Cache::increment('security.alarm.mails.hour') <= (int) config('security.alarm.max_mails_per_hour', 3);
     }
 
+    /** MAIL-1: queued, so a slow or blocked mail server never holds the login request. */
     private function mail(string $hash, int $count): void
     {
         try {
-            $settings = app(SiteSettingsRepository::class);
-            $configurator = app(MailConfigurator::class);
-            $sender = $configurator->apply('transactional');
-            $to = MailHeader::address((string) $settings->get('mail.reply_to')) ?? $sender->fromAddress;
-
-            $subject = MailHeader::clean(__('security.alarm.subject', ['shop' => (string) config('app.name')]), 180);
-            $body = __('security.alarm.body', ['count' => $count, 'minutes' => intdiv((int) config('security.alarm.window', 3600), 60), 'ref' => substr($hash, 0, 12)]);
-
-            Mail::mailer($sender->mailer)->to($to)->send(new RenderedMailable(new RenderedMail($subject, '<p>'.e($body).'</p>', $body), $sender));
+            SendAdminAlarmJob::dispatch($count, intdiv((int) config('security.alarm.window', 3600), 60), substr($hash, 0, 12), app()->getLocale());
         } catch (Throwable $e) {
             Log::error('The admin-login alarm mail could not be sent.', ['exception' => $e::class]);
         }

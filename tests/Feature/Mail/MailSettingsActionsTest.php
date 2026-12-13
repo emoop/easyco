@@ -52,6 +52,7 @@ class MailSettingsActionsTest extends TestCase
 
     public function test_the_test_email_defaults_to_the_staff_members_own_address_and_uses_the_configured_transport(): void
     {
+        config(['mail.default' => 'smtp']); // MAIL-1: only a real transport gets the ✓
         $this->actAsPanelAdministrator('owner@shop.example');
         Mail::fake();
 
@@ -77,6 +78,7 @@ class MailSettingsActionsTest extends TestCase
 
     public function test_another_address_is_limited_to_one_per_minute_per_user(): void
     {
+        config(['mail.default' => 'smtp']);
         $this->actAsPanelAdministrator('owner@shop.example');
         Mail::fake();
         RateLimiter::clear('mail-test:1');
@@ -97,6 +99,7 @@ class MailSettingsActionsTest extends TestCase
 
     public function test_the_limit_is_per_user_not_global(): void
     {
+        config(['mail.default' => 'smtp']);
         Mail::fake();
 
         $this->actAsPanelAdministrator('first@shop.example');

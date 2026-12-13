@@ -20,7 +20,12 @@ final class MailErrors
         }
 
         if ($e instanceof HttpTransportException) {
-            $status = $e->getResponse()->getStatusCode();
+            // A request that never got an answer (timeout, no connection) has no status: asking for one throws. That is transient.
+            try {
+                $status = $e->getResponse()->getStatusCode();
+            } catch (Throwable) {
+                return false;
+            }
 
             return $status >= 400 && $status < 500 && $status !== 408 && $status !== 429;
         }

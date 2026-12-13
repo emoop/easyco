@@ -48,6 +48,11 @@ final class SendMailJob implements ShouldQueue
     {
         $row = $log->find($this->mailLogId);
 
+        // MAIL-1.1: the trace row of an account mail has no content to send; it is left exactly as it is.
+        if ($row !== null && $templates->has((string) $row->template_key) && ! $templates->canBeSentFromLog((string) $row->template_key)) {
+            return;
+        }
+
         if ($row === null || ! $log->claim($this->mailLogId)) {
             return;
         }

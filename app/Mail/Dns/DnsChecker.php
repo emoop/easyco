@@ -38,6 +38,15 @@ final class DnsChecker
             && preg_match('/^(?:'.self::LABEL.'\.)+'.self::LABEL.'$/D', $domain) === 1;
     }
 
+    /**
+     * The name of an SPF `include:`. Unlike a sender domain it may carry underscores (`_spf.mailersend.net`, `_spf.google.com`). It is never looked up:
+     * it is only searched for inside the SPF record.
+     */
+    public static function isValidInclude(string $include): bool
+    {
+        return self::isValidDomain(str_replace('_', 'a', $include));
+    }
+
     /** A DKIM selector: one or more hostname labels (letters, digits, hyphen; dots between labels), ≤ 100 characters. */
     public static function isValidSelector(string $selector): bool
     {
@@ -67,7 +76,7 @@ final class DnsChecker
         $results[] = ['check' => 'spf', 'status' => $spf === null ? self::SKIPPED : ($spfRecord !== null ? self::OK : self::UNSEEN)];
 
         if ($include !== null) {
-            if (! self::isValidDomain($include)) {
+            if (! self::isValidInclude($include)) {
                 $results[] = ['check' => 'spf_include', 'status' => self::INVALID];
             } elseif ($spf === null) {
                 $results[] = ['check' => 'spf_include', 'status' => self::SKIPPED];

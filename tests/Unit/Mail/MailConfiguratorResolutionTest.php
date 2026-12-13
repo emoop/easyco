@@ -124,16 +124,18 @@ class MailConfiguratorResolutionTest extends TestCase
         $this->assertSame(10, config('mail.mailers.easyco.timeout'));
     }
 
-    public function test_the_registry_lists_smtp_and_describes_its_fields_including_one_secret(): void
+    public function test_the_registry_lists_the_providers_and_smtp_each_with_one_secret(): void
     {
         $transports = new MailTransports();
 
-        $this->assertSame(['smtp'], array_keys($transports->all()));
+        $this->assertSame(['brevo', 'mailersend', 'smtp'], array_keys($transports->all()));
         $this->assertNull($transports->find('env'));
         $this->assertNull($transports->find(null));
 
-        $secrets = array_filter($transports->find('smtp')->fields(), fn ($field) => $field->isSecret());
-        $this->assertCount(1, $secrets);
-        $this->assertSame('mail.smtp.password', reset($secrets)->settingKey);
+        foreach (['brevo' => 'mail.brevo.api_key', 'mailersend' => 'mail.mailersend.api_key', 'smtp' => 'mail.smtp.password'] as $key => $setting) {
+            $secrets = array_values(array_filter($transports->find($key)->fields(), fn ($field) => $field->isSecret()));
+            $this->assertCount(1, $secrets, $key);
+            $this->assertSame($setting, $secrets[0]->settingKey);
+        }
     }
 }

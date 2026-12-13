@@ -57,6 +57,15 @@ final class MailTemplates
         self::PRIVACY_CONFIRM => ['category' => 'transactional', 'sender' => 'transactional', 'queue' => 'mail-transactional', 'scalars' => ['shop_name', 'request_type', 'valid_days'], 'blocks' => ['action_link']],
     ];
 
+    /**
+     * MAIL-1.1: can this mail be built again from stored data, so a `mail_log` row may be sent from the log? Only the order confirmation. Every other
+     * template is sent with its payload by SendAccountMailJob; its row is a trace (masked recipient, no content) and is never sent from the log.
+     */
+    public function canBeSentFromLog(string $key): bool
+    {
+        return $key === self::ORDER_CONFIRMATION;
+    }
+
     public function has(string $key): bool
     {
         return isset(self::DEFINITIONS[$key]);

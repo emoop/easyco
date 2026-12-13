@@ -10,13 +10,16 @@ final class MailTransports
 {
     public const ENV = 'env';
 
+    /** The provider the settings page preselects while nothing was ever saved. An empty stored `mail.transport` still SENDS through the .env mailer. */
+    public const DEFAULT = 'brevo';
+
     /** @var array<string, MailTransport> */
     private array $transports = [];
 
     public function __construct()
     {
-        // An API provider is one more line here.
-        foreach ([new SmtpTransport()] as $transport) {
+        // A new provider is one more line here (mail-design.md «Adding a mail provider»).
+        foreach ([new BrevoTransport(), new MailerSendTransport(), new SmtpTransport()] as $transport) {
             $this->transports[$transport->key()] = $transport;
         }
     }

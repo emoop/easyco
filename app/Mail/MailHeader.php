@@ -42,6 +42,17 @@ final class MailHeader
     }
 
     /**
+     * An address as it is kept in a record that only needs to say «which mail, roughly to whom»: the first character and the domain
+     * («i***@example.com»). Never the whole address; «***» for anything that is not one address.
+     */
+    public static function mask(string $value): string
+    {
+        $address = self::address($value);
+
+        return $address === null ? '***' : substr($address, 0, 1).'***'.substr($address, (int) strrpos($address, '@'));
+    }
+
+    /**
      * A single valid address (no display name, no list, no group) of at most 254 characters, or null.
      * Stricter than filter_var alone: whitespace, control characters, commas, semicolons, angle brackets,
      * quotes and non-ASCII are refused outright (those are how a second recipient or a header is smuggled in).

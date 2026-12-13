@@ -2,13 +2,22 @@
 
 The "Mail" page (Admin menu) decides **how your shop sends email**: order confirmations today, other messages later. Nothing on it can stop a customer from placing an order. If email is misconfigured, the order still goes through and the email is retried or reported.
 
-The page has five parts:
+The page has these parts:
 
 - **Current state**: one plain sentence, for example "Emails are only written to the log" (nothing is really sent) or "SMTP configured".
-- **How mail is sent**: use the server's own setting, or type the SMTP details of your mail provider.
+- **How mail is sent**: choose a provider (Brevo or MailerSend) and type its key. SMTP and "Server settings (.env)" are under "More".
+- **Setup check**: on Save the shop checks whether mail will actually leave.
 - **Sender**: the addresses customers see.
 - **Test email**: sends one real message so you know it works.
 - **Check DNS** and **Sending queue**: two advisory helpers described below.
+
+## A provider with a key (recommended)
+
+Choose **Brevo** or **MailerSend**, open the "Where to find the key" link, create a key in your account and paste it into the field. That is all: mail leaves over HTTPS, so it also works on hosting that blocks the mail ports.
+
+On Save the shop asks the provider whether it accepts the key. If it does not, or there is no connection, nothing is saved and you see the reason. If it does, the settings are saved and a list with ✓ and ⚠ appears under the form: whether mail really leaves, whether the sender address is verified at the provider, whether the SPF and DKIM records are in place, and whether the queue is working. "Check again" repeats the check on the saved settings.
+
+The key is stored encrypted and is **never shown again**. Leave the field empty to keep it, or use "Remove saved key".
 
 ## What SMTP is {#action-mail-smtp}
 

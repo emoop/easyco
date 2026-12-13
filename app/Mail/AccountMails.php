@@ -6,6 +6,7 @@ use App\Settings\ShopName;
 use App\Settings\StoreLocale;
 use EasyCo\Account\Security\SignedLink;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -21,6 +22,7 @@ class AccountMails
 
     public function __construct(
         private readonly StoreLocale $locale,
+        private readonly MailLog $log,
     ) {
     }
 
@@ -115,14 +117,50 @@ class AccountMails
      */
     private function queue(string $template, string $email, array $links, array $scalars = [], ?string $locale = null): bool
     {
+        $id = null;
+
         try {
-            SendAccountMailJob::dispatch($template, $email, $locale ?? $this->locale->current(), $links, 'mail-transactional', $scalars);
+            $locale ??= $this->locale->current();
+            $id = $this->reserve($template, $email, $locale);
+
+            SendAccountMailJob::dispatch($template, $email, $locale, $links, 'mail-transactional', $scalars, $id);
 
             return true;
         } catch (Throwable $e) {
             Log::error('mail.account_dispatch_failed', ['template' => $template, 'exception' => $e::class]);
 
+            // Under the sync driver the job has already run and recorded its own failure: release() removes only an untouched `queued` row.
+            if ($id !== null) {
+                rescue(fn () => $this->log->release($id), report: false);
+            }
+
             return false;
+        }
+    }
+
+    /**
+     * MAIL-1: the row a failed account mail is seen by: the template and a MASKED recipient, never the link. A row that cannot be written never stops the
+     * mail. NOT for `privacy.erased`: that mail goes to a person who has just been forgotten and leaves no record (acc-4-gdpr-design.md section 4).
+     */
+    private function reserve(string $template, string $email, string $locale): ?int
+    {
+        if ($template === MailTemplates::PRIVACY_ERASED) {
+            return null;
+        }
+
+        try {
+            return $this->log->reserve([
+                'template_key' => $template,
+                // every account mail is its own event (a new link each time): the key only has to be unique
+                'idempotency_key' => 'account:'.Str::uuid(),
+                'category' => 'transactional',
+                'to_email' => MailHeader::mask($email),
+                'locale' => $locale,
+            ]);
+        } catch (Throwable $e) {
+            Log::warning('mail.log_write_failed', ['template' => $template, 'exception' => $e::class]);
+
+            return null;
         }
     }
 }
