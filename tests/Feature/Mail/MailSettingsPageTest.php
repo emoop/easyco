@@ -18,6 +18,14 @@ class MailSettingsPageTest extends TestCase
 
     private const SECRET = 'Sup3r-S3cret-Pw!';
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // MAIL-1: saving SMTP settings runs the check: a server that accepts.
+        $this->fakeSmtpServer(static fn () => null);
+    }
+
     /** One request carrying the typed password AND the save call, exactly like the browser sends it. */
     private function saveWithPassword($component, string $password)
     {
@@ -67,14 +75,14 @@ class MailSettingsPageTest extends TestCase
         ];
     }
 
-    public function test_the_page_renders_for_an_administrator_and_says_emails_are_only_logged(): void
+    public function test_the_page_renders_for_an_administrator_and_says_mail_is_not_set_up(): void
     {
         config(['mail.default' => 'log']);
         $this->actAsPanelAdministrator();
 
         Livewire::test(MailSettings::class)
             ->assertSuccessful()
-            ->assertSee(__('mail.status.log'))
+            ->assertSee(__('mail.status.not_configured'))
             ->assertSee(__('mail.status.sender_unverified'));
     }
 
@@ -108,9 +116,9 @@ class MailSettingsPageTest extends TestCase
             ->assertHasNoFormErrors();
 
         $this->assertSame($before, $this->stored('mail.smtp.password'), 'an empty submit keeps the stored secret');
-        $component->assertSee(__('mail.smtp.password_help_saved'));
+        $component->assertSee(__('mail.secret.password.help_saved'));
 
-        $component->call('removePassword');
+        $component->call('removeSecret', 'smtp');
 
         $this->assertNull($this->stored('mail.smtp.password'));
     }
@@ -173,8 +181,8 @@ class MailSettingsPageTest extends TestCase
 
         Livewire::test(MailSettings::class)
             ->assertSuccessful()
-            ->assertSee(__('mail.status.password_unreadable'))
-            ->assertSee(__('mail.smtp.password_help_unreadable'))
+            ->assertSee(__('mail.status.password_unreadable', ['provider' => 'SMTP']))
+            ->assertSee(__('mail.secret.password.help_unreadable'))
             ->assertDontSee('not-an-encrypted-payload');
     }
 

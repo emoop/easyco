@@ -6,6 +6,9 @@ use App\Jobs\QueueHeartbeat;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 /**
@@ -54,6 +57,29 @@ class HeartbeatTest extends TestCase
         $this->assertLessThan(5, time() - filemtime($file));
         $this->assertSame(storage_path('framework/queue-heartbeat'), $file, 'the path docker-compose.yml checks');
         $this->assertInstanceOf(ShouldBeUnique::class, new QueueHeartbeat, 'a stopped queue must not pile heartbeats up');
+    }
+
+    /** MAIL-1.1: the database cache store the settings check reads has its table from the migrations (a fresh install runs them) */
+    public function test_the_migrations_create_the_cache_table_of_the_database_store(): void
+    {
+        $this->assertTrue(Schema::hasTable((string) config('cache.stores.database.table')));
+        $this->assertStringContainsString("Schema::create('cache'", (string) file_get_contents(database_path('migrations/0001_01_01_000001_create_cache_table.php')));
+    }
+
+    /** ★ MAIL-1.1: a cache that cannot be written never fails the job; the healthcheck file is still touched */
+    public function test_a_failing_cache_write_does_not_fail_the_job(): void
+    {
+        config(['cache.stores.database.table' => 'no_such_cache_table']);
+        Cache::forgetDriver('database');
+        Log::spy();
+        $file = QueueHeartbeat::path();
+        @unlink($file);
+
+        (new QueueHeartbeat)->handle();
+
+        $this->assertFileExists($file);
+        Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $message): bool => $message === 'queue.heartbeat_cache_failed');
+        $this->assertFalse(QueueHeartbeat::isAlive());
     }
 
     public function test_the_compose_healthchecks_read_the_files_the_heartbeats_write(): void

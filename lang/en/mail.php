@@ -89,13 +89,19 @@ return [
         'section_queue' => 'Sending queue',
         'save_label' => 'Save',
         'saved_notification' => 'Mail settings saved',
+        'section_check' => 'Setup check',
     ],
 
     'transport' => [
         'label' => 'Mail service',
-        'help' => 'Choose "Server setting" to keep what the server administrator configured. Choose SMTP to type the details your mail provider gave you.',
+        'help' => 'Choose your provider and paste its key. SMTP and the server setting are under "More".',
+        'brevo' => 'Brevo',
+        'mailersend' => 'MailerSend',
         'env' => 'Server setting (.env)',
         'smtp' => 'SMTP',
+        'more' => 'More',
+        'use_smtp' => 'Send through SMTP',
+        'use_env' => 'Keep the server setting (.env)',
     ],
 
     'smtp' => [
@@ -108,13 +114,90 @@ return [
         'encryption_none' => 'None (not recommended)',
         'username' => 'Username',
         'password' => 'Password',
-        'password_saved' => '•••••••• (saved)',
-        'password_help_saved' => 'A password is saved and is never shown. Leave this empty to keep it, or type a new one to replace it.',
-        'password_help_none' => 'The password is stored encrypted and is never shown again after saving.',
-        'password_help_unreadable' => 'The saved password can no longer be read (the application key changed). Re-enter the password and save.',
-        'remove_password' => 'Remove saved password',
-        'remove_password_confirm' => 'The saved password will be deleted. Sending through SMTP will fail until you enter a new one.',
-        'password_removed' => 'The saved password was removed',
+    ],
+
+    // MAIL-1: the HTTPS-API providers and their secret keys
+    'brevo' => [
+        'where' => 'Brevo → SMTP & API → API Keys',
+        'hint' => 'You need an API key, not an SMTP key.',
+    ],
+
+    'mailersend' => [
+        'where' => 'MailerSend → Developer Tools → API tokens',
+        'hint' => 'A "Sending access" key is enough; with "Full access" the check can see the domain too. Give the key no expiry: otherwise it expires after 24 hours.',
+    ],
+
+    'secret' => [
+        'api_key' => 'API key',
+        'find' => 'Where to find the key:',
+        'key' => [
+            'saved' => '•••••••• (saved)',
+            'help_saved' => 'A key is saved and is never shown. Leave this empty to keep it, or type a new one to replace it.',
+            'help_none' => 'The key is stored encrypted and is never shown again after saving.',
+            'help_unreadable' => 'The saved key can no longer be read (the application key changed). Enter it again and save.',
+            'remove' => 'Remove saved key',
+            'remove_confirm' => 'The saved key will be deleted. Sending will fail until you enter a new one.',
+            'removed' => 'The saved key was removed',
+        ],
+        'password' => [
+            'saved' => '•••••••• (saved)',
+            'help_saved' => 'A password is saved and is never shown. Leave this empty to keep it, or type a new one to replace it.',
+            'help_none' => 'The password is stored encrypted and is never shown again after saving.',
+            'help_unreadable' => 'The saved password can no longer be read (the application key changed). Re-enter the password and save.',
+            'remove' => 'Remove saved password',
+            'remove_confirm' => 'The saved password will be deleted. Sending will fail until you enter a new one.',
+            'removed' => 'The saved password was removed',
+        ],
+    ],
+
+    'errors' => [
+        'key_missing' => 'No key of :provider is saved. Enter it and save.',
+        'secret_unreadable_key' => 'The stored mail key cannot be read; enter it again.',
+        'secret_unreadable_password' => 'The stored mail password cannot be read; enter it again.',
+    ],
+
+    // MAIL-1: the check on save (App\Mail\Check\MailSetupCheck). Lines of the checklist and the reasons that stop a save.
+    'check' => [
+        'at' => 'Last check: :time',
+        'again' => 'Check again',
+        'none' => 'Not checked yet. Press "Save" or "Check again".',
+        'saved_failed' => 'Nothing was saved',
+
+        'key_missing' => 'Enter the key of :provider.',
+        'key_rejected' => ':provider did not accept the key. Copy it again from :where.',
+        'unreachable' => 'Could not connect to :provider. Check the internet connection of the server.',
+        'provider_error' => ':provider answered with an error (code :status), so the key could not be checked. Try again shortly.',
+        'brevo_ip' => 'Brevo refuses requests from the IP address of the server. In Brevo → Security → Authorised IPs add the address, or turn off blocking of unknown IP addresses.',
+        'configuration' => ':reason',
+        'smtp_port_blocked' => 'The server cannot connect on port :port. The hosting may block it. Try port 2525 if your provider supports it, or use a provider with a key.',
+        'smtp_unreachable' => 'Could not connect to the SMTP server :host, port :port. Check the address and the port.',
+        'smtp_auth' => 'The SMTP server did not accept the username or the password. Copy them again from your mail provider.',
+        'smtp_tls' => 'The encrypted (TLS) connection to the SMTP server failed. Check the port and the encryption.',
+        'smtp_refused' => 'The SMTP server refused the connection: :reason',
+
+        'delivery_through' => 'Email leaves through :provider.',
+        'delivery_server' => 'Email leaves through the server setting (":mailer").',
+        'delivery_recorded' => 'Email does not leave the server: it is only recorded (the server setting is ":mailer"). Choose a provider and enter its key.',
+        'delivery_sandbox' => 'Email does not leave the server: it is only recorded (the Mailpit test mailbox is on, EASYCO_MAIL_SANDBOX). Turn it off on a real shop.',
+
+        'sender_placeholder' => 'No sender address is set, so email goes out from :address. Enter an address on your own domain under "Sender".',
+        'sender_verified' => 'The sender :address is verified at :provider.',
+        'sender_unverified' => 'Verify the sender :address at :provider.',
+        'sender_unknown' => 'Could not check whether :address is verified at :provider. Check it in the panel of :provider.',
+        'sender_sending_only' => 'The key only allows sending, so :address could not be checked. Check at :provider that the domain is verified.',
+
+        'spf_ok' => 'The SPF record of :domain is set.',
+        'spf_missing' => 'Email may land in spam: the SPF of :domain lacks include::include. Add a TXT record on :domain: "v=spf1 include::include ~all". If there is an SPF record already, do not add a second one: put "include::include" into it.',
+        'spf_missing_unknown' => 'Email may land in spam: :domain has no SPF record. Add the SPF TXT record :provider shows for the domain.',
+        'dkim_ok' => 'The DKIM record of :domain is set.',
+        'dkim_missing' => 'Email may land in spam: DKIM is missing for :domain. Add: :records',
+        'dkim_missing_unknown' => 'Email may land in spam: DKIM for :domain (selector :selector) is not seen. Add the DKIM record :provider shows for the domain.',
+        'dkim_unchecked' => 'DKIM of :domain was not checked. Enter the selector of :provider under "Check DNS" and press "Check again".',
+        'dns_failed' => 'The DNS records of :domain could not be checked. Press "Check again" shortly.',
+        'your_provider' => 'your provider',
+
+        'queue_alive' => 'The queue is running.',
+        'queue_stale' => 'The queue is not running: email is waiting and will not go out. Check that the queue and scheduler services run on the server.',
     ],
 
     'sender' => [
@@ -137,6 +220,10 @@ return [
         'sender_unverified' => 'Sender not verified. Tick the confirmation below once the DNS records of your domain are set up.',
         'sender_verified' => 'Sender confirmed by you.',
         'password_unreadable' => 'The saved SMTP password cannot be read. Re-enter it below.',
+        'not_configured' => 'Mail is not set up: nothing leaves the server.',
+        'api' => 'Email is sent through :provider.',
+        'key_unreadable' => 'The saved key of :provider cannot be read. Enter it again below.',
+        'last_day' => 'Last 24 hours: :sent sent, :failed failed.',
     ],
 
     'test' => [
@@ -147,6 +234,8 @@ return [
         'failed' => 'The test email could not be sent: :error',
         'rate_limited' => 'Please wait :seconds seconds before sending a test to another address.',
         'invalid_address' => 'Enter a single valid email address.',
+        'recorded' => 'The email was only written to the log; it was not sent.',
+        'sandbox' => 'The email went to the test mailbox (Mailpit), not to the recipient.',
     ],
 
     'test_email' => [
@@ -212,5 +301,6 @@ return [
         'name_plain' => 'Use plain text only, without line breaks or invisible control characters.',
         'name_length' => 'The name may be at most 80 characters.',
         'password_plain' => 'The password may not contain line breaks or control characters.',
+        'key_plain' => 'The key may not contain line breaks or control characters.',
     ],
 ];

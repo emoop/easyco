@@ -5,6 +5,7 @@ namespace Tests\Feature\Deploy;
 use App\Mail\AccountMails;
 use App\Mail\MailTemplates;
 use App\Mail\SendAccountMailJob;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
@@ -14,6 +15,8 @@ use Tests\TestCase;
  */
 class PrivacyConfirmQueueTest extends TestCase
 {
+    use RefreshDatabase; // MAIL-1: queueing an account mail now writes its mail_log row
+
     /** @return list<string> */
     private function served(): array
     {

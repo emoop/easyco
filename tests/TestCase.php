@@ -11,9 +11,12 @@ use EasyCo\Staff\Staff;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Tests\Concerns\FakesMailNetwork;
 
 abstract class TestCase extends BaseTestCase
 {
+    use FakesMailNetwork;
+
     /**
      * Every media write in the app goes through Storage::disk(...) — the
      * real filesystem by default. Only some feature tests call
@@ -37,6 +40,9 @@ abstract class TestCase extends BaseTestCase
         // carried `<!-- Livewire Styles --><style>` and livewire.min.js (CI shards put admin Livewire tests before the account page tests). Livewire's own reset (its
         // `flush-state` event, the one Octane runs between requests) clears all of it: the order of the test files can never change a page.
         app('livewire')->flushState();
+
+        // MAIL-1: no test ever reaches a mail provider, an SMTP server or DNS; a test that needs an answer fakes one.
+        $this->fakeMailNetwork();
 
         Storage::fake('public');
         Storage::fake('local');

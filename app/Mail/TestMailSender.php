@@ -2,15 +2,16 @@
 
 namespace App\Mail;
 
-use App\Mail\Transports\SmtpTransport;
+use App\Mail\Transports\MailTransports;
 use App\Settings\Contracts\SiteSettingsRepository;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
 
 /**
- * The admin's "Send test email" (mail-design.md §2): SYNCHRONOUS, 10-second socket timeout, through MailConfigurator
+ * The admin's "Send test email" (mail-design.md §2): SYNCHRONOUS, 10-second network timeout, through MailConfigurator
  * exactly like a real mail, never queued, never written to `mail_log` (so Needs-attention can never count a test as
- * a failed order mail). Returns null on success or the transport's real error text, sanitised.
+ * a failed order mail). The result says what really happened: sent, only recorded (log / array), taken by the test
+ * sandbox, or failed with the transport's real error text, sanitised.
  */
 final class TestMailSender
 {
@@ -19,15 +20,16 @@ final class TestMailSender
     public function __construct(
         private readonly MailConfigurator $configurator,
         private readonly SiteSettingsRepository $settings,
+        private readonly MailTransports $transports,
     ) {
     }
 
-    public function send(string $to): ?string
+    public function send(string $to): TestSendResult
     {
         $recipient = MailHeader::address($to);
 
         if ($recipient === null) {
-            return __('mail.validation.address');
+            return new TestSendResult(TestSendResult::FAILED, __('mail.validation.address'));
         }
 
         try {
@@ -38,12 +40,25 @@ final class TestMailSender
 
             Mail::mailer($sender->mailer)->to($recipient)->send(new RenderedMailable($rendered, $sender));
 
-            return null;
+            return new TestSendResult(match (true) {
+                $sender->mailer === MailConfigurator::SANDBOX_MAILER => TestSendResult::SANDBOX,
+                MailConfigurator::recordsOnly($sender->mailer) => TestSendResult::RECORDED,
+                default => TestSendResult::SENT,
+            });
         } catch (Throwable $e) {
-            // The password (decrypted by the configurator for this very send) and the username are removed from the text.
-            $secrets = [...$this->configurator->revealedSecrets(), (string) $this->settings->get(SmtpTransport::USERNAME)];
+            // The secrets decrypted for this very send, and the identities a transport names (the SMTP username), are removed from the text.
+            $secrets = $this->configurator->revealedSecrets();
 
-            return MailErrors::sanitise(MailErrors::describe($e), $secrets);
+            foreach ($this->transports->all() as $transport) {
+                foreach ($transport->scrubbedSettings() as $key) {
+                    $secrets[] = (string) $this->settings->get($key);
+                }
+            }
+
+            // A configuration error is our own plain sentence: no class name in front of it.
+            $text = $e instanceof MailConfigurationException ? $e->getMessage() : MailErrors::describe($e);
+
+            return new TestSendResult(TestSendResult::FAILED, MailErrors::sanitise($text, $secrets));
         }
     }
 }

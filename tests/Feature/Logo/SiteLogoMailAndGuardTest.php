@@ -145,8 +145,8 @@ class SiteLogoMailAndGuardTest extends TestCase
         $allowed = [
             // the resolver and its pure fallback
             'app/Settings/ShopName.php', 'app/Settings/SiteLogo.php', 'app/Storefront/Appearance/StorefrontAppearance.php',
-            // left on purpose (owner, LOGO-1): the sender's default name and the admin-login alarm's subject
-            'app/Mail/MailConfigurator.php', 'app/Security/Lockout/AdminLoginAlarm.php',
+            // left on purpose (owner, LOGO-1): the sender's default name and the admin-login alarm's subject (MAIL-1: now built in the queued job)
+            'app/Mail/MailConfigurator.php', 'app/Mail/SendAdminAlarmJob.php',
             // a one-off migrator, the Laravel welcome page and the Design screen's own sample text
             'app/Content/Menus/Menu2Migrator.php', 'resources/views/welcome.blade.php', 'resources/views/filament/pages/design/partials/schema-checkout.blade.php',
         ];

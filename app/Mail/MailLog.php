@@ -95,7 +95,7 @@ final class MailLog
         return $changed === 1;
     }
 
-    public function markSent(int $id, string $subject): void
+    public function markSent(int $id, ?string $subject): void
     {
         $now = now();
 
@@ -141,6 +141,21 @@ final class MailLog
     public function release(int $id): void
     {
         DB::table('mail_log')->where('id', $id)->where('status', self::QUEUED)->where('attempts', 0)->delete();
+    }
+
+    /**
+     * The mails of the last 24 hours, for the settings page.
+     *
+     * @return array{sent: int, failed: int}
+     */
+    public function lastDayCounts(): array
+    {
+        $since = now()->subDay();
+
+        return [
+            'sent' => DB::table('mail_log')->where('status', self::SENT)->where('sent_at', '>=', $since)->count(),
+            'failed' => DB::table('mail_log')->where('status', self::FAILED)->where('updated_at', '>=', $since)->count(),
+        ];
     }
 
     private function isUniqueViolation(QueryException $e): bool

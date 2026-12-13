@@ -41,12 +41,44 @@
 ### 2.1 As built in M2 (differences and additions to the text above)
 
 - **Page:** `App\Filament\Pages\Settings\MailSettings` ("Mail", Admin group, `settings_manage`), help topic `mail` (`resources/help/{bg,en}/mail.md`, registered in `HelpTopics`). Every public method re-checks `settings_manage` itself (Livewire exposes them all); Filament's own hydrate check is a second layer.
-- **Transports are a registry**, `App\Mail\Transports\MailTransports`: an entry is a `MailTransport` (key, label, `TransportField` descriptors, `mailerConfig()`); the page renders any entry's fields and `MailConfigurator` builds the `easyco` mailer from the chosen one. An API provider is one more class plus one line in the registry. `mail.transport` empty or `env` = the `.env` mailer; an unknown value is a configuration error, not a silent fallback. Switching back to `env` keeps the SMTP fields.
+- **Transports are a registry**, `App\Mail\Transports\MailTransports`: an entry is a `MailTransport` (key, label, `TransportField` descriptors, `mailerConfig()`); the page renders any entry's fields and `MailConfigurator` builds the `easyco` mailer from the chosen one. An API provider is one more class plus one line in the registry. `mail.transport` empty or `env` = the `.env` mailer; an unknown value is a configuration error, not a silent fallback. Switching back to `env` keeps the SMTP fields. **The page's default selection (MAIL-1) is separate from the stored value:** with nothing stored the form shows **Brevo** preselected (`MailTransports::DEFAULT`), while the stored value stays empty and keeps meaning `.env`. A merchant who picks «server settings (.env)» on purpose is remembered in `mail.transport_env_chosen`, so the page does not preselect a provider over that choice. While nothing is chosen and the `.env` mailer only records (`log`/`array`), the status line says «Пощата не е настроена: писмата не излизат от сървъра.»
 - **Secret:** the Livewire state drops the typed password in `dehydrate()` (and after save), so it never rides in a snapshot; the "saved / unreadable" state comes from `MailConfigurator::secretState()`, so the page never holds a decrypted value. The journal (`ActivityLogger`, entity `mail_settings`) records `changed`/`removed` with no values; like all journal entries it is written only while `admin.activity_log_enabled` is on.
 - **New settings:** `mail.sender.domain_confirmed` (`1` = "I own this domain and set up its DNS"; until then the page says "sender not verified"), `mail.dns.include` and `mail.dns.selector` (the optional inputs of the DNS check).
 - **Test email:** to the staff member's own address freely; to any other address 1 per minute per staff member (`RateLimiter`, key `mail-test:{staffId}`; a refused address does not use the allowance). Sent synchronously through `MailConfigurator::apply('transactional', 10)` (10-second socket timeout), never queued, never written to `mail_log`. The error text goes through `MailErrors::sanitise()` (removes the decrypted password, the username, URLs, addresses, `password=` pairs and long token-like runs).
 - **DNS check:** `DnsChecker` behind the `DnsLookup` interface (`PhpDnsLookup` = `dns_get_record`). It looks up the transactional sender domain and, when different, the marketing one. `dns_get_record()` has **no per-call timeout**, so the 3-second budget is enforced *between* lookups (remaining checks are reported as "not checked: time ran out"); a single hung lookup can still exceed it.
 - **Queue health:** `QueueHealth`, one grouped query on `jobs` for the two mail queues; "not available" when the queue driver is not `database`.
+
+### 2.2 Provider API and the check on save (MAIL-1)
+
+**Transports:** `brevo`, `mailersend`, `smtp` (the registry order is the order in the form). The two API providers are offered first; SMTP and «server settings (.env)» sit under a collapsed «Още». An API provider has one SECRET field, `mail.<key>.api_key`, encrypted and write-only exactly like the SMTP password. Its mailer is Symfony's API bridge (`symfony/brevo-mailer`, `symfony/mailer-send-mailer` on `symfony/http-client`), registered with `Mail::extend` in `App\Providers\MailTransportsServiceProvider`. HTTP and socket timeout: **10 s** for the test send and the check, **20 s** for queued jobs. The only place that builds an HTTP client is `MailHttpClient`; each provider's host appears only in its transport class.
+
+**The check on save** (`App\Mail\Check\MailSetupCheck`, the one owner of the rule). It runs in `MailSettings::save()` after `getState()` and before any write, on the submitted values plus the stored secret when the field was left empty.
+
+- **Blocking** (nothing is saved, one plain reason): `MailTransport::verify()` fails. API provider: one authenticated read (`GET /v3/account` for Brevo, `GET /v1/domains` for MailerSend). A rejected key, a timeout or no connection, and a provider-side error each have their own text. SMTP: connect, TLS, EHLO, AUTH, nothing sent (`SmtpProbe`); a connection failure on 465 or 587 says the host may block the port and suggests 2525 or a provider key. `verify()` is called only from `TransportMailVerifier`, which tests replace.
+- **A MailerSend «sending access» token** may not read the domain list (403 without an account code). The send would still work, so it is accepted and the sender line says it could not be checked.
+- **Warnings** (saved; ✓ / ⚠ per line, each with what to do): what really sends (sandbox, or a `log`/`array` environment mailer); the From address verified at the provider (the `hello@example.com` fallback is always a warning); SPF and DKIM of the sender domain through DNS (the existing `mail.dns.include` / `mail.dns.selector`; no new fields); the queue worker.
+- **Queue heartbeat:** `QueueHeartbeat` also stores its time in the **database cache store**, which the `app` and `queue` containers share (the file it wrote before is local to one container). Older than 6 minutes = «the queue is not working».
+- **The last result** is kept in `mail.check.last` (language keys and parameters, never a secret) and shown on page load with its time. «Провери отново» runs the check on the **saved** settings and writes nothing else.
+
+**«Send test email»** has four outcomes (`TestSendResult`): sent (a real transport accepted it), only recorded (`log`/`array`, ⚠), sandbox (Mailpit, not the recipient), failed (sanitised reason).
+
+**Reliability:** the admin login alarm is queued (`SendAdminAlarmJob`, `mail-transactional`) instead of being sent inside the login request. Account mails now get a `mail_log` row (`account:{uuid}`, template, masked recipient, status, error; never the link or the payload); `privacy.erased` gets none. The page shows the sent and failed counts of the last 24 hours.
+
+**The trace rows of account mails (MAIL-1.1).** A `mail_log` row is either sendable from the log (`MailTemplates::canBeSentFromLog()`: the order
+confirmation only, rebuilt from the order) or a trace of a mail sent with its own payload (`account.*` and `privacy.confirm`: masked recipient, no
+content). `SendMailJob` leaves a trace row untouched. Both kinds are `category = transactional`, so anything that must tell them apart filters by
+template, never by category.
+
+### 2.3 Adding a mail provider
+
+1. `composer require` the Symfony bridge (`symfony/<name>-mailer`, same minor line as `symfony/mailer`). No bridge = stop and decide first.
+2. One class in `app/Mail/Transports/` extending `ApiMailTransport`: `key`, `label`, `name`, `keysUrl` (the page where the merchant finds the key), `spfInclude`, `dkimRecords`, `symfonyTransport` (build the bridge with the passed HTTP client), `inspect` (one authenticated read that tells a rejected key from another error, then whether the sender address or its domain is verified).
+3. One line in `MailTransports`.
+4. Language keys in `bg` and `en`: `mail.transport.<key>`, `mail.<key>.where`, `mail.<key>.hint`.
+5. Add the API host and the new call sites to `MailProviderDoorTest`.
+6. Tests with a faked HTTP client only: send, `verify()` for 200 / rejected key / timeout / unverified sender, and the key never in HTML, snapshot, journal or log. Never call the real provider; no real key anywhere in the repository.
+
+The sending code, the form, the status line, the secret handling and the check need no change.
 
 ---
 

@@ -37,7 +37,9 @@ class MailSettingsPermissionTest extends TestCase
     {
         return [
             'save' => ['save', []],
-            'removePassword' => ['removePassword', []],
+            'removeSecret' => ['removeSecret', ['smtp']],
+            'recheck' => ['recheck', []],
+            'chooseTransport' => ['chooseTransport', ['smtp']],
             'sendTestEmail' => ['sendTestEmail', []],
             'checkDns' => ['checkDns', []],
         ];

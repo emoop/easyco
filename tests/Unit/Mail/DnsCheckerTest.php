@@ -123,6 +123,14 @@ class DnsCheckerTest extends TestCase
         ], $result);
     }
 
+    /** MAIL-1: `_spf.mailersend.net` is a real include; the sender-domain rule above still refuses underscores. */
+    public function test_an_include_with_an_underscore_is_searched_for_in_the_record(): void
+    {
+        $result = (new DnsChecker($this->lookup(['shop.example.com' => ['v=spf1 include:_spf.mailersend.net ~all']])))->check('shop.example.com', '_spf.mailersend.net');
+
+        $this->assertSame('ok', $result[1]['status']);
+    }
+
     public function test_nothing_found_is_unseen_never_a_hard_failure(): void
     {
         $result = (new DnsChecker($this->lookup()))->check('shop.example.com', 'spf.provider.com', 's1');
