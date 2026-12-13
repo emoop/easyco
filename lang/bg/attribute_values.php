@@ -22,6 +22,7 @@ return [
         'sort_order' => 'Ред на сортиране',
         'descriptive_count' => 'Използва се описателно',
         'axis_count' => 'Използва се като опция за вариант',
+        'created_at' => 'Създадена',
     ],
 
     'products_count' => [

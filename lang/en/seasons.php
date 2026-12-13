@@ -10,6 +10,7 @@ return [
         'name' => 'Name',
         'slug' => 'Slug',
         'products_count' => 'Products',
+        'created_at' => 'Created',
     ],
 
     'picture_help' => 'Shown on the season page. The picture stays in Media if you remove it here.',

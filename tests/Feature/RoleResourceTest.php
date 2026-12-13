@@ -329,4 +329,47 @@ class RoleResourceTest extends TestCase
         $response->assertOk();
         $response->assertSee(__('roles.fields.name', [], 'en'));
     }
+
+    // ---- STAFF-fix-1.1 ------------------------------------------------------------------------------------------------------
+
+    public function test_the_list_shows_the_system_roles_in_bulgarian_and_custom_roles_as_typed(): void
+    {
+        app()->setLocale('bg');
+        $this->actingAsPanelAdministrator();
+        app(StaffSystemRolesSeeder::class)->run(app(RoleRepository::class));
+
+        $custom = Role::create('Administrator', [Permission::PRODUCT_VIEW]);   // a custom role with a system role's name
+        app(RoleRepository::class)->save($custom);
+
+        $byName = fn (string $name): RoleModel => RoleModel::where('name', $name)->where('is_system', true)->firstOrFail();
+
+        Livewire::test(ListRoles::class)
+            ->assertTableColumnFormattedStateSet('name', 'Администратор', $byName('Administrator')->id)
+            ->assertTableColumnFormattedStateSet('name', 'Мениджър', $byName('Manager')->id)
+            ->assertTableColumnFormattedStateSet('name', 'Въвеждане на продукти', $byName('Product Entry')->id)
+            ->assertTableColumnFormattedStateSet('name', 'Administrator', $custom->id());
+
+        // the stored names do not change
+        $this->assertSame(['Administrator', 'Manager', 'Product Entry'], RoleModel::where('is_system', true)->orderBy('id')->pluck('name')->all());
+
+        Livewire::test(ViewRole::class, ['record' => $byName('Manager')->id])->assertSeeText('Мениджър');
+    }
+
+    public function test_the_permissions_count_uses_bulgarian_plural_forms(): void
+    {
+        app()->setLocale('bg');
+        $this->actingAsPanelAdministrator();
+
+        $none = Role::create('Празна', []);
+        $one = Role::create('Една', [Permission::PRODUCT_VIEW]);
+        $two = Role::create('Две', [Permission::PRODUCT_VIEW, Permission::ORDER_VIEW]);
+        foreach ([$none, $one, $two] as $role) {
+            app(RoleRepository::class)->save($role);
+        }
+
+        Livewire::test(ListRoles::class)
+            ->assertTableColumnStateSet('permissions', 'Няма права', $none->id())
+            ->assertTableColumnStateSet('permissions', '1 право', $one->id())
+            ->assertTableColumnStateSet('permissions', '2 права', $two->id());
+    }
 }

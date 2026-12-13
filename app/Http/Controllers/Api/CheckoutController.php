@@ -29,7 +29,6 @@ use App\Services\ShippingRefusal;
 use App\Services\ShippingRefusalReason;
 use App\Services\PaymentMethodAdapterResolver;
 use App\Settings\StoreLocale;
-use DateTimeImmutable;
 use EasyCo\Address\Enums\AddressDeliveryType;
 use EasyCo\Inventory\Exceptions\InsufficientStockException;
 use EasyCo\OperationalSales\Contracts\TransactionRepository;
@@ -318,7 +317,7 @@ class CheckoutController extends Controller
         // customer-typed id is ever echoed. Every one of them leaves the cart untouched and
         // writes nothing (Phase 1 is a single transaction that rolled back, or never started).
         try {
-            $result = $this->orchestrator->place($input, new DateTimeImmutable());
+            $result = $this->orchestrator->place($input, self::placementTime());
 
             if ($accountId === null) {
                 $this->rotateGuestCart($request, $input, $result);
@@ -830,5 +829,21 @@ class CheckoutController extends Controller
     private function moneyToArrayOrNull(?Money $money): ?array
     {
         return $money === null ? null : $this->moneyToArray($money);
+    }
+
+    /**
+     * CI-fix: the moment an order is placed. Taken from the APP clock (`now()`), not `new DateTimeImmutable()`: in production the
+     * two read the same system clock, but only `now()` follows a test's frozen or travelled time. With the real clock, a test that
+     * froze the time at hh:mm:ss.000 stored the order at ss+1 whenever the checkout crossed into the next second, and every check
+     * against the frozen clock (the one-hour full order page, the guest replay window) was a second off: RightsAndOrderPageTest::
+     * test_the_hour_boundary_is_exact was flaky.
+     *
+     * Cut to a whole second because `orders.placed_at` is TIMESTAMP(0): Eloquent writes it as `Y-m-d H:i:s`, so the database never
+     * holds the fraction. Cutting it here makes the order in memory (the checkout's answer, the replay check, every reader in this
+     * request) hold exactly what the database holds, not a value up to a second later.
+     */
+    private static function placementTime(): \DateTimeImmutable
+    {
+        return now()->startOfSecond()->toDateTimeImmutable();
     }
 }

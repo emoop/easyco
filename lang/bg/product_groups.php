@@ -9,6 +9,7 @@ return [
         'code' => 'Код',
         'name' => 'Име',
         'products_count' => 'Продукти',
+        'created_at' => 'Създадена',
     ],
 
     'products_count' => [

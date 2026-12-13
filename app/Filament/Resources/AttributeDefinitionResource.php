@@ -176,9 +176,11 @@ class AttributeDefinitionResource extends Resource
         return $table
             ->columns([
                 TextColumn::make('code')
+                    ->label(__('attribute_definitions.fields.code'))
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('name')
+                    ->label(__('attribute_definitions.fields.name'))
                     ->searchable()
                     ->sortable(),
                 IconColumn::make('is_filterable')
@@ -219,6 +221,7 @@ class AttributeDefinitionResource extends Resource
                     ->tooltip(fn (int $state): ?string => $state > 0 ? __('related_products.count_tooltip.axis_list') : null)
                     ->url(fn (AttributeDefinitionModel $record, int $state): ?string => $state > 0 ? static::getUrl('products-axis', ['record' => $record]) : null),
                 TextColumn::make('created_at')
+                    ->label(__('attribute_definitions.fields.created_at'))
                     ->dateTime()
                     ->sortable(),
             ])

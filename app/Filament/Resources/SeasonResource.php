@@ -152,9 +152,11 @@ class SeasonResource extends Resource
                     ->imageWidth(40)
                     ->square(),
                 TextColumn::make('name')
+                    ->label(__('seasons.fields.name'))
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('slug')
+                    ->label(__('seasons.fields.slug'))
                     ->searchable(),
                 TextColumn::make('products_count')
                     ->label(__('seasons.fields.products_count'))
@@ -177,6 +179,7 @@ class SeasonResource extends Resource
                         ])
                         : null),
                 TextColumn::make('created_at')
+                    ->label(__('seasons.fields.created_at'))
                     ->dateTime()
                     ->sortable(),
             ])

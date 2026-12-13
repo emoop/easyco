@@ -12,6 +12,7 @@ return [
         'parent_id' => 'Parent category',
         'products_count' => 'Products',
         'header_block' => 'Block on top',
+        'created_at' => 'Created',
     ],
 
     'header_block' => 'Block on top',

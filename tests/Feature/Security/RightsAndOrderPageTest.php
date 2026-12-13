@@ -469,8 +469,13 @@ class RightsAndOrderPageTest extends TestCase
 
     public function test_the_hour_boundary_is_exact(): void
     {
-        $this->freezeSecond(); // SEC-4b.1: without a frozen clock a second could pass between placing and travelling, making «exactly one hour» 3601 s
+        // SEC-4b.1 / CI-fix: the clock is frozen at a whole second BEFORE the order is placed, and the checkout takes its placement
+        // time from that clock (CheckoutController::placementTime()). Before the fix it read the real clock, so whenever the
+        // checkout crossed into the next second the order was stored one second after the frozen time and «one second past» was
+        // still the full page.
+        $frozen = $this->freezeSecond();
         $order = $this->placeGuestOrder();
+        $this->assertSame($frozen->format('Y-m-d H:i:s'), (string) DB::table('orders')->where('id', $order['id'])->value('placed_at'), 'placed at the frozen second');
 
         $this->travel(3600)->seconds();
         $this->assertStringContainsString('Radostina', $this->get($order['url'])->assertOk()->getContent(), 'exactly one hour: still full');

@@ -110,9 +110,11 @@ class TagResource extends Resource
         return $table
             ->columns([
                 TextColumn::make('name')
+                    ->label(__('tags.fields.name'))
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('slug')
+                    ->label(__('tags.fields.slug'))
                     ->searchable(),
                 TextColumn::make('products_count')
                     ->label(__('tags.fields.products_count'))
@@ -135,6 +137,7 @@ class TagResource extends Resource
                         ])
                         : null),
                 TextColumn::make('created_at')
+                    ->label(__('tags.fields.created_at'))
                     ->dateTime()
                     ->sortable(),
             ])

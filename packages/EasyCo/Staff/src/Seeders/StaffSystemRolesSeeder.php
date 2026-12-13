@@ -20,9 +20,35 @@ use Illuminate\Database\Seeder;
  */
 class StaffSystemRolesSeeder extends Seeder
 {
+    /**
+     * STAFF-fix-1.1: the three system roles' stored names. A system role can never be renamed (Role::rename() refuses), so
+     * `is_system = true` + one of these names IS its stable identity, the one findSystemRoleByName() already relies on.
+     */
+    public const ADMINISTRATOR = 'Administrator';
+
+    public const MANAGER = 'Manager';
+
+    public const PRODUCT_ENTRY = 'Product Entry';
+
+    /**
+     * The stable code of each system role (stored name => code). Display labels are keyed by this code (app lang
+     * `roles.system.<code>`), never by the English name; the name in the database is not changed.
+     */
+    public const CODES = [
+        self::ADMINISTRATOR => 'administrator',
+        self::MANAGER => 'manager',
+        self::PRODUCT_ENTRY => 'product_entry',
+    ];
+
+    /** the code of a SYSTEM role, null for a role the merchant created (even one with the same name) */
+    public static function codeOf(string $name, bool $isSystem): ?string
+    {
+        return $isSystem ? (self::CODES[$name] ?? null) : null;
+    }
+
     public function run(RoleRepository $roleRepository): void
     {
-        $this->seedIfMissing($roleRepository, 'Administrator', [
+        $this->seedIfMissing($roleRepository, self::ADMINISTRATOR, [
             Permission::PRODUCT_VIEW,
             Permission::PRODUCT_MANAGE,
             Permission::PRODUCT_DELETE,
@@ -51,7 +77,7 @@ class StaffSystemRolesSeeder extends Seeder
             Permission::MODULES_MANAGE,
         ]);
 
-        $this->seedIfMissing($roleRepository, 'Manager', [
+        $this->seedIfMissing($roleRepository, self::MANAGER, [
             Permission::PRODUCT_VIEW,
             Permission::PRODUCT_MANAGE,
             Permission::TAXONOMY_MANAGE,
@@ -69,7 +95,7 @@ class StaffSystemRolesSeeder extends Seeder
             Permission::REPORT_VIEW,
         ]);
 
-        $this->seedIfMissing($roleRepository, 'Product Entry', [
+        $this->seedIfMissing($roleRepository, self::PRODUCT_ENTRY, [
             Permission::PRODUCT_VIEW,
             Permission::PRODUCT_MANAGE,
         ]);

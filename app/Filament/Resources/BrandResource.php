@@ -155,9 +155,11 @@ class BrandResource extends Resource
                     ->state(fn (BrandModel $record): ?string => static::logoPath($record))
                     ->square(),
                 TextColumn::make('name')
+                    ->label(__('brands.fields.name'))
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('slug')
+                    ->label(__('brands.fields.slug'))
                     ->searchable(),
                 TextColumn::make('products_count')
                     ->label(__('brands.fields.products_count'))
@@ -180,6 +182,7 @@ class BrandResource extends Resource
                         ])
                         : null),
                 TextColumn::make('created_at')
+                    ->label(__('brands.fields.created_at'))
                     ->dateTime()
                     ->sortable(),
             ])

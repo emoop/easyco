@@ -23,7 +23,7 @@ return [
     ],
 
     'password' => [
-        'too_short' => 'The password must be at least 8 characters.',
+        'too_short' => 'The password must be at least 8 characters. Every letter counts as one, Cyrillic too.',
         'too_long' => 'The password may be at most 72 bytes (a Cyrillic letter takes 2 bytes).',
         'same_as_email' => 'The password cannot be the same as the email.',
         'common' => 'This password is too common. Choose another one.',

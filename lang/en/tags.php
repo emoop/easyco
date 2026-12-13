@@ -9,6 +9,7 @@ return [
         'name' => 'Name',
         'slug' => 'Slug',
         'products_count' => 'Products',
+        'created_at' => 'Created',
     ],
 
     'products_count' => [

@@ -9,6 +9,7 @@ return [
         'name' => 'Име',
         'slug' => 'Слъг',
         'products_count' => 'Продукти',
+        'created_at' => 'Създаден',
     ],
 
     'products_count' => [

@@ -7,15 +7,18 @@ use App\Filament\NavigationGroup;
 use App\Filament\Resources\StaffResource\Pages\CreateStaff;
 use App\Filament\Resources\StaffResource\Pages\EditStaff;
 use App\Filament\Resources\StaffResource\Pages\ListStaff;
+use App\Filament\Support\RoleLabel;
+use App\Rules\PasswordRule;
+use App\Rules\StaffAccountFields;
 use BackedEnum;
 use EasyCo\Staff\Enums\Permission;
-use EasyCo\Staff\Persistence\Eloquent\RoleModel;
 use EasyCo\Staff\Persistence\Eloquent\StaffModel;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
@@ -92,6 +95,8 @@ class StaffResource extends Resource
             TextInput::make('name')
                 ->label(__('staff.fields.name'))
                 ->required()
+                // STAFF-fix-1.1: the same rules staff:create-administrator applies
+                ->rules(StaffAccountFields::name())
                 // No Staff::changeName() mutator exists — a real,
                 // deliberate gap this task surfaced, not an oversight.
                 // Still visible on the Edit form for context, just not
@@ -103,6 +108,7 @@ class StaffResource extends Resource
                 ->label(__('staff.fields.email'))
                 ->required()
                 ->email()
+                ->rules(StaffAccountFields::email())
                 // Same reasoning as name — no Staff::changeEmail()
                 // mutator exists either.
                 ->disabledOn('edit'),
@@ -110,10 +116,14 @@ class StaffResource extends Resource
                 ->label(__('staff.fields.password'))
                 ->password()
                 ->required(fn (string $operation): bool => $operation === 'create')
+                // STAFF-fix-1: the shared PasswordPolicy, staff audience (12+ characters). Not run on an empty value, so an
+                // empty field on edit still means «unchanged»; existing hashes are never re-checked.
+                ->rule(fn (Get $get): PasswordRule => PasswordRule::staff((string) $get('email')))
                 ->helperText(fn (string $operation): ?string => $operation === 'edit' ? __('staff.fields.password_help_edit') : null),
             Select::make('role_id')
                 ->label(__('staff.fields.role'))
-                ->options(fn () => RoleModel::pluck('name', 'id'))
+                // STAFF-fix-1.1: system roles by their Bulgarian label, the merchant's roles as typed
+                ->options(fn (): array => RoleLabel::options())
                 ->required(),
             Toggle::make('is_active')
                 ->label(__('staff.fields.is_active'))
@@ -135,11 +145,13 @@ class StaffResource extends Resource
                     ->label(__('staff.fields.email'))
                     ->searchable(),
                 TextColumn::make('role.name')
-                    ->label(__('staff.fields.role')),
+                    ->label(__('staff.fields.role'))
+                    ->formatStateUsing(fn (StaffModel $record): string => RoleLabel::of($record->role)),
                 IconColumn::make('is_active')
                     ->label(__('staff.fields.is_active'))
                     ->boolean(),
                 TextColumn::make('created_at')
+                    ->label(__('staff.fields.created_at'))
                     ->dateTime()
                     ->sortable(),
             ])
