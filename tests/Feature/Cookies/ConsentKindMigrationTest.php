@@ -4,6 +4,7 @@ namespace Tests\Feature\Cookies;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Tests\Concerns\RestoresSchemaWithoutRemigrating;
 use Tests\TestCase;
 
 /**
@@ -13,8 +14,26 @@ use Tests\TestCase;
 class ConsentKindMigrationTest extends TestCase
 {
     use RefreshDatabase;
+    use RestoresSchemaWithoutRemigrating;
 
     private const FILE = 'database/migrations/2026_11_23_000003_add_consent_kind_to_menu_items_type_check.php';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->captureDatabaseFingerprint();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->restoreFingerprintedState();
+        $this->databaseMatchesFingerprint();
+
+        parent::tearDown();
+
+        $this->skipRemigrationIfClean();
+    }
 
     private function clause(): ?string
     {

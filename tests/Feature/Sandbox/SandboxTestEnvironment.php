@@ -2,8 +2,7 @@
 
 namespace Tests\Feature\Sandbox;
 
-use Dotenv\Dotenv;
-use RuntimeException;
+use Tests\Support\TestDatabase;
 
 /**
  * Test-only plumbing for the sandbox's BOOT-TIME flag — prompt D, D1.
@@ -24,7 +23,7 @@ use RuntimeException;
  * .env.testing (it looks for .env.production, does not find it, and falls
  * back to .env — which points at the DEV database, the one holding the
  * real products). The database the test run was going to use is therefore
- * read out (configuredTestDatabase(), while .env.testing is still the file
+ * read out (Tests\Support\TestDatabase::configuredTestDatabase(), while .env.testing is still the file
  * in play) and pinned into DB_DATABASE before the container is built, so
  * that even a mistake in a production-environment test cannot reach
  * development data. The class that uses it
@@ -52,15 +51,11 @@ use RuntimeException;
  */
 final class SandboxTestEnvironment
 {
-    /** @var array{putenv: string|false, env: array{0: bool, 1: mixed}, server: array{0: bool, 1: mixed}}|null DB_DATABASE as it was before the last force */
-    private static ?array $savedDatabase = null;
+    /** @var array{putenv: array<string, string>, env: array<mixed>, server: array<mixed>}|null the whole environment as it was before the last force */
+    private static ?array $savedEnvironment = null;
 
-    /**
-     * The env file a PHPUnit run loads — Laravel picks it because
-     * phpunit.xml puts APP_ENV=testing into the process environment (see
-     * Illuminate\Foundation\Bootstrap\LoadEnvironmentVariables).
-     */
-    private const TEST_ENVIRONMENT_FILE = '.env.testing';
+    /** The database name the last force pinned. */
+    private static ?string $pinnedDatabase = null;
 
     public static function enableSandboxFlag(): void
     {
@@ -78,136 +73,55 @@ final class SandboxTestEnvironment
         // for .env.production, does not find it, and falls back to .env —
         // the dev database. Capturing the intended test database first is
         // what keeps this test off it.
-        $testDatabase = self::configuredTestDatabase();
+        $testDatabase = self::$pinnedDatabase = TestDatabase::configuredTestDatabase();
 
-        // DB_DATABASE as it is NOW, source by source, so restoreProductionEnvironment() can put back exactly that. `??=`: a second
-        // force without a restore in between must not overwrite the original with the pinned value.
-        self::$savedDatabase ??= self::captureDatabase();
+        // The environment as it is NOW, source by source, so restoreProductionEnvironment() can put back exactly that. `??=`: a
+        // second force without a restore in between must not overwrite the original with the pinned value.
+        self::$savedEnvironment ??= ['putenv' => getenv(), 'env' => $_ENV, 'server' => $_SERVER];
 
         self::set('APP_ENV', 'production');
         self::set('DB_DATABASE', $testDatabase);
     }
 
+    /** What the last forceProductionEnvironment() pinned: the database the production application must be on. */
+    public static function pinnedDatabase(): ?string
+    {
+        return self::$pinnedDatabase;
+    }
+
     /**
-     * APP_ENV goes back to 'testing' (the value phpunit.xml itself sets), and DB_DATABASE goes back to EXACTLY what it was
-     * before forceProductionEnvironment() — the value in each of $_SERVER, $_ENV and the process environment, or "not set" for
-     * a source that had none. It is NOT forgotten unconditionally: a real process-level DB_DATABASE (a private test database
-     * exported for the run) would be lost for the rest of the run, and every later test class would fall back to whatever
-     * .env.testing names — the shared test database. Called without a preceding force, it leaves DB_DATABASE alone.
+     * APP_ENV goes back to 'testing' (the value phpunit.xml itself sets), and EVERY variable goes back to EXACTLY what it was
+     * before forceProductionEnvironment() — in each of $_SERVER, $_ENV and the process environment, or "not set" for a source
+     * that had none. All of them, not only DB_DATABASE: the production application loads .env, and whatever that file sets
+     * (the developer's EASYCO_SANDBOX=true, mail and queue settings) stayed in the process for every later test. DB_DATABASE
+     * is NOT forgotten unconditionally: a real process-level value (a private test database exported for the run) would be
+     * lost for the rest of the run. Called without a preceding force, it leaves the environment alone.
      */
     public static function restoreProductionEnvironment(): void
     {
-        if (self::$savedDatabase !== null) {
-            self::putBackDatabase(self::$savedDatabase);
-            self::$savedDatabase = null;
+        if (self::$savedEnvironment !== null) {
+            self::putBack(self::$savedEnvironment);
+            self::$savedEnvironment = null;
         }
 
         self::set('APP_ENV', 'testing');
     }
 
-    /**
-     * The database this test run was configured to use — i.e. the value
-     * DB_DATABASE would have had if APP_ENV had stayed 'testing'.
-     *
-     * Read from the environment, never from config()/app(): this runs
-     * before the container is built (the caller invokes it from
-     * createApplication(), before parent::createApplication()), so there is
-     * no config repository to ask yet — and asking one would be circular,
-     * since this is what decides what the application gets built with.
-     *
-     * SOURCE ORDER, matching what Laravel itself would do:
-     * 1. a real process-environment DB_DATABASE (phpunit.xml's <env> block,
-     *    a CI variable, an exported shell value) — Env's repository is
-     *    immutable, so a process value beats any file;
-     * 2. .env.testing — the file Laravel loads when APP_ENV=testing, i.e.
-     *    what every other test in this suite runs against.
-     * Parsed with Dotenv::parse(), the same parser Laravel uses, rather than
-     * a hand-rolled regex over the file.
-     *
-     * .env IS DELIBERATELY NOT A SOURCE, and its absence from the list above
-     * is the point of this method rather than an oversight: .env is the file
-     * Laravel falls back to precisely when .env.testing is absent — i.e. the
-     * dev-database case this whole pin exists to make impossible. Reading it
-     * here would reinstate the failure mode the pin prevents: a
-     * production-environment test quietly pointed at the database holding the
-     * real products.
-     *
-     * $envTestingPath exists so the rule above can be TESTED without touching
-     * any real env file: a test writes its own .env.testing (plus a tempting
-     * sibling .env the method must ignore) into a temp directory and passes
-     * the path — see SandboxTestEnvironmentTest, including the throwing case.
-     *
-     * Throws when neither source names a database: refusing to guess is the
-     * only safe option here, because an unpinned run falls back to .env — the
-     * dev database.
-     */
-    public static function configuredTestDatabase(?string $envTestingPath = null): string
+    /** @param array{putenv: array<string, string>, env: array<mixed>, server: array<mixed>} $saved */
+    private static function putBack(array $saved): void
     {
-        $fromProcess = self::fromProcessEnvironment('DB_DATABASE');
-
-        if ($fromProcess !== null) {
-            return $fromProcess;
+        foreach (array_keys(array_diff_key(getenv(), $saved['putenv'])) as $name) {
+            putenv((string) $name);
         }
 
-        // dirname(__DIR__, 3) is the project root (this file lives at
-        // tests/Feature/Sandbox/); base_path() is not usable yet — no
-        // application has been booted at this point.
-        $path = $envTestingPath ?? \dirname(__DIR__, 3).DIRECTORY_SEPARATOR.self::TEST_ENVIRONMENT_FILE;
-
-        if (is_file($path)) {
-            $values = Dotenv::parse((string) file_get_contents($path));
-
-            if (isset($values['DB_DATABASE']) && $values['DB_DATABASE'] !== '') {
-                return (string) $values['DB_DATABASE'];
+        foreach ($saved['putenv'] as $name => $value) {
+            if (getenv((string) $name) !== $value) {
+                putenv($name.'='.$value);
             }
         }
 
-        throw new RuntimeException(
-            'Cannot pin the production-environment test to a test database: DB_DATABASE is absent from the '.
-            "process environment, and {$path} declares none. Refusing to fall back to whatever .env points ".
-            "at (the dev database) — see this class's own docblock."
-        );
-    }
-
-    private static function fromProcessEnvironment(string $name): ?string
-    {
-        foreach ([$_SERVER, $_ENV] as $source) {
-            if (isset($source[$name]) && $source[$name] !== '') {
-                return (string) $source[$name];
-            }
-        }
-
-        $value = getenv($name);
-
-        return $value === false || $value === '' ? null : (string) $value;
-    }
-
-    /** @return array{putenv: string|false, env: array{0: bool, 1: mixed}, server: array{0: bool, 1: mixed}} */
-    private static function captureDatabase(): array
-    {
-        return [
-            'putenv' => getenv('DB_DATABASE'),
-            'env' => [array_key_exists('DB_DATABASE', $_ENV), $_ENV['DB_DATABASE'] ?? null],
-            'server' => [array_key_exists('DB_DATABASE', $_SERVER), $_SERVER['DB_DATABASE'] ?? null],
-        ];
-    }
-
-    /** @param array{putenv: string|false, env: array{0: bool, 1: mixed}, server: array{0: bool, 1: mixed}} $saved */
-    private static function putBackDatabase(array $saved): void
-    {
-        $saved['putenv'] === false ? putenv('DB_DATABASE') : putenv('DB_DATABASE='.$saved['putenv']);
-
-        if ($saved['env'][0]) {
-            $_ENV['DB_DATABASE'] = $saved['env'][1];
-        } else {
-            unset($_ENV['DB_DATABASE']);
-        }
-
-        if ($saved['server'][0]) {
-            $_SERVER['DB_DATABASE'] = $saved['server'][1];
-        } else {
-            unset($_SERVER['DB_DATABASE']);
-        }
+        $_ENV = $saved['env'];
+        $_SERVER = $saved['server'];
     }
 
     private static function set(string $name, string $value): void

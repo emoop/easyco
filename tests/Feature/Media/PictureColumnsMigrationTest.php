@@ -34,6 +34,8 @@ class PictureColumnsMigrationTest extends TestCase
             $this->migration()->up();
         }
 
+        // down() then up() puts the columns at the end of the table: move them back, or the next test pays a full migrate:fresh
+        $this->restoreFingerprintedState();
         $this->databaseMatchesFingerprint();
 
         parent::tearDown();

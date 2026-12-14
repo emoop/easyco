@@ -127,7 +127,7 @@ class ShippingAllKindsQuoteTest extends TestCase
         $handles = array_column($destinations, 'handle');
 
         $this->assertCount(3, array_unique($handles));
-        $this->assertContainsOnly('string', $handles);
+        $this->assertContainsOnlyString($handles);
         $this->assertSame(1, preg_match('/^qh_[A-Za-z0-9]{40}$/', $handles[0]));
     }
 

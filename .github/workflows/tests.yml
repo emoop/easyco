@@ -16,13 +16,14 @@ permissions:
 
 jobs:
   phpunit:
-    name: PHPUnit (shard ${{ matrix.shard }}/4)
+    name: PHPUnit (shard ${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        # the number of shards is the length of this list: the steps below take it from strategy.job-total
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
 
     services:
       mysql:
@@ -84,10 +85,10 @@ jobs:
         run: echo "APP_KEY=base64:$(openssl rand -base64 32)" >> "$GITHUB_ENV"
 
       - name: Shards are exactly the full list
-        run: php scripts/ci/shard.php --verify
+        run: php scripts/ci/shard.php --verify --shards=${{ strategy.job-total }}
 
       - name: Write this shard's PHPUnit config
-        run: php scripts/ci/shard.php --shard=${{ matrix.shard }}
+        run: php scripts/ci/shard.php --shard=${{ matrix.shard }} --shards=${{ strategy.job-total }}
 
       # SandboxTestEnvironmentTest removes DB_DATABASE from the process on purpose and expects .env.testing to name the test database
       - name: Test database name for .env.testing
@@ -98,7 +99,7 @@ jobs:
 
       - name: Summary
         if: always()
-        run: php scripts/ci/summary.php junit-shard-${{ matrix.shard }}.xml "Shard ${{ matrix.shard }}/4" >> "$GITHUB_STEP_SUMMARY"
+        run: php scripts/ci/summary.php junit-shard-${{ matrix.shard }}.xml "Shard ${{ matrix.shard }}/${{ strategy.job-total }}" >> "$GITHUB_STEP_SUMMARY"
 
       - name: JUnit XML
         if: always()

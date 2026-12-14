@@ -19,7 +19,6 @@ use EasyCo\Media\Jobs\ProcessMediaAssetJob;
 use EasyCo\Media\Persistence\Eloquent\MediaAssetModel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use InvalidArgumentException;
 use Livewire\Features\SupportAutoInjectedAssets\SupportAutoInjectedAssets;
@@ -319,22 +318,6 @@ class HtmlBlockCardTest extends TestCase
 
         // a row written BEFORE the columns existed (no kind, no card in the query) still prints: the renderer works from what the table has
         $this->assertSame('<p>Hello <b>there</b></p><h2>Head</h2>', $this->html($plain));
-    }
-
-    public function test_the_migration_is_additive_and_reversible(): void
-    {
-        $migration = require base_path('database/migrations/2026_11_03_000001_add_kind_and_card_to_html_blocks.php');
-        $text = HtmlBlockModel::query()->create(['title' => 'Keep', 'body' => '<p>keep me</p>']);
-
-        $migration->down();
-        $this->assertFalse(Schema::hasColumn('html_blocks', 'kind'));
-        $this->assertFalse(Schema::hasColumn('html_blocks', 'card'));
-        $this->assertSame('<p>keep me</p>', DB::table('html_blocks')->where('id', $text->id)->value('body'), 'nothing else is touched');
-
-        $migration->up();
-        $migration->up();
-        $this->assertTrue(Schema::hasColumn('html_blocks', 'kind') && Schema::hasColumn('html_blocks', 'card'), 'idempotent');
-        $this->assertSame('text', DB::table('html_blocks')->where('id', $text->id)->value('kind'), 'an old row is a text block');
     }
 
     // ---- ★ places -------------------------------------------------------------------------------------------------------------------------

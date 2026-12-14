@@ -3,11 +3,12 @@
 namespace Tests\Feature\Sandbox;
 
 use RuntimeException;
+use Tests\Support\TestDatabase;
 use Tests\TestCase;
 
 /**
  * The database-pinning rule behind SandboxRoutesProductionTest — i.e.
- * SandboxTestEnvironment::configuredTestDatabase(), the mechanism that keeps
+ * Tests\Support\TestDatabase::configuredTestDatabase(), the mechanism that keeps
  * the ONE test running in a production application off the dev database.
  *
  * WHY THIS RULE GETS ITS OWN TESTS: a silent regression here does not fail a
@@ -116,7 +117,7 @@ final class SandboxTestEnvironmentTest extends TestCase
     {
         $this->assertSame(
             config('database.connections.mysql.database'),
-            SandboxTestEnvironment::configuredTestDatabase()
+            TestDatabase::configuredTestDatabase()
         );
     }
 
@@ -132,7 +133,7 @@ final class SandboxTestEnvironmentTest extends TestCase
         file_put_contents($directory.DIRECTORY_SEPARATOR.'.env.testing', "DB_DATABASE=testing_database\n");
 
         $resolved = $this->withoutProcessDatabase(
-            fn (): string => SandboxTestEnvironment::configuredTestDatabase($directory.DIRECTORY_SEPARATOR.'.env.testing')
+            fn (): string => TestDatabase::configuredTestDatabase($directory.DIRECTORY_SEPARATOR.'.env.testing')
         );
 
         $this->assertSame('testing_database', $resolved);
@@ -161,7 +162,7 @@ final class SandboxTestEnvironmentTest extends TestCase
         try {
             $this->assertSame(
                 'from_the_process_environment',
-                SandboxTestEnvironment::configuredTestDatabase($directory.DIRECTORY_SEPARATOR.'.env.testing')
+                TestDatabase::configuredTestDatabase($directory.DIRECTORY_SEPARATOR.'.env.testing')
             );
         } finally {
             $saved['server'] === null ? null : $_SERVER['DB_DATABASE'] = $saved['server'];
@@ -185,7 +186,7 @@ final class SandboxTestEnvironmentTest extends TestCase
 
         $this->withoutProcessDatabase(function () use ($directory): void {
             try {
-                SandboxTestEnvironment::configuredTestDatabase($directory.DIRECTORY_SEPARATOR.'.env.testing');
+                TestDatabase::configuredTestDatabase($directory.DIRECTORY_SEPARATOR.'.env.testing');
             } catch (RuntimeException $exception) {
                 $this->assertStringContainsString('Refusing to fall back', $exception->getMessage());
                 $this->assertStringContainsString('.env.testing declares none', $exception->getMessage());
@@ -316,7 +317,7 @@ final class SandboxTestEnvironmentTest extends TestCase
 
         $this->withoutProcessDatabase(function () use ($directory): void {
             try {
-                SandboxTestEnvironment::configuredTestDatabase($directory.DIRECTORY_SEPARATOR.'.env.testing');
+                TestDatabase::configuredTestDatabase($directory.DIRECTORY_SEPARATOR.'.env.testing');
             } catch (RuntimeException $exception) {
                 $this->assertStringContainsString('DB_DATABASE is absent', $exception->getMessage());
 

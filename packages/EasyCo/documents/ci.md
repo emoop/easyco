@@ -1,7 +1,7 @@
 # CI: тестовете в GitHub Actions · Tests on GitHub Actions (CI-1)
 
-Целият PHPUnit пакет се пуска автоматично в GitHub, разделен на 4 паралелни части. Не е нужен `--full` на собствения компютър.
-The whole PHPUnit suite runs automatically on GitHub, split into 4 parallel shards. A local `--full` is no longer needed.
+Целият PHPUnit пакет се пуска автоматично в GitHub, разделен на 8 паралелни части. Не е нужен `--full` на собствения компютър.
+The whole PHPUnit suite runs automatically on GitHub, split into 8 parallel shards. A local `--full` is no longer needed.
 
 ## 1. Какво се пуска · What runs
 
@@ -9,8 +9,10 @@ The whole PHPUnit suite runs automatically on GitHub, split into 4 parallel shar
 * Тестовете фиксират `APP_URL=http://localhost:8000` във `phpunit.xml`, затова не зависят от локалния `.env`. · The tests pin `APP_URL=http://localhost:8000` in `phpunit.xml`, so they do not depend on the local `.env`.
 * В CI настройките на базата са променливи на средата на процеса (там няма `.env.testing`). · In CI the DB settings are process environment variables (there is no `.env.testing` in CI).
 * Кога · When: всеки `git push` към `main`, всеки pull request, и ръчно (**Actions → Tests → Run workflow**). По-нов push към същия клон спира по-старото пускане. · every push to `main`, every pull request, and manually; a newer push to the same ref cancels the older run.
-* Файл · File: `.github/workflows/tests.yml`. 4 задачи (`shard 1…4`), всяка на `ubuntu-24.04` с MySQL 8.4 контейнер (базата `easyco_testing`, само за тази задача), PHP 8.3, Node 24 (няколко теста пускат скриптове под node). · 4 jobs, each on `ubuntu-24.04` with a MySQL 8.4 service container, PHP 8.3 and Node 24.
-* Разделянето е по **тестов файл** · Sharding is by test **file**: `scripts/ci/shard.php` взима всички `*Test.php` от тестовите пакети на `phpunit.xml`, сортира ги и шард *k* получава файловете с `i % 4 == k-1`. `--verify` проверява, че 4-те шарда са точно целият списък, всеки файл веднъж (пуска се първо във всеки шард). · takes every `*Test.php` of the `phpunit.xml` testsuites, sorts, shard *k* gets files with `i % 4 == k-1`; `--verify` proves the shards are exactly the full list.
+* Файл · File: `.github/workflows/tests.yml`. 8 задачи (`shard 1…8`), всяка на `ubuntu-24.04` с MySQL 8.4 контейнер (базата `easyco_testing`, само за тази задача), PHP 8.3, Node 24 (няколко теста пускат скриптове под node). · 8 jobs, each on `ubuntu-24.04` with a MySQL 8.4 service container, PHP 8.3 and Node 24.
+* Разделянето е по **тестов файл**, балансирано по **измерено време** · Sharding is by test **file**, balanced by **measured time** (PERF-T1): `scripts/ci/shard.php` взима всички `*Test.php` от тестовите пакети на `phpunit.xml` и ги разпределя от най-бавния към най-бързия, всеки в шарда с най-малко време досега. Времената са в `scripts/ci/test-durations.json`; нов файл без измерване тежи колкото средния (медианата). `--verify` проверява, че шардовете са точно целият списък, всеки файл веднъж (пуска се първо във всеки шард), и отпечатва измерените секунди на всеки. · takes every `*Test.php` of the `phpunit.xml` testsuites and gives them out longest first, each to the shard with the least time so far. Times come from `scripts/ci/test-durations.json`; a file without a measurement weighs the median. `--verify` proves the shards are exactly the full list and prints the measured seconds of each.
+* Обновяване на времената (когато `--verify` покаже много неизмерени файлове или неравни шардове) · Refreshing the times: свалете артефактите `junit-shard-N` от едно зелено пускане и · download the `junit-shard-N` artifacts of one green run, then `php scripts/ci/shard.php --record=junit-shard-1.xml,junit-shard-2.xml,…` и комитнете JSON файла · and commit the JSON file.
+* Броят шардове е дължината на списъка `matrix.shard` в `tests.yml` (скриптът го получава от `strategy.job-total`); `tests/Unit/Ci/ShardCoverageTest.php` проверява с 8. · The number of shards is the length of `matrix.shard`; `ShardCoverageTest` checks with 8.
 * Не се пуска · Not in CI: браузърните скриптове `tests/Browser/*.mjs`, всичко, което иска Laragon или снимките на собственика. · the Playwright scripts and anything needing Laragon or the owner's photos.
 * Без тайни · No secrets: паролата на базата и `APP_KEY` са еднократни за задачата; логовете са публични. · the DB password and `APP_KEY` are throw-away values of the job; logs are public.
 
@@ -36,4 +38,4 @@ rm phpunit.shard.xml
 
 ## 4. `--full` локално · local `--full`
 
-За големи задачи вече не се пуска `--full` на компютъра на собственика: пуска се целевото (`./rt.sh <път>`), а целият пакет го пуска CI след push. · For big tasks run only the targeted tests; CI runs the whole suite after the push.
+За големи задачи пуснете целевото (`./rt.sh <път>`); целият пакет го пуска CI след push, а собственикът го пуска веднъж на ден, паралелно (вж. `CLAUDE.md`, „Build / test“). · For big tasks run the targeted tests; CI runs the whole suite after the push, and the owner runs it once a day, in parallel (see `CLAUDE.md`, "Build / test").
