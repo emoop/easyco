@@ -46,6 +46,7 @@ class AccountRegistrationController extends Controller
     /**
      * max:254 on the email — the WIDEST address that can actually be registered (accounts.email is a varchar(255) and the Account domain's filter_var refuses
      * anything longer than 254); the password is bounded by PasswordPolicy (8-72 BYTES: bcrypt reads no more), so a multi-kilobyte password is a 422 and is never hashed.
+     * The 254 written here is a stop-gap until VAL-3's EmailAddress owns the number.
      */
     public function store(Request $request): JsonResponse
     {

@@ -30,7 +30,6 @@ use EasyCo\OperationalSales\Enums\Channel;
 use EasyCo\OperationalSales\Enums\SaleLineStatus;
 use EasyCo\OperationalSales\Persistence\Eloquent\ClientModel;
 use EasyCo\OperationalSales\Persistence\Eloquent\SaleLineModel;
-use EasyCo\OperationalSales\Persistence\Eloquent\TransactionModel;
 use EasyCo\OperationalSales\SaleLine;
 use EasyCo\OperationalSales\Transaction;
 use EasyCo\Pricing\Enums\PriceListItemTargetType;
@@ -39,6 +38,7 @@ use EasyCo\Pricing\Persistence\Eloquent\ProductCostModel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Tests\Concerns\CommitsOnSecondConnection;
 use Tests\TestCase;
 
 /**
@@ -59,61 +59,8 @@ use Tests\TestCase;
  */
 class CatalogProductDeletionTest extends TestCase
 {
+    use CommitsOnSecondConnection;
     use RefreshDatabase;
-
-    /**
-     * The ids the concurrency tests commit on their SECOND connection —
-     * committed outside this test's own transaction, so nothing else can
-     * clean them up. See tearDown().
-     */
-    private ?string $raceClientId = null;
-
-    private ?string $raceTransactionId = null;
-
-    /** The product row the un-archive race commits on that same second connection. */
-    private ?string $raceProductId = null;
-
-    /**
-     * These rows are committed on a connection the test's wrapping transaction
-     * does not own, so a rollback cannot reach them: without this, one test's
-     * committed rows leak into every LATER test in the same run (found the
-     * honest way in CatalogDeletionTest — see its own tearDown()).
-     */
-    protected function tearDown(): void
-    {
-        // parent::tearDown() FIRST — see CatalogDeletionTest::tearDown()'s own
-        // comment: it rolls back this test's wrapping transaction, and only
-        // then are the locks that transaction holds released. Deleting the
-        // committed rows while it is still open blocks on those locks.
-        parent::tearDown();
-
-        if ($this->raceProductId !== null) {
-            DB::connection('deletion_race')->table('catalog_products')
-                ->where('id', $this->raceProductId)
-                ->delete();
-
-            $this->raceProductId = null;
-        }
-
-        if ($this->raceClientId === null) {
-            return;
-        }
-
-        DB::connection('deletion_race')->table('operational_sales_sale_lines')
-            ->where('client_id', $this->raceClientId)
-            ->delete();
-
-        DB::connection('deletion_race')->table('operational_sales_transactions')
-            ->where('id', $this->raceTransactionId)
-            ->delete();
-
-        DB::connection('deletion_race')->table('operational_sales_clients')
-            ->where('id', $this->raceClientId)
-            ->delete();
-
-        $this->raceClientId = null;
-        $this->raceTransactionId = null;
-    }
 
     /**
      * Black, White and Red on ONE definition — attribute_definition.code is
@@ -895,11 +842,7 @@ class CatalogProductDeletionTest extends TestCase
      */
     public function test_a_sale_line_committed_after_the_impact_is_still_seen_by_the_locking_history_read(): void
     {
-        config()->set(
-            'database.connections.deletion_race',
-            config('database.connections.'.config('database.default'))
-        );
-        DB::purge('deletion_race');
+        $this->openSecondConnection();
 
         [$product, $ids] = $this->variableProductWithThreeVariationShapes();
         $productId = (string) $product->id();
@@ -963,11 +906,7 @@ class CatalogProductDeletionTest extends TestCase
      */
     public function test_a_product_unarchived_by_another_connection_after_the_impact_is_refused(): void
     {
-        config()->set(
-            'database.connections.deletion_race',
-            config('database.connections.'.config('database.default'))
-        );
-        DB::purge('deletion_race');
+        $this->openSecondConnection();
 
         $productId = $this->commitArchivedProductOnSecondConnection('SKU-RACE-PRODUCT', 'race-product');
 
@@ -1015,36 +954,6 @@ class CatalogProductDeletionTest extends TestCase
     }
 
     /**
-     * Commits a sale line for $variationId on the SECOND connection — outside
-     * this test's own wrapping transaction, so its write is genuinely
-     * committed and genuinely invisible to the snapshot the first connection
-     * already established.
-     */
-    private function commitSaleLineOnSecondConnection(string $variationId): void
-    {
-        $clientId = (string) ClientModel::on('deletion_race')->create(['name' => 'Race Client'])->id;
-        $transactionId = (string) TransactionModel::on('deletion_race')->create(['channel' => Channel::POS->value])->id;
-
-        $this->raceClientId = $clientId;
-        $this->raceTransactionId = $transactionId;
-
-        SaleLineModel::on('deletion_race')->create([
-            'transaction_id' => $transactionId,
-            'client_id' => $clientId,
-            'priceable_id' => $variationId,
-            'type' => 'sale',
-            'status' => 'completed',
-            'quantity' => 1,
-            'amount_minor' => 2500,
-            'amount_currency' => 'EUR',
-            'profit_minor' => 400,
-            'profit_currency' => 'EUR',
-            'recorded_at' => '2026-08-25 10:00:00',
-            'effective_at' => '2026-08-20 09:00:00',
-        ]);
-    }
-
-    /**
      * An ARCHIVED VARIABLE product with base_sku/slug committed on the second
      * connection — the fixture the un-archive race needs, and the reason it is
      * a raw insert: it must not be written by the test's own transaction.
@@ -1063,7 +972,7 @@ class CatalogProductDeletionTest extends TestCase
             'updated_at' => now(),
         ]);
 
-        $this->raceProductId = $id;
+        $this->deleteWhenTheTestEnds('catalog_products', $id);
 
         return $id;
     }

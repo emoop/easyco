@@ -25,7 +25,6 @@ use EasyCo\OperationalSales\Enums\Channel;
 use EasyCo\OperationalSales\Enums\SaleLineStatus;
 use EasyCo\OperationalSales\Persistence\Eloquent\ClientModel;
 use EasyCo\OperationalSales\Persistence\Eloquent\SaleLineModel;
-use EasyCo\OperationalSales\Persistence\Eloquent\TransactionModel;
 use EasyCo\OperationalSales\SaleLine;
 use EasyCo\OperationalSales\Transaction;
 use EasyCo\Pricing\Contracts\PriceListItemRepository;
@@ -40,6 +39,9 @@ use EasyCo\Pricing\PriceListItem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\Depends;
+use RuntimeException;
+use Tests\Concerns\CommitsOnSecondConnection;
 use Tests\TestCase;
 
 /**
@@ -55,56 +57,8 @@ use Tests\TestCase;
  */
 class CatalogDeletionTest extends TestCase
 {
+    use CommitsOnSecondConnection;
     use RefreshDatabase;
-
-    /**
-     * The ids the concurrency test commits on its SECOND connection —
-     * committed outside this test's own transaction, so nothing else can
-     * clean them up. See tearDown().
-     */
-    private ?string $raceClientId = null;
-
-    private ?string $raceTransactionId = null;
-
-    /**
-     * These rows are committed on a connection the test's wrapping
-     * transaction does not own, so a rollback cannot reach them: without
-     * this, one test's committed sale line leaks into every LATER test in
-     * the same run. Found the honest way — a full-suite run, where
-     * PruneProductsToOriginalTest's own sale-line counts suddenly saw two
-     * rows instead of one — and fixed where it belongs, in the only test
-     * that commits anything.
-     */
-    protected function tearDown(): void
-    {
-        // parent::tearDown() FIRST: it rolls back this test's wrapping
-        // transaction, and only then are any locks that transaction still
-        // holds released. Deleting the committed rows while it is still
-        // open blocks on those locks — a 50-second lock-wait timeout, and
-        // (worse) an exception thrown before parent::tearDown() ran, which
-        // leaves the transaction open and hangs the NEXT test too. Both
-        // observed, not theorised.
-        parent::tearDown();
-
-        if ($this->raceClientId === null) {
-            return;
-        }
-
-        DB::connection('deletion_race')->table('operational_sales_sale_lines')
-            ->where('client_id', $this->raceClientId)
-            ->delete();
-
-        DB::connection('deletion_race')->table('operational_sales_transactions')
-            ->where('id', $this->raceTransactionId)
-            ->delete();
-
-        DB::connection('deletion_race')->table('operational_sales_clients')
-            ->where('id', $this->raceClientId)
-            ->delete();
-
-        $this->raceClientId = null;
-        $this->raceTransactionId = null;
-    }
 
     /**
      * Black and White, on one definition — attribute_definition.code is DB-unique,
@@ -509,11 +463,7 @@ class CatalogDeletionTest extends TestCase
      */
     public function test_a_sale_line_committed_after_the_transaction_snapshot_is_still_seen_by_the_locking_history_read(): void
     {
-        config()->set(
-            'database.connections.deletion_race',
-            config('database.connections.'.config('database.default'))
-        );
-        DB::purge('deletion_race');
+        $this->openSecondConnection();
 
         [, $variationId] = $this->variableProductWithOneVariation();
 
@@ -556,33 +506,27 @@ class CatalogDeletionTest extends TestCase
         );
     }
 
-    /**
-     * A SECOND database connection — outside the test's own wrapping
-     * transaction, so its write is genuinely committed and genuinely
-     * invisible to the already-established snapshot on the first one.
-     */
-    private function commitSaleLineOnSecondConnection(string $variationId): void
+    // --- the cleanup of committed rows (Tests\Concerns\CommitsOnSecondConnection) ---------------------------------------
+
+    /** A test that dies half-way, with rows already committed. The next test looks for them. */
+    public function test_a_test_that_breaks_after_committing_on_the_second_connection(): void
     {
-        $clientId = (string) ClientModel::on('deletion_race')->create(['name' => 'Race Client'])->id;
-        $transactionId = (string) TransactionModel::on('deletion_race')->create(['channel' => Channel::POS->value])->id;
+        $this->openSecondConnection();
+        $this->commitSaleLineOnSecondConnection('cleanup-proof');
 
-        $this->raceClientId = $clientId;
-        $this->raceTransactionId = $transactionId;
+        $this->assertSame(1, DB::connection('deletion_race')->table('operational_sales_sale_lines')->where('priceable_id', 'cleanup-proof')->count(), 'committed, so no rollback removes it');
 
-        SaleLineModel::on('deletion_race')->create([
-            'transaction_id' => $transactionId,
-            'client_id' => $clientId,
-            'priceable_id' => $variationId,
-            'type' => 'sale',
-            'status' => 'completed',
-            'quantity' => 1,
-            'amount_minor' => 2500,
-            'amount_currency' => 'EUR',
-            'profit_minor' => 400,
-            'profit_currency' => 'EUR',
-            'recorded_at' => '2026-08-25 10:00:00',
-            'effective_at' => '2026-08-20 09:00:00',
-        ]);
+        $this->expectException(RuntimeException::class);
+
+        throw new RuntimeException('the test breaks here');
+    }
+
+    #[Depends('test_a_test_that_breaks_after_committing_on_the_second_connection')]
+    public function test_the_broken_test_before_left_no_committed_row(): void
+    {
+        $this->assertSame(0, DB::table('operational_sales_sale_lines')->count());
+        $this->assertSame(0, DB::table('operational_sales_transactions')->count());
+        $this->assertSame(0, DB::table('operational_sales_clients')->where('name', 'Race Client')->count());
     }
 
     /**

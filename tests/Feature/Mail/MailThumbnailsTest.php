@@ -236,6 +236,9 @@ class MailThumbnailsTest extends TestCase
 
     public function test_the_markup_is_email_safe_and_the_plain_text_part_is_unchanged(): void
     {
+        // both mails must carry the same «received on» minute: the plain texts are compared below
+        $this->travelTo(now());
+
         $item = $this->item('Tee "Q" & <b>Co</b>');
         $this->onProduct($item['productId'], $this->asset(30, $this->png(600, 800)));
         $this->place([$item]);

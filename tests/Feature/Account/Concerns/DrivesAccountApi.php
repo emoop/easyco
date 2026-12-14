@@ -15,6 +15,21 @@ trait DrivesAccountApi
 {
     protected string $strong = 'plum-cart-7731';
 
+    /**
+     * A test sends all its requests through ONE application; production boots a new one for each. `auth:customer` leaves
+     * `customer` as the default guard, so in a test the NEXT request already has a `$request->user()` inside Sanctum's
+     * stateful pipeline, and Sanctum's AuthenticateSession then compares `password_hash_customer` (written at login by
+     * SessionGuard since Laravel 13.4x) and ends the session that has just changed its password. A real request starts
+     * with the default guard of config/auth.php, has no user there, and is judged by EnsureAccountSessionIsCurrent alone.
+     * So every request here starts the way a real one does.
+     */
+    public function call($method, $uri, $parameters = [], $cookies = [], $files = [], $server = [], $content = null)
+    {
+        $this->app['auth']->shouldUse('web');
+
+        return parent::call($method, $uri, $parameters, $cookies, $files, $server, $content);
+    }
+
     protected function driveAccountApi(): void
     {
         // Sanctum's stateful pipeline only engages for a recognised Referer (see AccountRegistrationControllerTest)
