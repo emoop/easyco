@@ -13,13 +13,22 @@ class ModuleInstallerTest extends TestCase
 {
     private string $dir = '';
 
+    /** @var string|false COMPOSER_DISABLE_NETWORK as it was before the test */
+    private string|false $networkSwitch = false;
+
     protected function setUp(): void
     {
+        // read before anything can fail or skip: tearDown() puts exactly this back
+        $this->networkSwitch = getenv('COMPOSER_DISABLE_NETWORK');
+
         parent::setUp();
 
         if ($this->composerBinary() === null) {
             $this->markTestSkipped('composer is not on the PATH');
         }
+
+        // the fixture is path repositories only: without this every composer run still asks packagist.org (about 0.7 s each)
+        putenv('COMPOSER_DISABLE_NETWORK=1');
 
         $this->dir = sys_get_temp_dir().DIRECTORY_SEPARATOR.'easyco-installer-'.bin2hex(random_bytes(4));
         mkdir($this->dir.'/libs/dep-a', 0777, true);
@@ -40,6 +49,7 @@ class ModuleInstallerTest extends TestCase
         if ($this->dir !== '' && is_dir($this->dir)) {
             $this->remove($this->dir);
         }
+        putenv($this->networkSwitch === false ? 'COMPOSER_DISABLE_NETWORK' : 'COMPOSER_DISABLE_NETWORK='.$this->networkSwitch);
         parent::tearDown();
     }
 

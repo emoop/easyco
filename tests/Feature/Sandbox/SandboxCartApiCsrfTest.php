@@ -66,6 +66,13 @@ final class SandboxCartApiCsrfTest extends TestCase
         );
     }
 
+    /** PERF-T1: the pin must survive the boot: an earlier test's .env.testing load let .env's DEV database replace it. */
+    public function test_the_production_application_is_still_on_the_test_database(): void
+    {
+        $this->assertNotNull(SandboxTestEnvironment::pinnedDatabase());
+        $this->assertSame(SandboxTestEnvironment::pinnedDatabase(), config('database.connections.'.config('database.default').'.database'));
+    }
+
     public function test_a_stateful_api_write_without_the_csrf_header_is_rejected(): void
     {
         // The Referer is what makes the request 'stateful' (Sanctum's

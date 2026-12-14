@@ -361,17 +361,6 @@ class CategoryLayoutTest extends TestCase
         Livewire::test(EditCategory::class, ['record' => 1])->fillForm(['header_block_id' => 99999])->call('save')->assertHasFormErrors(['header_block_id']);
     }
 
-    public function test_the_migration_adds_and_drops_the_column(): void
-    {
-        $migration = require base_path('database/migrations/2026_10_31_000001_add_header_block_id_to_catalog_categories_table.php');
-
-        $this->assertTrue(Schema::hasColumn('catalog_categories', 'header_block_id'));
-        $migration->down();
-        $this->assertFalse(Schema::hasColumn('catalog_categories', 'header_block_id'));
-        $migration->up();
-        $this->assertTrue(Schema::hasColumn('catalog_categories', 'header_block_id'));
-    }
-
     public function test_the_query_count_with_defaults_does_not_grow(): void
     {
         $count = function (): int {

@@ -27,7 +27,7 @@ class StorefrontQueryCountTest extends TestCase
      * (ProductPriceRangeProvider -> CatalogScopeResolver -> PriceRangeResolver) costs 13 queries on a listing and 13
      * on a product page by itself (CatalogScopeResolver 6 + PriceRangeResolver 7; since S1b cards are priced from the shown variations through the same
      * two services, which removed the provider's own variation read: listing 20 -> 19), whatever the page holds. The numbers below are the MEASURED ceilings, pinned so
-     * that the count can never grow; DESIGN_* keep the unmet targets visible (see the skipped test at the bottom).
+     * that the count can never grow; DESIGN_* keep the unmet targets visible (printed with every count, and see the ratchet at the bottom).
      */
     public const DESIGN_LISTING_BUDGET = 14;
 
@@ -231,12 +231,19 @@ class StorefrontQueryCountTest extends TestCase
         $this->assertSame([], $queries);
     }
 
-    public function test_the_design_budgets_for_the_listing_and_the_product_page_are_met(): void
+    /** PERF-T1.1 ratchet: today's counts; lowered to 14/16 in the query task. EXACT, so a saved query lowers the number here too. */
+    public function test_the_listing_product_page_and_category_listing_counts_do_not_move_from_the_ratchet(): void
     {
-        $this->markTestSkipped(
-            'NOT MET, reported in the S1 report: the design budgets (listing 14, product page 16) are below the cost of price '
-            .'resolution alone through ProductPriceRangeProvider/CatalogScopeResolver/PriceRangeResolver (13 queries each, CatalogScopeResolver + PriceRangeResolver). '
-            .'Pinned ceilings (19 / 22) hold until the owner decides how to close the gap.'
+        $this->catalogOf24();
+        app(StorefrontAppearance::class)->data();
+
+        $listing = count($this->queries(fn () => app(CatalogReader::class)->listing(ListingQuery::fromRequestArray(['per_page' => '24']))));
+        $product = count($this->queries(fn () => app(CatalogReader::class)->product('product-3')));
+        $category = count($this->queries(fn () => app(CatalogReader::class)->listing(ListingQuery::fromRequestArray(['category' => '1']))));
+
+        $this->assertSame(
+            ['listing' => self::LISTING_BUDGET, 'product page' => self::PRODUCT_BUDGET, 'category listing' => self::CATEGORY_LISTING_BUDGET],
+            ['listing' => $listing, 'product page' => $product, 'category listing' => $category],
         );
     }
 }

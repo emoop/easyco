@@ -6,12 +6,12 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * CI-2: every test file that exists on disk runs in CI, in exactly one shard. The files are found here independently of phpunit.xml (the three places tests
- * live: tests/Unit, tests/Feature and packages/EasyCo/<Package>/tests); the shards are built by the SAME functions scripts/ci/shard.php uses, with 4 shards.
+ * live: tests/Unit, tests/Feature and packages/EasyCo/<Package>/tests); the shards are built by the SAME functions scripts/ci/shard.php uses, with 8 shards.
  * A suite missing from phpunit.xml (the packages' tests were out of CI for months, and OrderTransitionsTest broke unnoticed) makes this red.
  */
 class ShardCoverageTest extends TestCase
 {
-    private const SHARDS = 4;
+    private const SHARDS = 8;
 
     private static function root(): string
     {

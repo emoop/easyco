@@ -162,7 +162,23 @@ packages/EasyCo/documents/{domain}-domain-design.md before working in it.
   autoloader, since this sandbox/environment has no packagist access for
   fresh `composer install` on new packages in some contexts — check
   whether that's still true before assuming it).
-- Full app test suite: `php artisan test`.
+- Full app test suite: `php artisan test`. The owner runs the full suite
+  once a day; in between, run the targeted tests.
+- **Run tests with `PAO_DISABLE=1` and `--display-warnings`, so warnings
+  and deprecations are seen locally as CI sees them.** (laravel/pao
+  shortens the output of an agent's run to one JSON line and drops the
+  PHPUnit warnings.)
+- The full suite in parallel on this machine (PERF-T1), Git Bash:
+  `PAO_DISABLE=1 php artisan test --parallel --processes=2 --display-warnings`
+  (PowerShell: `$env:PAO_DISABLE=1; php artisan test --parallel --processes=2 --display-warnings`).
+  Two processes on purpose (owner's choice, about 26 min): the machine
+  stays usable for other work. 4 takes about 17 min and all four cores.
+  Each process gets its own database `<test database>_p<N>` and its own
+  storage and temp folder, created automatically
+  (tests/Support/ProcessIsolation.php). Never two test runs at once: they
+  share those. Do not go above 4: it is not faster here, and with
+  MySQL's default `table_definition_cache` it fails with error 1615
+  "Prepared statement needs to be re-prepared".
 - `php artisan db:seed --class=DemoPromotionsSeeder` seeds four demo
   promotion codes (DEMO10, DEMOFIX, DEMOONCE, DEMOSCOPE) for manually
   exercising cart → checkout → order end to end — not registered in
