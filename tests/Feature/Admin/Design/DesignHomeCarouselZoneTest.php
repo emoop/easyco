@@ -17,6 +17,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Concerns\BuildsShippingZones;
 use Tests\Concerns\MakesPickerAssets;
 use Tests\Feature\Storefront\BuildsStorefrontCatalog;
+use Tests\Support\ReadsSelectOptions;
 use Tests\TestCase;
 
 /**
@@ -25,6 +26,7 @@ use Tests\TestCase;
  */
 class DesignHomeCarouselZoneTest extends TestCase
 {
+    use ReadsSelectOptions;
     use BuildsShippingZones;
     use BuildsStorefrontCatalog;
     use MakesPickerAssets;
@@ -103,7 +105,7 @@ class DesignHomeCarouselZoneTest extends TestCase
         $this->assertFalse($this->labelShown($screen->html(), 'Item'), 'newest has no item select');
         $screen->set('props.settings.source', 'brand');
         $this->assertTrue($this->labelShown($screen->html(), 'Item'));
-        $this->assertStringContainsString('Acme Brand', $screen->html());
+        $this->assertContains('Acme Brand', $this->offeredOptions($screen, 'propsForm.settings.entity'));
     }
 
     public function test_the_size_hint_numbers_equal_carousel_geometry(): void

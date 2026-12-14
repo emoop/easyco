@@ -30,10 +30,12 @@ use EasyCo\Staff\Enums\Permission;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Tests\Concerns\BuildsShippingZones;
 use Tests\Concerns\GivesProductsAShippingClass;
 use Tests\TestCase;
+use Tests\Support\ReadsSelectOptions;
 
 /**
  * MEAS-4: the product tab «Размери» on the simple and the variable edit page (measurements-research.md «As built (MEAS-4)»): where it shows, the picker, the two kinds of grid, the keyboard-free parts of the
@@ -41,6 +43,7 @@ use Tests\TestCase;
  */
 class MeasurementsProductTabTest extends TestCase
 {
+    use ReadsSelectOptions;
     use BuildsShippingZones;
     use GivesProductsAShippingClass;
     use RefreshDatabase;
@@ -163,6 +166,12 @@ class MeasurementsProductTabTest extends TestCase
         return Livewire::test(EditProduct::class, ['record' => $product]);
     }
 
+    /** @return array<string, array<int, string>> the template picker: group (kind) => template names */
+    private function offeredTemplates(Testable $page): array
+    {
+        return $this->offeredGroups($page, $this->selectKey($page, 'form', ProductMeasurementsPanel::TEMPLATE));
+    }
+
     private function cell(string $row, string $measure): string
     {
         return 'data.measurement_cells.'.$row.'.'.$measure;
@@ -192,13 +201,11 @@ class MeasurementsProductTabTest extends TestCase
         $this->template('Whole', [$m], MeasurementTemplateKind::SINGLE);
         $shirt = $this->variable();
 
-        $this->variablePage($shirt['product'])
+        $page = $this->variablePage($shirt['product'])
             ->assertSee('Sizes')
-            ->assertSee('Size template')
-            ->assertSee('By size')
-            ->assertSee('General measures')
-            ->assertSee('Shirts')
-            ->assertSee('Whole');
+            ->assertSee('Size template');
+
+        $this->assertSame(['By size' => ['Shirts'], 'General measures' => ['Whole']], $this->offeredTemplates($page));
     }
 
     public function test_a_simple_product_is_offered_only_general_measures_templates(): void
@@ -207,9 +214,10 @@ class MeasurementsProductTabTest extends TestCase
         $this->template('Shirts only', [$m]);
         $this->template('Phones', [$m], MeasurementTemplateKind::SINGLE);
 
-        $this->simplePage($this->simple())
-            ->assertSee('Phones')
+        $page = $this->simplePage($this->simple())
             ->assertDontSee('Shirts only');
+
+        $this->assertSame(['General measures' => ['Phones']], $this->offeredTemplates($page));
     }
 
     public function test_a_simple_product_with_no_single_template_gets_a_hint_with_a_link(): void
@@ -219,7 +227,8 @@ class MeasurementsProductTabTest extends TestCase
 
         $this->simplePage($this->simple())
             ->assertSee('Create a «General measures» template')
-            ->assertDontSee('Shirts only');
+            ->assertDontSee('Shirts only')
+            ->assertFormFieldIsHidden(ProductMeasurementsPanel::TEMPLATE);
     }
 
     public function test_no_templates_at_all_replaces_the_select_by_a_hint_with_a_link(): void
@@ -248,10 +257,10 @@ class MeasurementsProductTabTest extends TestCase
         $shirt = $this->variable();
         $this->assign($shirt['product'], $current);
 
-        $this->variablePage($shirt['product'])
-            ->assertSee('Active shirts')
-            ->assertSee('Current archived — archived')
+        $page = $this->variablePage($shirt['product'])
             ->assertDontSee('Old archived');
+
+        $this->assertSame(['By size' => ['Active shirts', 'Current archived — archived']], $this->offeredTemplates($page));
     }
 
     // ------------------------------------------------------------------------------------------ the grids

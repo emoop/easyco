@@ -529,7 +529,7 @@ class CheckoutControllerTest extends TestCase
     public static function hardenedTextFields(): array
     {
         return [
-            'email' => ['email', 255],
+            'email' => ['email', 254],
             'recipient_first_name' => ['recipient_first_name', 100],
             'recipient_last_name' => ['recipient_last_name', 100],
             'phone' => ['phone', 32],
@@ -548,8 +548,8 @@ class CheckoutControllerTest extends TestCase
 
     /**
      * The longest value the field's own rules actually accept: $limit characters
-     * of Cyrillic for the free-text fields, 32 for the phone, and 255 characters
-     * of ASCII for the email — an address, unlike a name, cannot be Cyrillic.
+     * of Cyrillic for the free-text fields, 32 for the phone, and 254 characters
+     * of ASCII for the email (RFC 5321) — an address, unlike a name, cannot be Cyrillic.
      */
     private function longestAcceptedValue(string $field, int $limit): string
     {
@@ -561,12 +561,11 @@ class CheckoutControllerTest extends TestCase
      * 64-character local part, then short (at most 10-character) domain labels
      * and a three-character final one.
      *
-     * THE BUILDER IS NOT DECORATION: `email` carries NO length bound of its own
-     * — a 266-character address built this way passes it — so a long-enough
-     * address is exactly the input that would reach orders.email's varchar(255)
-     * and come back as a 500 without max:255. Labels of 63 characters are
-     * deliberately avoided: the validator refuses those constructions whatever
-     * their total length, which would make this test prove nothing.
+     * THE BUILDER IS NOT DECORATION: the address it makes is well formed at every
+     * length, so a refusal of a long one is about its length and not its shape.
+     * Labels of 63 characters are deliberately avoided: the validator refuses
+     * those constructions whatever their total length, which would make this
+     * test prove nothing.
      */
     private function emailOfLength(int $characters): string
     {
@@ -640,19 +639,21 @@ class CheckoutControllerTest extends TestCase
     }
 
     /**
-     * `email` carries no length bound of its own: a 256-character address built
-     * from short domain labels passes it, and only max:255 keeps it out of
-     * orders.email's varchar(255). This pins that the refusal is the WIDTH limit
-     * and not the address's shape — the 500 this rule exists to prevent.
+     * The limit of a buyer's address is 254 characters (RFC 5321), and it is
+     * refused twice: by this endpoint's own max:254 and by the framework's
+     * `email` rule (Laravel 13.43+). The same construction at 254 passes the
+     * rule, so the refusal is about length and not the address's shape.
      */
-    public function test_a_256_character_email_is_refused_by_the_width_limit_not_the_email_rule(): void
+    public function test_a_255_character_email_is_refused_by_the_width_limit(): void
     {
-        $email = $this->emailOfLength(256);
+        $email = $this->emailOfLength(255);
 
         $this->assertTrue(
-            Validator::make(['email' => $email], ['email' => 'email'])->passes(),
-            'The address rule itself accepts this address, so only the width limit refuses it.'
+            Validator::make(['email' => $this->emailOfLength(254)], ['email' => 'email|max:254'])->passes(),
+            'The same address one character shorter is accepted.'
         );
+        $this->assertFalse(Validator::make(['email' => $email], ['email' => 'max:254'])->passes());
+        $this->assertFalse(Validator::make(['email' => $email], ['email' => 'email'])->passes());
 
         $variationId = $this->pricedPurchasableVariation('10.00', 10);
         $this->addLineViaHttp($variationId, 1);
@@ -661,6 +662,8 @@ class CheckoutControllerTest extends TestCase
 
         $response->assertStatus(422);
         $response->assertJsonValidationErrors(['email']);
+        // the endpoint's own width rule speaks, not only the framework's `email` rule
+        $this->assertContains(__('validation.max.string', ['attribute' => 'email', 'max' => 254]), $response->json('errors.email'));
         $this->assertSame(0, OrderModel::count());
     }
 

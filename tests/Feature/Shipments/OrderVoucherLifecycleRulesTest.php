@@ -38,6 +38,7 @@ use Tests\Concerns\EnablesBoxNow;
 use Tests\Concerns\MakesPickupPointOrders;
 use Tests\Feature\Mail\ActsAsMailStaff;
 use Tests\TestCase;
+use Tests\Support\ReadsSentNotifications;
 
 /**
  * COUR-3a.6, parts C, D and E (courier-integration-design.md §15.16): the tracking number leaves the order when its voucher is cancelled, an order edit is
@@ -45,6 +46,7 @@ use Tests\TestCase;
  */
 class OrderVoucherLifecycleRulesTest extends TestCase
 {
+    use ReadsSentNotifications;
     use ActsAsMailStaff;
     use BuildsRefundableOrders;
     use EnablesBoxNow;
@@ -319,7 +321,7 @@ class OrderVoucherLifecycleRulesTest extends TestCase
             app(OrderEditor::class)->apply($orderId, (int) DB::table('orders')->where('id', $orderId)->value('edit_revision'), [], OrderPromotionCodeChange::unchanged(), null, null, null, new DateTimeImmutable);
         }, 'done');
 
-        $sent = json_encode(session('filament.notifications'), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $sent = json_encode($this->pulledNotifications()->values()->map->toArray()->all(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $this->assertStringContainsString(explode('«', __('shipments.edit_blocked'))[0], (string) $sent);
         $this->assertStringNotContainsString('"done"', (string) $sent, 'no success notification');
     }

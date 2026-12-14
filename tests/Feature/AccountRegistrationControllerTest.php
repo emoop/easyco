@@ -128,14 +128,12 @@ class AccountRegistrationControllerTest extends TestCase
      * 64-character local part, then short (at most 10-character) domain labels
      * and a three-character final one.
      *
-     * THE BUILDER IS NOT DECORATION: `email` carries NO length bound of its own
-     * — a 256-character address built this way passes it — so a long-enough
-     * address is exactly the input that would reach accounts.email's
-     * varchar(255), or the Account domain's own 254-character filter_var()
-     * ceiling, and come back as a 500 if this layer carried no width rule of its
-     * own. Labels of 63 characters are deliberately avoided: the validator
-     * refuses those constructions whatever their total length, which would prove
-     * nothing.
+     * THE BUILDER IS NOT DECORATION: the address is well formed, so its LENGTH is
+     * the only thing wrong with it above 254. Since Laravel 13.4x the `email` rule
+     * refuses more than 254 characters too; the endpoint's own `max:254` is still
+     * asserted by its message, so it does not depend on that. Labels of 63
+     * characters are deliberately avoided: the validator refuses those
+     * constructions whatever their total length, which would prove nothing.
      */
     private function emailOfLength(int $characters): string
     {
@@ -187,14 +185,13 @@ class AccountRegistrationControllerTest extends TestCase
         $this->assertSame($email, AccountModel::first()->email);
     }
 
-    public function test_a_256_character_email_is_refused_by_the_width_limit_not_the_email_rule(): void
+    public function test_a_256_character_email_is_refused_by_the_width_limit(): void
     {
         $email = $this->emailOfLength(256);
 
-        $this->assertTrue(
-            Validator::make(['email' => $email], ['email' => 'email'])->passes(),
-            'The address rule itself accepts this address, so only the width limit refuses it.'
-        );
+        $this->assertTrue(Validator::make(['email' => $this->emailOfLength(254)], ['email' => 'email|max:254'])->passes(), 'the same shape at 254 passes both rules');
+        $this->assertTrue(Validator::make(['email' => $email], ['email' => 'max:254'])->fails(), 'the width limit alone refuses it');
+        $this->assertTrue(Validator::make(['email' => $email], ['email' => 'email'])->fails(), 'and so does the address rule since Laravel 13.4x');
 
         $response = $this->postJson('/api/account/register', [
             'email' => $email,
@@ -203,7 +200,9 @@ class AccountRegistrationControllerTest extends TestCase
         ]);
 
         $response->assertStatus(422);
-        $response->assertJsonValidationErrors(['email']);
+        $response->assertJsonValidationErrors([
+            'email' => __('validation.max.string', ['attribute' => 'email', 'max' => 254], 'en'),
+        ]);
         $this->assertSame(0, AccountModel::count());
     }
 
@@ -216,17 +215,14 @@ class AccountRegistrationControllerTest extends TestCase
      * controller does not catch — an uncaught 500 rather than a field error,
      * confirmed against the running app. The controller's `max:254` closes it, so
      * the refusal is now THIS layer's own, a 422 naming the field, and nothing is
-     * written. The address rule is asserted to still accept the address, because
-     * the point is that the WIDTH is what refuses it.
+     * written. The endpoint's own `max:254` is what is asserted, by its message.
      */
     public function test_a_255_character_email_is_refused_by_the_width_rule_as_a_field_error_not_a_500(): void
     {
         $email = $this->emailOfLength(255);
 
-        $this->assertTrue(
-            Validator::make(['email' => $email], ['email' => 'email'])->passes(),
-            'The address rule itself accepts this address — the width rule is what refuses it.'
-        );
+        $this->assertTrue(Validator::make(['email' => $email], ['email' => 'max:254'])->fails(), 'the width limit alone refuses it');
+        $this->assertTrue(Validator::make(['email' => $email], ['email' => 'email'])->fails(), 'and so does the address rule since Laravel 13.4x');
 
         $response = $this->postJson('/api/account/register', [
             'email' => $email,

@@ -66,7 +66,6 @@ use EasyCo\Shipping\ShippingMethod;
 use Filament\Actions\Testing\TestAction;
 use InvalidArgumentException;
 use RuntimeException;
-use Filament\Notifications\Livewire\Notifications;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -76,6 +75,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Concerns\BuildsShippingZones;
 use Tests\Concerns\EnablesBoxNow;
 use Tests\TestCase;
+use Tests\Support\ReadsSentNotifications;
 
 /**
  * COUR-2c stage 3 (order-delivery-edit-design.md §A-§E): «Change delivery» with the computed price, for unpaid and (stage 4b) paid orders.
@@ -85,6 +85,7 @@ use Tests\TestCase;
  */
 class OrderDeliveryChangeTest extends TestCase
 {
+    use ReadsSentNotifications;
     use BuildsShippingZones;
     use EnablesBoxNow;
     use RefreshDatabase;
@@ -619,10 +620,7 @@ class OrderDeliveryChangeTest extends TestCase
 
     private function lastNotificationBody(): ?string
     {
-        $component = new Notifications;
-        $component->mount();
-
-        return $component->notifications->last()?->getBody();
+        return $this->pulledNotifications()->last()?->getBody();
     }
 
     public function test_the_dialog_is_prefilled_and_a_method_change_is_saved_through_it(): void

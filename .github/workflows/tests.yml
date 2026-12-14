@@ -5,18 +5,49 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # SEC-DEP: once a week, so new advisories show up without a push. Only the "Dependency audit" job runs on a schedule.
+  schedule:
+    - cron: '17 5 * * 1'
 
-# a newer push to the same ref cancels the older run
+# a newer push to the same ref cancels the older run (the weekly run has its own group: it and a push to main never cancel each other)
 concurrency:
-  group: tests-${{ github.ref }}
+  group: tests-${{ github.ref }}-${{ github.event_name == 'schedule' && 'weekly' || 'code' }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
+  # SEC-DEP: known vulnerabilities in the LOCKED dependencies. Reads the two lock files only: nothing is installed.
+  dependency-audit:
+    name: Dependency audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      # fails on any advisory; abandoned packages are only reported (composer.json: config.audit.abandoned)
+      - name: Composer audit
+        run: composer audit --locked
+
+      # fails on high and critical; lower severities are printed
+      - name: npm audit
+        if: ${{ !cancelled() }}
+        run: npm audit --audit-level=high
+
   phpunit:
     name: PHPUnit (shard ${{ matrix.shard }}/${{ strategy.job-total }})
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -114,6 +145,7 @@ jobs:
   # Required: a red run fails the workflow like a PHPUnit shard does.
   varnish:
     name: Varnish VCL (varnishtest)
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
 

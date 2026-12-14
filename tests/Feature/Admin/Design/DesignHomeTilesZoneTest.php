@@ -17,6 +17,7 @@ use Livewire\Livewire;
 use Tests\Concerns\BuildsShippingZones;
 use Tests\Concerns\MakesPickerAssets;
 use Tests\Feature\Storefront\BuildsStorefrontCatalog;
+use Tests\Support\ReadsSelectOptions;
 use Tests\TestCase;
 
 /**
@@ -25,6 +26,7 @@ use Tests\TestCase;
  */
 class DesignHomeTilesZoneTest extends TestCase
 {
+    use ReadsSelectOptions;
     use BuildsShippingZones;
     use BuildsStorefrontCatalog;
     use MakesPickerAssets;
@@ -66,11 +68,11 @@ class DesignHomeTilesZoneTest extends TestCase
         $screen = $this->screen();
 
         $screen->set('props.settings.tiles', [['source' => 'season', 'entity' => null, 'label' => '', 'picture' => null, 'link' => '']]);
-        $this->assertStringContainsString('Winter Edition', $screen->html());
-        $this->assertStringNotContainsString('Clothing', substr($screen->html(), (int) strpos($screen->html(), 'Source')), 'a season tile offers seasons, not categories');
+        $this->assertContains('Winter Edition', $this->offeredOptions($screen, 'propsForm.settings.tiles.0.entity'));
+        $this->assertNotContains('Clothing', $this->offeredOptions($screen, 'propsForm.settings.tiles.0.entity'), 'a season tile offers seasons, not categories');
 
         $screen->set('props.settings.tiles', [['source' => 'category', 'entity' => null, 'label' => '', 'picture' => null, 'link' => '']]);
-        $this->assertStringContainsString('Clothing', $screen->html());
+        $this->assertContains('Clothing', $this->offeredOptions($screen, 'propsForm.settings.tiles.0.entity'));
     }
 
     public function test_a_tile_that_would_have_no_picture_shows_its_warning(): void

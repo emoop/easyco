@@ -17,6 +17,7 @@ use Livewire\Features\SupportAutoInjectedAssets\SupportAutoInjectedAssets;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Tests\Concerns\BuildsShippingZones;
+use Tests\Support\ReadsSelectOptions;
 use Tests\TestCase;
 
 /**
@@ -25,6 +26,8 @@ use Tests\TestCase;
  */
 class DesignScreenTest extends TestCase
 {
+    use ReadsSelectOptions;
+
     /** SC-1.1: the zone list draws a working button for every zone of DesignScreen::ZONES and a «следва» one for the rest; tests/Browser/design-screen.mjs reads the same count from the code. */
     public function test_the_zone_list_has_a_working_button_for_every_zone_the_screen_has(): void
     {
@@ -535,7 +538,7 @@ class DesignScreenTest extends TestCase
         $html = $screen->html();
 
         $this->assertStringContainsString('The menu of the place (Header)', $html);
-        $this->assertStringContainsString('Promo menu', $html);
+        $this->assertContains('Promo menu', $this->offeredOptions($screen, 'propsForm.settings.menu'));
         $this->assertStringContainsString('Edit the menus', $html);
         $this->assertStringContainsString('/admin/menus', $html);
         $this->assertStringContainsString('Display', $html);

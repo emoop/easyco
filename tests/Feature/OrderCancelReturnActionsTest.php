@@ -35,13 +35,13 @@ use EasyCo\Staff\Enums\Permission;
 use EasyCo\Staff\Role;
 use EasyCo\Staff\Seeders\StaffSystemRolesSeeder;
 use EasyCo\Staff\Staff;
-use Filament\Notifications\Livewire\Notifications;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Tests\Concerns\ProvidesCheckoutShipping;
 use Tests\TestCase;
+use Tests\Support\ReadsSentNotifications;
 
 /**
  * order-lifecycle-design.md §8.1/§8.2/§8.4 (its own §10 stage 7c-2) —
@@ -51,6 +51,7 @@ use Tests\TestCase;
  */
 class OrderCancelReturnActionsTest extends TestCase
 {
+    use ReadsSentNotifications;
     use RefreshDatabase;
     use ProvidesCheckoutShipping;
 
@@ -235,10 +236,7 @@ class OrderCancelReturnActionsTest extends TestCase
 
     private function lastNotificationBody(): ?string
     {
-        $component = new Notifications();
-        $component->mount();
-
-        return $component->notifications->last()?->getBody();
+        return $this->pulledNotifications()->last()?->getBody();
     }
 
     // --- T1: the visibility matrix ------------------------------------------
@@ -772,6 +770,8 @@ class OrderCancelReturnActionsTest extends TestCase
         // reads), and a CANCEL skips the shipping-reduction room because a cancel voids everything.
         // Measured now: cancel +3, record_return +15.
         $this->assertLessThanOrEqual(10, $cancelMountCount);
-        $this->assertLessThanOrEqual(16, $recordReturnMountCount);
+        // 16 -> 17: the extra query is Filament 5.12's reload of the record on every request to a resource page (a
+        // security fix, ScopedModelPropertiesComponentHook). It does not grow with the number of lines.
+        $this->assertLessThanOrEqual(17, $recordReturnMountCount);
     }
 }

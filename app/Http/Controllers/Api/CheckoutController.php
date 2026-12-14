@@ -665,7 +665,8 @@ class CheckoutController extends Controller
             // body carrying a kilobyte where an id belongs is a 422 field error
             // instead of a lookup of it.
             'cart_id' => 'required|string|max:255',
-            'email' => 'required|email|max:255',
+            // 254 = the RFC 5321 path limit, and what the framework's own `email` rule accepts. A stop-gap until VAL-3's EmailAddress owns the number.
+            'email' => 'required|email|max:254',
             // ACC-3c: optional, RFC email, at most 254 characters (the column), plain text; equal to the buyer's address it is stored as NULL by the order itself.
             'recipient_email' => ['nullable', 'string', 'email', 'max:254', new PlainText()],
             // The recipient's name is TWO fields (checkout form v2, section 2.4). A client that still sends `recipient_name` alone gets

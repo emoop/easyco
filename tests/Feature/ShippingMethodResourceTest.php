@@ -41,6 +41,7 @@ use Livewire\Livewire;
 use PHPUnit\Framework\AssertionFailedError;
 use Tests\Concerns\BuildsShippingZones;
 use Tests\TestCase;
+use Tests\Support\ReadsSelectOptions;
 
 /**
  * Stage 5d (shipping-domain-design.md §12.3.3): the methods screens — who may open them, the list in zone-then-method
@@ -49,6 +50,7 @@ use Tests\TestCase;
  */
 class ShippingMethodResourceTest extends TestCase
 {
+    use ReadsSelectOptions;
     use BuildsShippingZones;
     use RefreshDatabase;
 
@@ -404,14 +406,14 @@ class ShippingMethodResourceTest extends TestCase
 
         foreach (['en' => ['Copy the method', 'Close'], 'bg' => ['Копирай метода', 'Затвори']] as $locale => [$submit, $close]) {
             App::setLocale($locale);
-            $modal = preg_replace('/\s+/', ' ', Livewire::test(ListShippingMethods::class)
-                ->mountTableAction('copy_method', $this->model((string) $method->id()))
-                ->getMountedActionModalHtml());
+            $dialog = Livewire::test(ListShippingMethods::class)
+                ->mountTableAction('copy_method', $this->model((string) $method->id()));
+            $modal = preg_replace('/\s+/', ' ', $dialog->getMountedActionModalHtml());
+            $offered = $this->offeredOptions($dialog, $this->selectKey($dialog, 'mountedActionSchema0', 'zones'));
 
             $this->assertStringContainsString($submit, $modal, $locale);
             $this->assertStringContainsString($close, $modal, $locale);
-            $this->assertStringContainsString('Target', $modal);
-            $this->assertStringContainsString('Third', $modal);
+            $this->assertSame(['Target', 'Third'], $offered, 'the other zones, and not the source zone');
             $this->assertDoesNotMatchRegularExpression('/>\s*(Изпрати|Откажи|Submit|Cancel)\s*</u', $modal);
             $this->assertStringNotContainsString('Source</option>', $modal, 'the source zone is not offered');
         }

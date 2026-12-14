@@ -18,6 +18,7 @@ use Livewire\Livewire;
 use Tests\Concerns\BuildsShippingZones;
 use Tests\Concerns\MakesPickerAssets;
 use Tests\TestCase;
+use Tests\Support\ReadsSelectOptions;
 
 /**
  * P6e-3 Part B: the collections on the home page — a product grid / carousel source `collection` (ONE chosen collection), the «Плочки» tile of a collection (the collection's picture and `/collection/{slug}`), the
@@ -27,6 +28,7 @@ use Tests\TestCase;
  */
 class CollectionHomeTest extends TestCase
 {
+    use ReadsSelectOptions;
     use BuildsShippingZones;
     use BuildsStorefrontCatalog;
     use MakesPickerAssets;
@@ -260,7 +262,7 @@ class CollectionHomeTest extends TestCase
             $screen = $this->screen($node);
             $this->assertStringContainsString('Collection', $screen->html(), "{$node}: the source is offered while ON");
 
-            $node === 'product_grid' && $this->assertStringContainsString('Wedding', $screen->set('props.settings.source', 'collection')->html(), 'the item select lists the collections');
+            $node === 'product_grid' && $this->assertContains('Wedding', $this->offeredOptions($screen->set('props.settings.source', 'collection'), 'propsForm.settings.entity'), 'the item select lists the collections');
 
             $this->on(false);
             $this->assertStringNotContainsString('Collection', $this->screen($node)->html(), "{$node}: not offered while OFF");

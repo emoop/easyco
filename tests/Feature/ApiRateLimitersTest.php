@@ -485,7 +485,9 @@ class ApiRateLimitersTest extends TestCase
         $limiters = (new ReflectionClass($registry))->getProperty('limiters');
 
         // P8d: `livewire` and `csp-report` are not API limiters: they live in App\Security\SecurityLimiters. ACC-4d: nor is `privacy-confirm` (an HTML storefront form, a no-store HTML 429), same place. COUR-3a.7: nor is `voucher-label` (the admin label link, per member of staff), same place
-        return array_values(array_diff(array_keys($limiters->getValue($registry)), ['livewire', 'csp-report', 'privacy-confirm', 'voucher-label']));
+        // `filament:auth` is the one VENDOR limiter: Filament 5.12's panel registers it itself (FilamentServiceProvider, 6 per minute, for the
+        // panel's own sign-in and account actions). It is allowed by its exact name, never by prefix: any other new limiter still fails the test.
+        return array_values(array_diff(array_keys($limiters->getValue($registry)), ['livewire', 'csp-report', 'privacy-confirm', 'voucher-label', 'filament:auth']));
     }
 
     private function makeCustomer(): \EasyCo\Account\Persistence\Eloquent\AccountModel

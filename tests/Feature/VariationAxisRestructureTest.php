@@ -30,7 +30,6 @@ use EasyCo\OperationalSales\Enums\Channel;
 use EasyCo\OperationalSales\Enums\SaleLineStatus;
 use EasyCo\OperationalSales\Persistence\Eloquent\ClientModel;
 use EasyCo\OperationalSales\Persistence\Eloquent\SaleLineModel;
-use EasyCo\OperationalSales\Persistence\Eloquent\TransactionModel;
 use EasyCo\OperationalSales\SaleLine;
 use EasyCo\OperationalSales\Transaction;
 use EasyCo\Pricing\Money;
@@ -38,6 +37,7 @@ use EasyCo\Pricing\Persistence\Eloquent\ProductCostModel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
+use Tests\Concerns\CommitsOnSecondConnection;
 use Tests\TestCase;
 
 /**
@@ -57,44 +57,8 @@ use Tests\TestCase;
  */
 class VariationAxisRestructureTest extends TestCase
 {
+    use CommitsOnSecondConnection;
     use RefreshDatabase;
-
-    /**
-     * The rows the concurrency test commits on its SECOND connection —
-     * committed outside this test's own transaction, so nothing else can clean
-     * them up. See tearDown().
-     */
-    private ?string $raceClientId = null;
-
-    private ?string $raceTransactionId = null;
-
-    protected function tearDown(): void
-    {
-        // parent::tearDown() FIRST — see CatalogDeletionTest::tearDown()'s own
-        // comment: it rolls back this test's wrapping transaction, and only
-        // then are its locks released. Deleting the committed rows while it is
-        // still open blocks on those locks.
-        parent::tearDown();
-
-        if ($this->raceClientId === null) {
-            return;
-        }
-
-        DB::connection('deletion_race')->table('operational_sales_sale_lines')
-            ->where('client_id', $this->raceClientId)
-            ->delete();
-
-        DB::connection('deletion_race')->table('operational_sales_transactions')
-            ->where('id', $this->raceTransactionId)
-            ->delete();
-
-        DB::connection('deletion_race')->table('operational_sales_clients')
-            ->where('id', $this->raceClientId)
-            ->delete();
-
-        $this->raceClientId = null;
-        $this->raceTransactionId = null;
-    }
 
     /** @return array{0: AttributeDefinition, 1: AttributeValue, 2: AttributeValue, 3: AttributeValue} Color: Black, White, Red */
     private function persistedColorDefinition(): array
@@ -664,11 +628,7 @@ class VariationAxisRestructureTest extends TestCase
      */
     public function test_a_sale_line_committed_after_the_impact_makes_the_variation_delete_refuse_and_rolls_everything_back(): void
     {
-        config()->set(
-            'database.connections.deletion_race',
-            config('database.connections.'.config('database.default'))
-        );
-        DB::purge('deletion_race');
+        $this->openSecondConnection();
 
         [$color, $black, $white] = $this->persistedColorDefinition();
         [$size, $small] = $this->persistedSizeDefinition();
@@ -723,36 +683,6 @@ class VariationAxisRestructureTest extends TestCase
                 ->where('priceable_id', $variationId)
                 ->count()
         );
-    }
-
-    /**
-     * Commits a sale line for $variationId on the SECOND connection — outside
-     * this test's own wrapping transaction, so its write is genuinely committed
-     * and genuinely invisible to the snapshot the first connection already
-     * established.
-     */
-    private function commitSaleLineOnSecondConnection(string $variationId): void
-    {
-        $clientId = (string) ClientModel::on('deletion_race')->create(['name' => 'Race Client'])->id;
-        $transactionId = (string) TransactionModel::on('deletion_race')->create(['channel' => Channel::POS->value])->id;
-
-        $this->raceClientId = $clientId;
-        $this->raceTransactionId = $transactionId;
-
-        SaleLineModel::on('deletion_race')->create([
-            'transaction_id' => $transactionId,
-            'client_id' => $clientId,
-            'priceable_id' => $variationId,
-            'type' => 'sale',
-            'status' => 'completed',
-            'quantity' => 1,
-            'amount_minor' => 2500,
-            'amount_currency' => 'EUR',
-            'profit_minor' => 400,
-            'profit_currency' => 'EUR',
-            'recorded_at' => '2026-08-25 10:00:00',
-            'effective_at' => '2026-08-20 09:00:00',
-        ]);
     }
 
     /**

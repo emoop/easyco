@@ -36,12 +36,12 @@ use EasyCo\Staff\Enums\Permission;
 use EasyCo\Staff\Role;
 use EasyCo\Staff\Seeders\StaffSystemRolesSeeder;
 use EasyCo\Staff\Staff;
-use Filament\Notifications\Livewire\Notifications;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use Tests\TestCase;
+use Tests\Support\ReadsSentNotifications;
 
 /**
  * The products list's three BULK actions (D3) — Archive, Publish, Delete
@@ -60,6 +60,7 @@ use Tests\TestCase;
  */
 class ListProductsBulkActionsTest extends TestCase
 {
+    use ReadsSentNotifications;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -240,12 +241,9 @@ class ListProductsBulkActionsTest extends TestCase
      */
     private function sentNotifications(): array
     {
-        $component = new Notifications();
-        $component->mount();
-
         $rendered = [];
 
-        foreach ($component->notifications as $notification) {
+        foreach ($this->pulledNotifications() as $notification) {
             // toArray(), not the properties: v5.8.1's Notification keeps $title and
             // $body protected and exposes them through getTitle()/getBody() — which
             // toArray() is the supported reader of.

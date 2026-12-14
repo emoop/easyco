@@ -19,7 +19,6 @@ use EasyCo\Staff\Persistence\Eloquent\StaffModel;
 use EasyCo\Staff\Role;
 use EasyCo\Staff\Seeders\StaffSystemRolesSeeder;
 use EasyCo\Staff\Staff;
-use Filament\Notifications\Livewire\Notifications;
 use Filament\Schemas\Components\Text;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -29,6 +28,7 @@ use Livewire\Livewire;
 use ReflectionMethod;
 use Tests\Concerns\BuildsRefundableOrders;
 use Tests\TestCase;
+use Tests\Support\ReadsSentNotifications;
 
 /**
  * Refunds R3 part 2 (shipping-domain-design.md §7.2.1, §7.2.4, §7.2.6, §7.2.11): the cancel / return
@@ -38,6 +38,7 @@ use Tests\TestCase;
  */
 class OrderRefundDialogTest extends TestCase
 {
+    use ReadsSentNotifications;
     use BuildsRefundableOrders;
     use RefreshDatabase;
 
@@ -56,10 +57,7 @@ class OrderRefundDialogTest extends TestCase
 
     private function lastNotificationBody(): ?string
     {
-        $component = new Notifications();
-        $component->mount();
-
-        return $component->notifications->last()?->getBody();
+        return $this->pulledNotifications()->last()?->getBody();
     }
 
     /** The mounted action's schema (a protected method of the page; read through reflection). */
@@ -429,7 +427,8 @@ class OrderRefundDialogTest extends TestCase
         $picker = $this->field($return, 'announced_return_on');
         $this->assertFalse($picker->hasTime(), 'a calendar day: no time component');
         $this->assertSame('Y-m-d', $picker->getFormat());
-        $this->assertSame(app(StoreTimezone::class)->today(), $picker->getMaxDate(), 'today in the STORE timezone');
+        // Filament 5.12 answers the max of a date-only picker as the END of that day
+        $this->assertSame(app(StoreTimezone::class)->today().' 23:59:59', $picker->getMaxDate(), 'the whole of today in the STORE timezone');
         $this->assertStringContainsString('no time needed', $this->helper($return, 'announced_return_on'));
     }
 
