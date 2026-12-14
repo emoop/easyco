@@ -35,13 +35,13 @@ use EasyCo\Staff\Enums\Permission;
 use EasyCo\Staff\Role;
 use EasyCo\Staff\Seeders\StaffSystemRolesSeeder;
 use EasyCo\Staff\Staff;
-use Filament\Notifications\Livewire\Notifications;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Tests\Concerns\ProvidesCheckoutShipping;
 use Tests\TestCase;
+use Tests\Support\ReadsSentNotifications;
 
 /**
  * order-lifecycle-design.md §8 (its own §10 stage 7b) —
@@ -52,6 +52,7 @@ use Tests\TestCase;
  */
 class OrderViewActionsTest extends TestCase
 {
+    use ReadsSentNotifications;
     use RefreshDatabase;
     use ProvidesCheckoutShipping;
 
@@ -200,10 +201,7 @@ class OrderViewActionsTest extends TestCase
 
     private function lastNotificationBody(): ?string
     {
-        $component = new Notifications();
-        $component->mount();
-
-        return $component->notifications->last()?->getBody();
+        return $this->pulledNotifications()->last()?->getBody();
     }
 
     // --- T1: visibility -----------------------------------------------------

@@ -8,7 +8,6 @@ use DateTimeImmutable;
 use EasyCo\Payment\Contracts\PaymentRepository;
 use EasyCo\Payment\Enums\PaymentStatus;
 use EasyCo\Payment\Payment;
-use Filament\Notifications\Livewire\Notifications;
 use Filament\Schemas\Components\Text;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -17,6 +16,7 @@ use Livewire\Livewire;
 use ReflectionMethod;
 use Tests\Concerns\BuildsRefundableOrders;
 use Tests\TestCase;
+use Tests\Support\ReadsSentNotifications;
 
 /**
  * Refunds R3 part 2 follow-up: input limits in the refund dialogs (bots, malicious text, overlong
@@ -25,6 +25,7 @@ use Tests\TestCase;
  */
 class OrderRefundInputLimitsTest extends TestCase
 {
+    use ReadsSentNotifications;
     use BuildsRefundableOrders;
     use RefreshDatabase;
 
@@ -59,10 +60,7 @@ class OrderRefundInputLimitsTest extends TestCase
 
     private function lastNotificationBody(): ?string
     {
-        $component = new Notifications();
-        $component->mount();
-
-        return $component->notifications->last()?->getBody();
+        return $this->pulledNotifications()->last()?->getBody();
     }
 
     /** @return list<string> the text of every visible Text component of the mounted dialog (the live total among them) */

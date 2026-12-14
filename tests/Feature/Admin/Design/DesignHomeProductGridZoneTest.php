@@ -14,6 +14,7 @@ use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Concerns\BuildsShippingZones;
 use Tests\Feature\Storefront\BuildsStorefrontCatalog;
+use Tests\Support\ReadsSelectOptions;
 use Tests\TestCase;
 
 /**
@@ -22,6 +23,7 @@ use Tests\TestCase;
  */
 class DesignHomeProductGridZoneTest extends TestCase
 {
+    use ReadsSelectOptions;
     use BuildsShippingZones;
     use BuildsStorefrontCatalog;
     use RefreshDatabase;
@@ -64,11 +66,11 @@ class DesignHomeProductGridZoneTest extends TestCase
 
         $screen->set('props.settings.source', 'season');
         $this->assertTrue($item($screen->html()), 'a season has one');
-        $this->assertStringContainsString('Winter Edition', $screen->html());
-        $this->assertStringNotContainsString('Clothing', substr($screen->html(), (int) strpos($screen->html(), 'Winter Edition') - 600), 'a season grid offers seasons, not categories');
+        $this->assertContains('Winter Edition', $this->offeredOptions($screen, 'propsForm.settings.entity'));
+        $this->assertNotContains('Clothing', $this->offeredOptions($screen, 'propsForm.settings.entity'), 'a season grid offers seasons, not categories');
 
         $screen->set('props.settings.source', 'category');
-        $this->assertStringContainsString('Clothing', $screen->html());
+        $this->assertContains('Clothing', $this->offeredOptions($screen, 'propsForm.settings.entity'));
     }
 
     public function test_the_live_line_counts_the_products_the_grid_resolves_to(): void

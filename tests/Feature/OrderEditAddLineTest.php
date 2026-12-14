@@ -48,7 +48,6 @@ use EasyCo\Staff\Seeders\StaffSystemRolesSeeder;
 use EasyCo\Staff\Staff;
 use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\Select;
-use Filament\Notifications\Livewire\Notifications;
 use Filament\Schemas\Schema;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -57,6 +56,7 @@ use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Tests\Concerns\ProvidesCheckoutShipping;
 use Tests\TestCase;
+use Tests\Support\ReadsSentNotifications;
 
 /**
  * order-editing-design.md §1/E2's first editable fact — "add a product/
@@ -77,6 +77,7 @@ use Tests\TestCase;
  */
 class OrderEditAddLineTest extends TestCase
 {
+    use ReadsSentNotifications;
     use RefreshDatabase;
     use ProvidesCheckoutShipping;
 
@@ -298,10 +299,7 @@ class OrderEditAddLineTest extends TestCase
 
     private function lastNotificationBody(): ?string
     {
-        $component = new Notifications;
-        $component->mount();
-
-        return $component->notifications->last()?->getBody();
+        return $this->pulledNotifications()->last()?->getBody();
     }
 
     private function row(string $orderId): object

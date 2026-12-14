@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use Tests\Concerns\BuildsShippingZones;
 use Tests\TestCase;
+use Tests\Support\ReadsSelectOptions;
 
 /**
  * Stage 5f: the courier and delivery type on the methods screens — the two form fields with the list of the
@@ -28,6 +29,7 @@ use Tests\TestCase;
  */
 class ShippingMethodGroupingResourceTest extends TestCase
 {
+    use ReadsSelectOptions;
     use BuildsShippingZones;
     use RefreshDatabase;
 
@@ -241,20 +243,22 @@ class ShippingMethodGroupingResourceTest extends TestCase
         $this->grouped($zone, 'A', 'Econt', ShippingDeliveryType::OFFICE, 0);
         $this->actingAsStaff('Administrator');
 
-        $count = function (string $page) {
-            $reads = 0;
-            DB::listen(function ($query) use (&$reads): void {
-                if (str_contains($query->sql, 'distinct') && str_contains($query->sql, '`courier`')) {
-                    $reads++;
-                }
-            });
-            Livewire::test($page);
+        $reads = 0;
+        DB::listen(function ($query) use (&$reads): void {
+            if (str_contains($query->sql, 'distinct') && str_contains($query->sql, '`courier`')) {
+                $reads++;
+            }
+        });
 
-            return $reads;
-        };
+        Livewire::test(ListShippingMethods::class);
+        $this->assertSame(0, $reads, 'the list page never reads the couriers');
 
-        $this->assertSame(0, $count(ListShippingMethods::class), 'the list page never reads the couriers');
-        $this->assertSame(1, $count(CreateShippingMethod::class));
+        // Filament 5.12: the options of a searchable select are fetched when its dropdown is opened, no longer while the page is built
+        $page = Livewire::test(CreateShippingMethod::class);
+        $this->assertSame(0, $reads, 'the form page alone does not read them');
+
+        $this->assertContains('Econt', $this->offeredOptions($page, $this->selectKey($page, 'form', 'courier')));
+        $this->assertSame(1, $reads, 'one distinct read when the courier list is opened');
     }
 
     // ---- the list ---------------------------------------------------------------------------------------------

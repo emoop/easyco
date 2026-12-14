@@ -32,7 +32,8 @@ final class MeasurementsTab
     public static function make(bool $simple): Tab
     {
         $panel = static fn (): ProductMeasurementsPanel => app(ProductMeasurementsPanel::class);
-        $productId = static fn ($livewire): string => (string) $livewire->getRecord()->getKey();
+        // on the create page the tab is hidden but Filament may still evaluate its closures: there is no record yet ('' is never used for a read there, no template is picked)
+        $productId = static fn ($livewire): string => (string) $livewire->getRecord()?->getKey();
         $canManage = static fn (): bool => ProductResource::staffHasPermission(Permission::PRODUCT_MANAGE);
 
         return Tab::make(__('measurements.product_tab.title'))

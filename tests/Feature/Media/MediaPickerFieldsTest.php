@@ -299,8 +299,12 @@ class MediaPickerFieldsTest extends TestCase
 
         $html = Livewire::test(CreateHtmlBlock::class)->html();
 
-        $this->assertStringContainsString("mountAction('mediaImage'", $html);
+        // Filament 5.12: a toolbar tool calls the editor's mountToolAction(), which mounts the same action
+        $this->assertStringContainsString("mountToolAction('mediaImage'", $html);
+        $this->assertStringContainsString('data-rich-editor-tool="mediaImage"', $html);
+        $this->assertStringNotContainsString("mountToolAction('attachFiles'", $html);
         $this->assertStringNotContainsString("mountAction('attachFiles'", $html);
+        $this->assertStringNotContainsString('data-rich-editor-tool="attachFiles"', $html);
     }
 
     public function test_the_picture_action_inserts_an_image_node_with_the_size_asked_for(): void

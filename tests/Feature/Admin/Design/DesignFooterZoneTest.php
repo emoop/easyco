@@ -19,6 +19,7 @@ use Livewire\Features\SupportAutoInjectedAssets\SupportAutoInjectedAssets;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Tests\Concerns\BuildsShippingZones;
+use Tests\Support\ReadsSelectOptions;
 use Tests\TestCase;
 
 /**
@@ -27,6 +28,7 @@ use Tests\TestCase;
  */
 class DesignFooterZoneTest extends TestCase
 {
+    use ReadsSelectOptions;
     use BuildsShippingZones;
     use RefreshDatabase;
 
@@ -297,10 +299,11 @@ class DesignFooterZoneTest extends TestCase
     public function test_a_menu_block_has_the_menu_picker_with_the_footer_place_and_a_block_has_its_own_fields(): void
     {
         MenuModel::create(['key' => 'promo', 'name' => 'Promo menu']);
-        $html = $this->screen()->call('selectNode', 'f-u-r0-c0-0')->html();
+        $screen = $this->screen()->call('selectNode', 'f-u-r0-c0-0');
+        $html = $screen->html();
 
         $this->assertStringContainsString('The menu of the Footer place', $html);
-        $this->assertStringContainsString('Promo menu', $html);
+        $this->assertContains('Promo menu', $this->offeredOptions($screen, 'propsForm.settings.menu'));
         $this->assertStringContainsString('Heading', $html);
         $this->assertStringContainsString('/admin/menus', $html);
     }
@@ -309,7 +312,7 @@ class DesignFooterZoneTest extends TestCase
     {
         $block = HtmlBlockModel::create(['title' => 'Banner block', 'body' => '<p>Hello</p>']);
         $screen = $this->screen()->call('selectCell', 'f-u-r0-c0')->call('addNode', 'html_block');
-        $this->assertStringContainsString('Banner block', $screen->html());
+        $this->assertContains('Banner block', $this->offeredOptions($screen, 'propsForm.settings.html_block'));
         $this->assertStringContainsString('Edit the HTML blocks', $screen->html());
 
         $screen->set('props.settings.html_block', $block->id)->call('apply')->assertHasNoErrors();

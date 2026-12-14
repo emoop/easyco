@@ -10,6 +10,7 @@ use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Tests\Concerns\BuildsRefundableOrders;
 use Tests\TestCase;
+use Tests\Support\ReadsSentNotifications;
 
 /**
  * Refunds R3 part 2 follow-up 2: the quantity box of the RETURN dialog. Whole numbers only; on blur an
@@ -18,6 +19,7 @@ use Tests\TestCase;
  */
 class OrderReturnQuantityBoxTest extends TestCase
 {
+    use ReadsSentNotifications;
     use BuildsRefundableOrders;
     use RefreshDatabase;
 
@@ -35,10 +37,7 @@ class OrderReturnQuantityBoxTest extends TestCase
 
     private function lastNotificationBody(): ?string
     {
-        $component = new \Filament\Notifications\Livewire\Notifications();
-        $component->mount();
-
-        return $component->notifications->last()?->getBody();
+        return $this->pulledNotifications()->last()?->getBody();
     }
 
     private function data(Testable $component): array

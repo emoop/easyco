@@ -20,7 +20,6 @@ use EasyCo\Staff\Seeders\StaffSystemRolesSeeder;
 use EasyCo\Staff\Staff;
 use Filament\Actions\Testing\TestAction;
 use App\Settings\Contracts\SiteSettingsRepository;
-use Filament\Notifications\Livewire\Notifications;
 use Filament\Support\Facades\FilamentTimezone;
 use Illuminate\Support\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -31,6 +30,7 @@ use ReflectionMethod;
 use stdClass;
 use Tests\Concerns\BuildsRefundableOrders;
 use Tests\TestCase;
+use Tests\Support\ReadsSentNotifications;
 
 /**
  * Refunds R2b (shipping-domain-design.md §7.2.5, §7.2.17): the refunds section of the order page,
@@ -39,6 +39,7 @@ use Tests\TestCase;
  */
 class OrderRefundsSectionTest extends TestCase
 {
+    use ReadsSentNotifications;
     use BuildsRefundableOrders;
     use RefreshDatabase;
 
@@ -106,10 +107,7 @@ class OrderRefundsSectionTest extends TestCase
 
     private function lastNotificationBody(): ?string
     {
-        $component = new Notifications();
-        $component->mount();
-
-        return $component->notifications->last()?->getBody();
+        return $this->pulledNotifications()->last()?->getBody();
     }
 
     // --- the section -------------------------------------------------------------------------------------------------------

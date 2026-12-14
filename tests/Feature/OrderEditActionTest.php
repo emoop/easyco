@@ -48,7 +48,6 @@ use EasyCo\Staff\Seeders\StaffSystemRolesSeeder;
 use EasyCo\Staff\Staff;
 use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\Repeater;
-use Filament\Notifications\Livewire\Notifications;
 use Filament\Schemas\Components\Section;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -60,6 +59,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionMethod;
 use Tests\Concerns\ProvidesCheckoutShipping;
 use Tests\TestCase;
+use Tests\Support\ReadsSentNotifications;
 
 /**
  * order-editing-design.md §8 (D7), stage 4b-i — OrderResource::editAction()
@@ -77,6 +77,7 @@ use Tests\TestCase;
  */
 class OrderEditActionTest extends TestCase
 {
+    use ReadsSentNotifications;
     use RefreshDatabase;
     use ProvidesCheckoutShipping;
 
@@ -191,10 +192,7 @@ class OrderEditActionTest extends TestCase
 
     private function lastNotificationBody(): ?string
     {
-        $component = new Notifications;
-        $component->mount();
-
-        return $component->notifications->last()?->getBody();
+        return $this->pulledNotifications()->last()?->getBody();
     }
 
     /**

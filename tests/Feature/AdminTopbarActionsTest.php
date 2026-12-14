@@ -115,7 +115,7 @@ class AdminTopbarActionsTest extends TestCase
         // through the window-level 'theme-changed' event dark-mode.js listens
         // for — asserted, not assumed, because that client-side persistence
         // is what lets this ship with no server-side theme setting of ours.
-        $this->assertStringContainsString("localStorage.getItem('theme')", $region);
+        $this->assertStringContainsString("localStorage.getItem('filament:theme:mode')", $region);
         $this->assertStringContainsString('theme-changed', $region);
 
         $userMenuPosition = strpos($region, 'fi-user-menu');

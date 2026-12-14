@@ -53,6 +53,7 @@ use EasyCo\Staff\Role;
 use EasyCo\Staff\Seeders\StaffSystemRolesSeeder;
 use EasyCo\Staff\Staff;
 use Filament\Actions\ActionGroup;
+use Filament\Actions\Testing\TestAction;
 use Filament\Support\Enums\IconPosition;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -1538,25 +1539,11 @@ class ProductResourceTest extends TestCase
      * UPDATED: EditAction is now VISIBLE for both a VARIABLE row and a
      * SIMPLE row (canEdit() is the only gate now that EditVariableProduct
      * exists) — what differs per type is the URL it routes to, checked
-     * here directly via ->getUrl() rather than visibility.
+     * here directly via the action's URL rather than visibility.
      *
-     * NOT using ->assertTableActionVisible() here — confirmed via
-     * direct tracing against the installed Filament v5.8.1 source that
-     * this helper is unreliable for an action nested in an ActionGroup
-     * (EditAction is, via the ViewAction/EditAction/duplicateAction
-     * ActionGroup in table()) once more than one table row exists:
-     * resolveTableAction() only sets the new record on the action's
-     * ActionGroup (getRootGroup()?->record($record)), but a real prior
-     * full-table Blade render already left the CHILD action's own
-     * $record property populated directly (from the LAST row
-     * rendered) — and Action::getRecord() checks its own $record
-     * before ever falling back to its group's, so the group-level
-     * update is silently ignored and the stale, last-rendered-row
-     * record wins. Setting ->record() directly on the resolved Action
-     * (not the group) is what the underlying Blade per-row render loop
-     * itself actually does, and reproduces the real rendering behavior
-     * correctly and reliably — confirmed by tracing getRecord()->id()
-     * matches the intended record after doing so.
+     * Each row's action is addressed with TestAction::make('edit')->table($record),
+     * which resolves it for THAT row (the action sits in an ActionGroup next
+     * to ViewAction, so the group needs the row's record too).
      */
     public function test_edit_action_is_visible_for_both_types_and_routes_to_the_right_edit_page(): void
     {
@@ -1578,15 +1565,11 @@ class ProductResourceTest extends TestCase
         $variableModel = ProductModel::find($variableProduct->id());
         $simpleModel = ProductModel::find($simpleProduct->id());
 
-        $editAction = Livewire::test(ListProducts::class)->set('statusView', 'all')->instance()->getTable()->getAction('edit');
-
-        $editAction->record($variableModel);
-        $this->assertTrue($editAction->isVisible());
-        $this->assertSame(ProductResource::getUrl('edit-variable', ['record' => $variableModel]), $editAction->getUrl());
-
-        $editAction->record($simpleModel);
-        $this->assertTrue($editAction->isVisible());
-        $this->assertSame(ProductResource::getUrl('edit', ['record' => $simpleModel]), $editAction->getUrl());
+        Livewire::test(ListProducts::class)->set('statusView', 'all')
+            ->assertActionVisible(TestAction::make('edit')->table($variableModel))
+            ->assertActionHasUrl(TestAction::make('edit')->table($variableModel), ProductResource::getUrl('edit-variable', ['record' => $variableModel]))
+            ->assertActionVisible(TestAction::make('edit')->table($simpleModel))
+            ->assertActionHasUrl(TestAction::make('edit')->table($simpleModel), ProductResource::getUrl('edit', ['record' => $simpleModel]));
     }
 
     public function test_edit_action_is_hidden_on_both_types_for_a_staff_member_without_edit_rights(): void
@@ -1610,13 +1593,9 @@ class ProductResourceTest extends TestCase
         $simpleProduct = Product::createSimple('Simple Shirt', 'SKU-SIMPLE', 'simple-shirt');
         app(ProductRepository::class)->save($simpleProduct);
 
-        $editAction = Livewire::test(ListProducts::class)->set('statusView', 'all')->instance()->getTable()->getAction('edit');
-
-        $editAction->record(ProductModel::find($variableProduct->id()));
-        $this->assertTrue($editAction->isHidden());
-
-        $editAction->record(ProductModel::find($simpleProduct->id()));
-        $this->assertTrue($editAction->isHidden());
+        Livewire::test(ListProducts::class)->set('statusView', 'all')
+            ->assertActionHidden(TestAction::make('edit')->table(ProductModel::find($variableProduct->id())))
+            ->assertActionHidden(TestAction::make('edit')->table(ProductModel::find($simpleProduct->id())));
     }
 
     /**
