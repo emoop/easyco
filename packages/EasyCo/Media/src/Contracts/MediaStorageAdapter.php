@@ -23,6 +23,9 @@ interface MediaStorageAdapter
      * $at is optional, for testability (mirrors
      * EloquentPriceResolver's PriceContext->at approach) — the real
      * now() is used only when null.
+     *
+     * SEC-MEDIA: the type is found in the content and must be on the list (UploadedFileType), else UnsupportedFileTypeException and nothing is written; the stored name is made by the
+     * adapter (a random name and the extension of the detected type), never taken from the client.
      */
     public function store(string $content, string $originalFilename, ?string $disk = null, ?DateTimeImmutable $at = null): StoredFile;
 

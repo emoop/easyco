@@ -8,8 +8,10 @@ use EasyCo\Media\Contracts\MediaImageProcessor;
 use EasyCo\Media\Contracts\MediaStorageAdapter;
 use EasyCo\Media\Enums\MediaType;
 use EasyCo\Media\Exceptions\ImageNotCleanableException;
+use EasyCo\Media\Exceptions\UnsupportedFileTypeException;
 use EasyCo\Media\Jobs\ProcessMediaAssetJob;
 use EasyCo\Media\MediaAsset;
+use EasyCo\Media\Storage\UploadedFileType;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Image;
@@ -45,16 +47,12 @@ class MediaController extends Controller
 
         $file = $validated['file'];
 
-        // getMimeType() sniffs the actual file content (magic bytes),
-        // not the client-supplied Content-Type header — the same
-        // "never assumed" posture §3.1 requires for format support.
-        $mimeType = $file->getMimeType();
-        $topLevelType = strtok((string) $mimeType, '/');
+        // SEC-MEDIA: the type is found in the CONTENT and must be on the list of the media library (UploadedFileType), the same list the admin upload takes; the client's name and Content-Type are not read.
+        $mimeType = UploadedFileType::detectedMimeOfFile($file->getPathname());
+        $topLevelType = UploadedFileType::isImage($mimeType) ? 'image' : (UploadedFileType::isVideo($mimeType) ? 'video' : null);
 
-        if (! in_array($topLevelType, ['image', 'video'], true)) {
-            return response()->json([
-                'message' => "Unsupported media type \"{$mimeType}\" — only image/* and video/* are accepted.",
-            ], 422);
+        if ($topLevelType === null) {
+            return $this->refused(UnsupportedFileTypeException::notOnTheList()->getMessage());
         }
 
         $sizeKb = (int) ceil($file->getSize() / 1024);
@@ -100,9 +98,9 @@ class MediaController extends Controller
 
         try {
             $storedFile = $this->storage->store($content, $file->getClientOriginalName());
-        } catch (ImageNotCleanableException $e) {
-            // a damaged / incomplete picture (ML-1a) or one this server cannot clean (ML-0): never stored
-            return response()->json(['message' => $e->getMessage()], 422);
+        } catch (ImageNotCleanableException|UnsupportedFileTypeException $e) {
+            // a damaged / incomplete picture (ML-1a), one this server cannot clean (ML-0), or a type not on the list (SEC-MEDIA): never stored
+            return $this->refused($e->getMessage());
         }
 
         $asset = MediaAsset::create($type, $storedFile->disk, $storedFile->path, $validated['alt_text'] ?? null, $storedFile->details);
@@ -127,5 +125,11 @@ class MediaController extends Controller
             'processing_status' => $asset->processingStatus()->value,
             'alt_text' => $asset->altText(),
         ], 201);
+    }
+
+    /** A 422 whose message is also a field error of `file`, the shape of every validation answer. */
+    private function refused(string $message): JsonResponse
+    {
+        return response()->json(['message' => $message, 'errors' => ['file' => [$message]]], 422);
     }
 }

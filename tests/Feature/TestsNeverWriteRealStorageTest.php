@@ -78,7 +78,7 @@ class TestsNeverWriteRealStorageTest extends TestCase
         foreach ($this->fakedDisks() as $disk) {
             $before = $this->realUploadsFileCount();
 
-            $stored = $adapter->store('fake image bytes', 'photo.jpg', disk: $disk);
+            $stored = $adapter->store("\x00\x00\x00\x20ftypisom\x00\x00\x02\x00isomiso2avc1mp41\x00\x00\x00\x08freefake bytes", 'photo.jpg', disk: $disk); // real MP4 start: the type is found in the content
 
             $this->assertSame($disk, $stored->disk);
             Storage::disk($disk)->assertExists($stored->path);

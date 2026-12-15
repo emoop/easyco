@@ -4,6 +4,7 @@
 return [
     'malformed' => 'The file is damaged or incomplete — upload it again.',
     'not_cleanable' => 'This format is not supported on this server — install ImageMagick or convert the picture.',
+    'type_not_allowed' => 'This kind of file is not accepted — upload a picture (JPEG, PNG, WebP, GIF) or a video (MP4, WebM, MOV).',
 
     // «Where used» (ML-1a)
     'usage' => [

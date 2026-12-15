@@ -5,13 +5,12 @@ namespace EasyCo\Media\Storage;
 use DateTimeImmutable;
 use EasyCo\Media\Contracts\MediaStorageAdapter;
 use EasyCo\Media\Exceptions\ImageNotCleanableException;
+use EasyCo\Media\Exceptions\UnsupportedFileTypeException;
 use EasyCo\Media\Image\MetadataStripper;
-use EasyCo\Media\Image\StripResult;
 use EasyCo\Media\MediaDetails;
 use EasyCo\Media\StoredFile;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 use finfo;
 
 /**
@@ -41,6 +40,7 @@ final class LaravelMediaStorageAdapter implements MediaStorageAdapter
     }
 
     /**
+     * @throws UnsupportedFileTypeException the content is not of a type on the list (UploadedFileType): nothing is stored
      * @throws ImageNotCleanableException a picture in a format this server cannot decode, or a damaged / incomplete one (a truncated JPEG ...): it cannot be cleaned, so it is never stored
      */
     public function store(string $content, string $originalFilename, ?string $disk = null, ?DateTimeImmutable $at = null): StoredFile
@@ -48,8 +48,11 @@ final class LaravelMediaStorageAdapter implements MediaStorageAdapter
         $resolvedDisk = $disk ?? $this->defaultDisk;
         $at ??= new DateTimeImmutable();
 
+        // SEC-MEDIA: the type is found in the CONTENT and must be on the list, BEFORE anything is read further or written; the client's name is only text (the original name of the details).
+        $mime = UploadedFileType::assertAllowed($content);
+
         // ML-0: an image original is stored WITHOUT its metadata (EXIF / GPS / XMP / IPTC / comments), decided by the content, never by the name. Video and what is not a picture pass through
-        // untouched; an image that cannot be cleaned is refused (ImageNotCleanableException) and never stored. The extension follows what is stored (a converted picture is `.jpg`).
+        // untouched; an image that cannot be cleaned is refused (ImageNotCleanableException) and never stored. The extension follows the detected type, or what is stored (a converted picture is `.jpg`).
         $result = $this->stripper->strip($content);
 
         // ML-1a: an image whose structure could not be walked (a truncated JPEG with no end marker ...) comes back unchanged WITH its metadata: it is refused, never stored.
@@ -58,13 +61,13 @@ final class LaravelMediaStorageAdapter implements MediaStorageAdapter
         }
 
         $content = $result->bytes;
-        $extension = $this->extensionFor($originalFilename, $result);
+        $extension = UploadedFileType::extensionFor($mime, $result->extension());
 
         if ($result->changed || $result->malformed) {
             Log::debug('media: original stored', ['format' => $result->format, 'removed' => count($result->removed), 'removed_bytes' => $result->removedBytes, 'malformed' => $result->malformed, 'converted' => $result->converted, 'reencoded' => $result->reencoded]);
         }
 
-        $uniqueFilename = Str::uuid()->toString().($extension !== '' ? ".{$extension}" : '');
+        $uniqueFilename = UploadedFileType::storedName($extension);
         $path = 'uploads/'.$at->format('Y/m')."/{$uniqueFilename}";
 
         Storage::disk($resolvedDisk)->put($path, $content);
@@ -90,21 +93,6 @@ final class LaravelMediaStorageAdapter implements MediaStorageAdapter
             height: $size !== false && $size[1] > 0 ? $size[1] : null,
             uploadedBy: is_numeric($staff) ? (int) $staff : null,
         );
-    }
-
-    /** The client's extension when it already names what was stored (`.jpeg` for a JPEG), else the one of the stored format, else the client's as it was. */
-    private function extensionFor(string $originalFilename, StripResult $result): string
-    {
-        $client = pathinfo($originalFilename, PATHINFO_EXTENSION);
-        $own = $result->extension();
-
-        if ($own === null) {
-            return $client;
-        }
-
-        $same = strtolower($client) === $own || ($own === 'jpg' && strtolower($client) === 'jpeg');
-
-        return $same ? $client : $own;
     }
 
     public function storeAt(string $content, string $disk, string $path): StoredFile

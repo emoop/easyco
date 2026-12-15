@@ -157,11 +157,9 @@ return [
         )],
         'directory' => null,                                  // Example: 'tmp'                     | Default: 'livewire-tmp'
         'middleware' => null,                                 // Example: 'throttle:5,1'            | Default: 'throttle:60,1'
-        'preview_mimes' => [                                  // Supported file types for temporary pre-signed file URLs...
-            'png', 'gif', 'bmp', 'svg', 'wav', 'mp4',
-            'mov', 'avi', 'wmv', 'mp3', 'm4a',
-            'jpg', 'jpeg', 'mpga', 'webp', 'wma',
-        ],
+        // SEC-MEDIA.1: only the picture formats the media library stores may be previewed from a temporary upload (UploadedFileType: JPEG, PNG, WebP, GIF). Livewire's own default also lists
+        // vector, bitmap, audio and video types that the library does not take; a test (UploadedFileDoorTest) keeps this list inside the door's pictures.
+        'preview_mimes' => ['png', 'gif', 'jpg', 'jpeg', 'webp'],
         'max_upload_time' => 5, // Max duration (in minutes) before an upload is invalidated...
         'cleanup' => true, // Should cleanup temporary uploads older than 24 hrs...
     ],
