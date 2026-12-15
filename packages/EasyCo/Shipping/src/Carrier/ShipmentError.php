@@ -36,5 +36,8 @@ final class ShipmentError
 
     public const LABEL_UNAVAILABLE = 'label_unavailable';
 
+    /** SEC-5d: the courier answered, but the waybill number it gave is not a tracking number (TrackingNumber): the attempt is recorded as failed with this code. */
+    public const TRACKING_NUMBER_INVALID = 'tracking_number_invalid';
+
     private function __construct() {}
 }

@@ -68,6 +68,23 @@ final class ModuleRegistry
         return $pages;
     }
 
+    /**
+     * SEC-5d: which module a page class belongs to, and the permission its manifest names for its pages (null = the default, MODULES_MANAGE). Only the pages of ACTIVE
+     * modules; any other class is null. The core's gate around module pages (App\Modules\ModulePageGate) asks this.
+     *
+     * @return array{module: string, permission: ?string}|null
+     */
+    public function pageOwner(string $pageClass): ?array
+    {
+        foreach ($this->modules() as $module) {
+            if ($module->state === ModuleState::ACTIVE && $module->manifest !== null && in_array($pageClass, $module->manifest->filamentPages(), true)) {
+                return ['module' => $module->code, 'permission' => $module->manifest instanceof ModulePagePermission ? $module->manifest->pagePermission() : null];
+            }
+        }
+
+        return null;
+    }
+
     /** Boots every compatible module once. Called from the app's provider, after the packages' own providers. */
     public function boot(Application $app): void
     {

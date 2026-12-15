@@ -9,6 +9,7 @@ use EasyCo\Shipments\Enums\ShipmentPayer;
 use EasyCo\Shipments\Enums\ShipmentState;
 use EasyCo\Shipments\Enums\ShipmentTransition;
 use EasyCo\Shipments\Exceptions\InvalidShipmentTransitionException;
+use EasyCo\Shipping\Carrier\TrackingNumber;
 use InvalidArgumentException;
 use LogicException;
 
@@ -509,8 +510,8 @@ final class Shipment
             throw new InvalidArgumentException('A courier id is 1 to 64 characters.');
         }
 
-        if ($trackingNumber !== null && (trim($trackingNumber) === '' || mb_strlen($trackingNumber) > 64)) {
-            throw new InvalidArgumentException('A tracking number is 1 to 64 characters, or absent.');
+        if ($trackingNumber !== null && ! TrackingNumber::isValid($trackingNumber)) {
+            throw new InvalidArgumentException('A tracking number is '.TrackingNumber::MIN_LENGTH.' to '.TrackingNumber::MAX_LENGTH.' letters, digits or hyphens, or absent.');
         }
 
         $bySeq = [];

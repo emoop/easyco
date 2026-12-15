@@ -28,7 +28,11 @@ final class ShipmentLabel
 
         CarrierValue::nonEmpty($class, 'carrierCode', $carrierCode, 64);
         CarrierValue::nonEmpty($class, 'idempotencyReference', $idempotencyReference, ShipmentRequest::MAX_REFERENCE_LENGTH);
-        CarrierValue::nonEmpty($class, 'trackingNumber', $trackingNumber, 128);
+
+        // SEC-5d: the ONE rule for a tracking number (TrackingNumber).
+        if (! TrackingNumber::isValid($trackingNumber)) {
+            throw InvalidCarrierDataException::field($class, 'trackingNumber', 'must be '.TrackingNumber::MIN_LENGTH.' to '.TrackingNumber::MAX_LENGTH.' letters, digits or hyphens');
+        }
 
         if ($labelUrl !== null && preg_match('#^https?://\S+$#D', $labelUrl) !== 1) {
             throw InvalidCarrierDataException::field($class, 'labelUrl', 'must be an http(s) URL');

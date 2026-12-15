@@ -9,6 +9,8 @@ use App\Hooks\AfterCommit;
 use App\Hooks\HookEventContext;
 use App\Services\Exceptions\TrackingRecordRefusedException;
 use DateTimeImmutable;
+use EasyCo\Shipping\Carrier\TrackingNumber;
+use EasyCo\Staff\Enums\Permission;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -25,10 +27,14 @@ use InvalidArgumentException;
  *     be cancelled FIRST and its voucher cancelled afterwards, and the number of a cancelled voucher must leave the order whatever the order's status.
  *   - writing the value the order already has is NO CHANGE: no write, no event, no hook (false is returned).
  *
- * SOURCES: `manual` (typed by staff; the number must match [A-Za-z0-9-]{4,40}), `shipment_created` (a number from a courier), `shipment_cancelled` (a clear).
+ * SOURCES: `manual` (typed by staff), `shipment_created` (a number from a courier or a module), `shipment_cancelled` (a clear).
  * The two shipment sources are for the shipments service (`shipment_created` on a create, `shipment_cancelled` when a voucher ends in `cancelled`, COUR-3a.6).
+ * EVERY number, from every source, is held to the ONE rule `TrackingNumber` (SEC-5d): letters, digits and hyphens, 4 to 64.
  *
- * NO PERMISSION CHECK, like every service here: the action that calls this is what is authorised (ORDER_MANAGE).
+ * SEC-5d: THE RECORDER CHECKS THE RIGHT ITSELF (ORDER_MANAGE), for every source and for a clear too: this door is in the module API, so the caller's own check is not enough.
+ * FAIL CLOSED: no acting staff member is a refusal (`not_permitted`), never a pass. WHO ACTS: `$actingStaffId` when the caller passes one (a system source, such as the
+ * shipments service after a staff click or an auto-cancel, carries the id of the staff member who STARTED it); otherwise the staff member logged into the panel
+ * (StaffPermissionPolicy, like the other services that check their own right). A queued job or a console command with neither has no actor and is refused.
  */
 final class OrderTrackingRecorder
 {
@@ -40,12 +46,6 @@ final class OrderTrackingRecorder
 
     public const SOURCES = [self::SOURCE_MANUAL, self::SOURCE_SHIPMENT_CREATED, self::SOURCE_SHIPMENT_CANCELLED];
 
-    /** What staff may type: letters, digits and hyphens, 4 to 40. */
-    public const MANUAL_PATTERN = '/^[A-Za-z0-9-]{4,40}$/D';
-
-    /** The longest number a courier gives (the column holds 255; a sane bound). */
-    private const MAX_LENGTH = 100;
-
     /** The statuses in which a set / manual edit is allowed. */
     public const WRITABLE_STATUSES = ['placed', 'confirmed', 'shipped'];
 
@@ -53,6 +53,8 @@ final class OrderTrackingRecorder
         private readonly OrderEventRecorder $events,
         private readonly TrackingLinks $links,
         private readonly CourierDirectory $couriers,
+        private readonly StaffPermissionPolicy $policy,
+        private readonly AuthenticatedStaffResolver $staff,
     ) {}
 
     /** Would a SET be allowed in this status? (The admin action is offered only then.) */
@@ -63,18 +65,23 @@ final class OrderTrackingRecorder
 
     /**
      * @param  ?string  $number  the new number; null (or blank) clears it
+     * @param  ?int  $actingStaffId  SEC-5d: the staff member who STARTED this write; null = the staff member logged into the panel; neither = refused
      * @return bool true when the number changed (an event was written and the hook queued); false for "the same value again"
      *
      * @throws InvalidArgumentException an unknown source, or a source that does not fit the value (programming errors)
-     * @throws TrackingRecordRefusedException the order is missing, its status does not allow the write, or a typed number does not match the pattern
+     * @throws TrackingRecordRefusedException there is no acting staff member with ORDER_MANAGE, the order is missing, its status does not allow the write, or the number is not a TrackingNumber
      */
-    public function record(string $orderId, ?string $number, string $source, DateTimeImmutable $occurredAt, ?string $shipmentId = null): bool
+    public function record(string $orderId, ?string $number, string $source, DateTimeImmutable $occurredAt, ?string $shipmentId = null, ?int $actingStaffId = null): bool
     {
         if (! in_array($source, self::SOURCES, true)) {
             throw new InvalidArgumentException('OrderTrackingRecorder: unknown source "'.$source.'".');
         }
 
-        $number = $number === null || trim($number) === '' ? null : trim($number);
+        if (! $this->mayRecord($actingStaffId)) {
+            throw TrackingRecordRefusedException::notPermitted();
+        }
+
+        $number = TrackingNumber::normalise($number);
 
         if ($source === self::SOURCE_SHIPMENT_CANCELLED && $number !== null) {
             throw new InvalidArgumentException('OrderTrackingRecorder: a cancelled voucher only clears the number.');
@@ -84,14 +91,8 @@ final class OrderTrackingRecorder
             throw new InvalidArgumentException('OrderTrackingRecorder: a created voucher carries its number.');
         }
 
-        if ($number !== null) {
-            $valid = $source === self::SOURCE_MANUAL
-                ? preg_match(self::MANUAL_PATTERN, $number) === 1
-                : mb_strlen($number) <= self::MAX_LENGTH && preg_match('/[\x00-\x1F\x7F]/', $number) !== 1;
-
-            if (! $valid) {
-                throw TrackingRecordRefusedException::numberInvalid();
-            }
+        if ($number !== null && ! TrackingNumber::isValid($number)) {
+            throw TrackingRecordRefusedException::numberInvalid();
         }
 
         $done = DB::transaction(function () use ($orderId, $number, $source, $occurredAt): ?array {
@@ -142,6 +143,18 @@ final class OrderTrackingRecorder
         AfterCommit::fire('order.tracking_recorded', $orderId, $done['carrierCode'], $number, $done['previous'], $source, $shipmentId, $done['context']);
 
         return true;
+    }
+
+    /** ORDER_MANAGE of the acting staff member: the one passed in, else the one logged into the panel. No one = no. */
+    private function mayRecord(?int $actingStaffId): bool
+    {
+        if ($actingStaffId === null) {
+            return $this->policy->may(Permission::ORDER_MANAGE);
+        }
+
+        $staff = $this->staff->resolveById((string) $actingStaffId);
+
+        return $staff !== null && $staff->can(Permission::ORDER_MANAGE);
     }
 
     /** The history line, in Bulgarian whatever the admin's locale is (the operator's reasons are stored in the shop's language). */

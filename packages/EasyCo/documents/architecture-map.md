@@ -69,6 +69,7 @@ The package tables are exactly the tables a migration under `packages/EasyCo/*/d
 | OperationalSales, Order, Payment, Promotions | Pricing | `Money`, `Currency`, `DefaultCurrency` (value objects and the default-currency door; rules 8 and 9) |
 | CourierBoxNow, CourierEcont, CourierSpeedy | Shipping | they implement Shipping's carrier contracts |
 | Cart | Inventory | `Contracts\StockLevelRepository` |
+| Shipments | Shipping | `Carrier\TrackingNumber` (the one rule for a tracking number; a pure value rule, SEC-5d) |
 
 Every other pair is forbidden, and no package imports `App\`. A package's `composer.json` `require` of other `easyco/*` packages equals these pairs. All of it is pinned by `PackageBoundaryTest`.
 
@@ -115,9 +116,13 @@ A door is the one place that changes its state. The last column names the archit
 | Mail | `MailDispatcher` + `SendMailJob`; `AccountMails` + `SendAccountMailJob`; `MailConfigurator`; `MailSetupCheck` | `MailLogSendDoorTest`, `MailProviderDoorTest` |
 | Media / upload | `UploadedFileType` via `MediaStorageAdapter::store()` | `UploadedFileDoorTest` |
 | Page cache | `CachePurgeCollector` ← `CachePurgeListeners`; `StorefrontCacheHeaders`; `CacheVersion` | — |
-| Settings | `SiteSettingsRepository`; `ModuleSettings` for module flags | — |
+| Settings | `SiteSettingsRepository` for the core; a module writes only through `ModuleSettings` (own `modules.<code>.*`, fenced by `ModuleSettingKey`) and reads through `SiteSettingsReader` (read only); the repository is not in the module API (SEC-5d) | `ModuleBoundaryDoorsTest`, `tests/Feature/Modules/ModuleSettingsFenceTest.php` |
 | Hooks / modules | `HookRegistry`, `AfterCommit`, `HookEventContext`; `ModuleRegistry`, `ModulePoints`, `ModuleGate` | `tests/Feature/Modules/ModuleApiListTest.php` (the listed surface) |
-| Couriers / shipments | `CourierDirectory::canonicalCode`; `ShipmentService`; `OrderTrackingRecorder`; `CarrierCallGuard` | — |
+| Module pages | `ModulePageGate` around every page a manifest lists: `MODULES_MANAGE` or the manifest's `ModulePagePermission`; the page's `canAccess()` only narrows (SEC-5d) | `tests/Feature/Modules/ModulePageGateTest.php` |
+| Module panel (order page) | `VoucherBlock::PANEL_KEYS` (what the panel gets) and `ModulePanelSanitizer` (what of its HTML is printed) (SEC-5d) | `ModuleBoundaryDoorsTest`, `tests/Feature/Modules/ModulePanelOutputTest.php` |
+| Couriers / shipments | `CourierDirectory::canonicalCode`; `ShipmentService`; `CarrierCallGuard` | — |
+| A shipment from a module's draft | `ShipmentDraftVerifier`, run by `ShipmentService` on every draft before any lock, row or call (order, courier, cash on delivery, phone) (SEC-5d) | `ModuleBoundaryDoorsTest`, `tests/Feature/Shipments/ShipmentDraftVerifierTest.php` |
+| Tracking number | the rule: `Shipping\Carrier\TrackingNumber`; the order's number: `OrderTrackingRecorder`, which checks `ORDER_MANAGE` of the acting staff member (SEC-5d) | `ModuleBoundaryDoorsTest`, `tests/Feature/Shipments/TrackingNumberRuleTest.php` |
 | Dates | `StoreDateTime::parse / pickerTimezone / toStoreText` | parsing: `StoreDateTimeParsingTest` |
 | Isolation | `RepeatableRead::transaction` | `RepeatableReadCallersTest` |
 | Tables of a package | the package's own `src/Persistence/` | `RawTableWriteTest` |
@@ -179,6 +184,7 @@ The doors and the package boundaries are pinned by the tokenizer tests in `tests
 | `MailLogSendDoorTest`, `MailProviderDoorTest` | mail sending and providers |
 | `UploadedFileDoorTest` | file type and stored name of an upload |
 | `PasswordFieldsUsePolicyTest`, `AdminLabelsTest` | password fields, admin labels |
+| `ModuleBoundaryDoorsTest` | the draft verifier before any write or call, the tracking-number rule's single home, the settings repository out of module code, the panel's sanitiser and data (SEC-5d) |
 
 `validation-architecture.md` §6 is the registry of these tests; a new test is added there in the same change.
 

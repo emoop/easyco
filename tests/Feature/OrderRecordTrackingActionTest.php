@@ -153,7 +153,7 @@ class OrderRecordTrackingActionTest extends TestCase
     /** @return array<string, array{string}> */
     public static function badNumbers(): array
     {
-        return ['too short' => ['abc'], 'a space' => ['AB 1234'], 'cyrillic' => ['АБВГ1234'], 'an underscore' => ['AB_1234'], 'too long' => [str_repeat('A', 41)]];
+        return ['too short' => ['abc'], 'a space' => ['AB 1234'], 'cyrillic' => ['АБВГ1234'], 'an underscore' => ['AB_1234'], 'too long' => [str_repeat('A', 65)]];
     }
 
     #[DataProvider('badNumbers')]

@@ -27,5 +27,8 @@ class SiteSettingsServiceProvider extends ServiceProvider
         //    AppServiceProvider's own scoped() bindings
         //    (AuthenticatedStaffResolver and friends).
         $this->app->scoped(SiteSettingsRepository::class, EloquentSiteSettingsRepository::class);
+
+        // SEC-5d: what a module reads core settings with: the same reads, no write. A new instance each time: the wrapper keeps nothing, the repository above keeps the memo.
+        $this->app->bind(\App\Settings\Contracts\SiteSettingsReader::class, \App\Settings\ReadOnlySiteSettings::class);
     }
 }

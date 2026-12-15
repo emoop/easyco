@@ -2,6 +2,7 @@
 
 namespace EasyCo\Shipments;
 
+use EasyCo\Shipping\Carrier\TrackingNumber;
 use InvalidArgumentException;
 
 /** What the courier (or the staff member resolving an `unknown`) gives for ONE parcel: its sequence number, its id and its tracking number. */
@@ -20,8 +21,8 @@ final class CreatedParcel
             throw new InvalidArgumentException('A parcel id is 1 to 64 characters.');
         }
 
-        if ($trackingNumber !== null && (trim($trackingNumber) === '' || mb_strlen($trackingNumber) > 64)) {
-            throw new InvalidArgumentException('A tracking number is 1 to 64 characters, or absent.');
+        if ($trackingNumber !== null && ! TrackingNumber::isValid($trackingNumber)) {
+            throw new InvalidArgumentException('A tracking number is '.TrackingNumber::MIN_LENGTH.' to '.TrackingNumber::MAX_LENGTH.' letters, digits or hyphens, or absent.');
         }
     }
 }

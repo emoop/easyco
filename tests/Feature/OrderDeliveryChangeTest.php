@@ -465,6 +465,8 @@ class OrderDeliveryChangeTest extends TestCase
 
     public function test_a_hand_typed_tracking_number_does_not_lock_and_is_cleared_only_when_asked_and_the_courier_changes(): void
     {
+        // SEC-5d: clearing the number is a tracking write, so someone who may manage orders is acting (the dialog is theirs); with nobody acting the recorder refuses.
+        $this->actingAsStaff('Administrator');
         $orderId = $this->place()->id();
         DB::table('orders')->where('id', $orderId)->update(['tracking_number' => 'HAND-1']);
 

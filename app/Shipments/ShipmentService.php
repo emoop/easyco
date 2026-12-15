@@ -29,11 +29,13 @@ use EasyCo\Shipping\Carrier\LabelDocument;
 use EasyCo\Shipping\Carrier\OutcomeStatus;
 use EasyCo\Shipping\Carrier\ShipmentError;
 use EasyCo\Shipping\Carrier\ShipmentOutcome;
+use EasyCo\Shipping\Carrier\TrackingNumber;
 use EasyCo\Shipping\Contracts\ShipmentVoucherGateway;
 use EasyCo\Shipping\Exceptions\InvalidCarrierDataException;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use InvalidArgumentException;
 use Throwable;
 
 /**
@@ -82,6 +84,8 @@ final class ShipmentService
         private readonly Container $container,
         /** X2: picks the assembler per courier; null = the container's (the core's assembler unless a module provides one). */
         private readonly ?ShipmentAssemblers $assemblers = null,
+        /** SEC-5d: checks every draft against the core's own reading of the order, before any lock; null = the container's. */
+        private readonly ?ShipmentDraftVerifier $verifier = null,
     ) {}
 
     // ---- create ---------------------------------------------------------------------------------------------------------------------------------
@@ -133,8 +137,19 @@ final class ShipmentService
             $prefix = (string) ($this->couriers->option($carrierCode, 'order_number_prefix') ?? '');
             $draft = ($this->assemblers ?? $this->container->make(ShipmentAssemblers::class))->assemble($order, $carrierCode, $sizeCode, $originRef, $sender, $prefix, $input);
 
-            // A request that cannot even be built (a value over its limit) is a refusal BEFORE a row exists.
-            $draft->toRequest($this->shipments->nextAttemptFor($orderId));
+            // SEC-5d: whoever built the draft, the facts that decide which parcel is made, for whom and for how much come from the core: the order clicked, the
+            // courier clicked, the COD amount and the recipient's phone are compared with the core's own reading, BEFORE any lock, row or call. The request is built
+            // ONCE here (a value over its limit is a refusal BEFORE a row exists) and is the one that is sent.
+            $attempt = $this->shipments->nextAttemptFor($orderId);
+
+            try {
+                $request = ($this->verifier ?? $this->container->make(ShipmentDraftVerifier::class))->verify($draft, $order, $orderId, $carrierCode, $attempt);
+            } catch (ShipmentRefusedException $refusal) {
+                // An order that stopped being `confirmed` while the draft was built (a refusal: its payments are voided) is told so, the first and plainest reason.
+                $status = DB::table('orders')->where('id', $orderId)->value('status');
+
+                throw ! self::statusAllowsVoucher(OrderStatus::tryFrom((string) $status)) ? new ShipmentRefusedException(ShipmentResult::REFUSAL_ORDER_NOT_CONFIRMED) : $refusal;
+            }
         } catch (ShipmentRefusedException $e) {
             return ShipmentResult::refused($e->reason);
         } catch (InvalidCarrierDataException) {
@@ -142,15 +157,28 @@ final class ShipmentService
         }
 
         // ONE short transaction: the attempt row, in `requesting`, with its request snapshot, BEFORE the network call.
-        $shipment = $this->openAttempt($draft, $staffId);
+        // The order, its revision and the courier come from the core's own reading (the verified click), never from the draft's claim.
+        $shipment = $this->openAttempt($draft, $orderId, $order->editRevision(), $carrierCode, $staffId);
 
         if ($shipment instanceof ShipmentResult) {
             return $shipment;
         }
 
+        // The attempt number moved between the check and the write (another writer took it): the request for the new number is checked again, and a draft
+        // that now says something else is recorded as failed WITHOUT a call.
+        if ($shipment->attempt() !== $attempt) {
+            try {
+                $request = ($this->verifier ?? $this->container->make(ShipmentDraftVerifier::class))->verify($draft, $order, $orderId, $carrierCode, $shipment->attempt());
+            } catch (ShipmentRefusedException $e) {
+                return $this->recordCreate($shipment, ShipmentOutcome::failed($e->reason), $staffId);
+            } catch (InvalidCarrierDataException) {
+                return $this->recordCreate($shipment, ShipmentOutcome::failed(ShipmentResult::REFUSAL_ORDER_INCOMPLETE), $staffId);
+            }
+        }
+
         // Outside any transaction, ONCE. Whatever it throws (it should not) may have reached the courier: unknown, never a retry.
         try {
-            $outcome = $gateway->create($draft->toRequest($shipment->attempt()), $credentials);
+            $outcome = $gateway->create($request, $credentials);
         } catch (Throwable) {
             $outcome = ShipmentOutcome::unknown('gateway_exception');
         }
@@ -158,25 +186,25 @@ final class ShipmentService
         return $this->recordCreate($shipment, $outcome, $staffId);
     }
 
-    private function openAttempt(PreparedShipment $draft, ?int $staffId): Shipment|ShipmentResult
+    private function openAttempt(PreparedShipment $draft, string $orderId, int $orderRevision, string $carrierCode, ?int $staffId): Shipment|ShipmentResult
     {
         for ($try = 0; $try < self::LIVE_GUARD_TRIES; $try++) {
             try {
-                return DB::transaction(function () use ($draft, $staffId): Shipment {
+                return DB::transaction(function () use ($draft, $orderId, $orderRevision, $carrierCode, $staffId): Shipment {
                     // The order's row lock FIRST, the one an edit and a status change take: either they see this live attempt, or this sees what they wrote.
-                    $row = DB::table('orders')->where('id', $draft->orderId())->lockForUpdate()->first(['edit_revision', 'status']);
+                    $row = DB::table('orders')->where('id', $orderId)->lockForUpdate()->first(['edit_revision', 'status']);
 
                     // The status again, by create()'s own rule: the order may have been refused («Отказана») while the draft was being built.
                     if ($row !== null && ! self::statusAllowsVoucher(OrderStatus::tryFrom((string) $row->status))) {
                         throw new ShipmentRefusedException(ShipmentResult::REFUSAL_ORDER_NOT_CONFIRMED);
                     }
 
-                    if ($row === null || (int) $row->edit_revision !== $draft->orderRevision()) {
+                    if ($row === null || (int) $row->edit_revision !== $orderRevision) {
                         throw new ShipmentRefusedException(ShipmentResult::REFUSAL_ORDER_CHANGED);
                     }
 
-                    $attempt = $this->shipments->nextAttemptFor($draft->orderId());
-                    $shipment = Shipment::request($draft->orderId(), $attempt, $draft->carrierCode(), $draft->toSpec($attempt), $staffId, $this->now());
+                    $attempt = $this->shipments->nextAttemptFor($orderId);
+                    $shipment = Shipment::request($orderId, $attempt, $carrierCode, $draft->toSpec($attempt), $staffId, $this->now());
                     $this->shipments->save($shipment);
 
                     return $shipment;
@@ -185,7 +213,7 @@ final class ShipmentService
                 return ShipmentResult::refused($e->reason);
             } catch (ShipmentConflictException $e) {
                 if ($e->reason === ShipmentConflictException::LIVE_EXISTS) {
-                    return ShipmentResult::refused(ShipmentResult::REFUSAL_ALREADY_LIVE, $this->shipments->findLiveByOrderId($draft->orderId()));
+                    return ShipmentResult::refused(ShipmentResult::REFUSAL_ALREADY_LIVE, $this->shipments->findLiveByOrderId($orderId));
                 }
 
                 if ($e->reason !== ShipmentConflictException::ATTEMPT_TAKEN) {
@@ -195,7 +223,7 @@ final class ShipmentService
             }
         }
 
-        return ShipmentResult::refused(ShipmentResult::REFUSAL_ALREADY_LIVE, $this->shipments->findLiveByOrderId($draft->orderId()));
+        return ShipmentResult::refused(ShipmentResult::REFUSAL_ALREADY_LIVE, $this->shipments->findLiveByOrderId($orderId));
     }
 
     /** Design Q1 (§15.5): THE one rule for which order status gets a voucher. */
@@ -228,7 +256,7 @@ final class ShipmentService
         $this->journalState($shipment, ShipmentState::REQUESTING);
 
         return match ($shipment->state()) {
-            ShipmentState::CREATED => ShipmentResult::created($shipment, $this->recordTracking($shipment)),
+            ShipmentState::CREATED => ShipmentResult::created($shipment, $this->recordTracking($shipment, $staffId)),
             ShipmentState::FAILED => ShipmentResult::failed($shipment, (string) $shipment->errorCode()),
             default => ShipmentResult::unknown($shipment, (string) $shipment->errorCode()),
         };
@@ -240,12 +268,25 @@ final class ShipmentService
         $created = $outcome->shipment;
         $answer = [];
 
+        // SEC-5d: a waybill number the courier answers with is held to the ONE rule (TrackingNumber), the same as a number typed by staff. A number that is not one
+        // is a clear, recorded FAILURE of this attempt (closed code `tracking_number_invalid`): never an exception out of the transaction, never a shipment left `requesting`.
+        foreach ([$created->trackingNumber, ...array_values($outcome->parcelIds)] as $number) {
+            if (! TrackingNumber::isValid($number)) {
+                $shipment->markFailed(ShipmentError::TRACKING_NUMBER_INVALID, $at, $response, ShipmentEventSource::SYSTEM, $staffId);
+
+                return;
+            }
+        }
+
         foreach (array_values($outcome->parcelIds) as $index => $parcelId) {
             $answer[] = new CreatedParcel($index + 1, $parcelId, $parcelId);
         }
 
         try {
             $shipment->markCreated($created->externalId, $created->trackingNumber, $answer, $at, $response, ShipmentEventSource::SYSTEM, $staffId);
+        } catch (InvalidArgumentException) {
+            // An id of the courier that the shipment cannot hold: it created something we cannot match. Staff look at it (never an exception, never `requesting` for ever).
+            $shipment->markUnknown(ShipmentError::UNKNOWN_OUTCOME, $at, $response + ['note' => 'invalid_courier_answer'], ShipmentEventSource::SYSTEM, $staffId);
         } catch (InvalidShipmentTransitionException) {
             // The courier answered with another number of parcels than we asked for: it created something we cannot match. Staff look at it.
             $shipment->markUnknown(ShipmentError::UNKNOWN_OUTCOME, $at, $response + ['note' => 'parcel_count_mismatch'], ShipmentEventSource::SYSTEM, $staffId);
@@ -337,6 +378,15 @@ final class ShipmentService
             return ShipmentResult::of(ShipmentResult::STILL_UNKNOWN, $shipment, $code);
         }
 
+        // SEC-5d: the parcel ids become the shipment's tracking numbers: they are held to the same rule as every other number. One that is not leaves the shipment as it was.
+        foreach ($ids as $id) {
+            if (! TrackingNumber::isValid($id)) {
+                Log::info('Shipment lookup left the shipment unknown.', ['shipment_id' => $shipment->id(), 'carrier' => $shipment->carrierCode(), 'code' => ShipmentError::TRACKING_NUMBER_INVALID]);
+
+                return ShipmentResult::of(ShipmentResult::STILL_UNKNOWN, $shipment, ShipmentError::TRACKING_NUMBER_INVALID);
+            }
+        }
+
         $at = $this->now();
         $answer = [];
 
@@ -357,7 +407,7 @@ final class ShipmentService
 
         $this->journalState($shipment, ShipmentState::UNKNOWN);
 
-        return ShipmentResult::created($shipment, $this->recordTracking($shipment));
+        return ShipmentResult::created($shipment, $this->recordTracking($shipment, $staffId));
     }
 
     // ---- cancel -------------------------------------------------------------------------------------------------------------------------------
@@ -428,7 +478,7 @@ final class ShipmentService
 
                 $shipment->markCancelled($at, $staffId);
                 $this->shipments->save($shipment);
-                $this->clearTrackingOf($shipment, $at);
+                $this->clearTrackingOf($shipment, $at, $staffId);
                 AfterCommit::fire('shipment.cancelled', ShipmentSnapshot::of($shipment), HookEventContext::fromShipmentEvent($this->lastEvent($shipment)));
             });
             $this->journalState($shipment, $from);
@@ -578,11 +628,14 @@ final class ShipmentService
         return $outcome->responseSnapshot + ($outcome->courierCode !== null ? ['courier_code' => $outcome->courierCode] : []);
     }
 
-    /** The order's tracking number, through the one recorder. A refusal (the order moved on to a status that no longer takes it) never undoes the voucher. */
-    private function recordTracking(Shipment $shipment): bool
+    /**
+     * The order's tracking number, through the one recorder. A refusal (the order moved on to a status that no longer takes it, or the staff member who started this
+     * may not manage orders) never undoes the voucher. SEC-5d: the recorder checks the right of the staff member who STARTED the call: `$staffId`.
+     */
+    private function recordTracking(Shipment $shipment, ?int $staffId): bool
     {
         try {
-            $this->tracking->record($shipment->orderId(), $shipment->trackingNumber(), OrderTrackingRecorder::SOURCE_SHIPMENT_CREATED, $this->now(), (string) $shipment->id());
+            $this->tracking->record($shipment->orderId(), $shipment->trackingNumber(), OrderTrackingRecorder::SOURCE_SHIPMENT_CREATED, $this->now(), (string) $shipment->id(), $staffId);
 
             return true;
         } catch (TrackingRecordRefusedException) {
@@ -594,7 +647,7 @@ final class ShipmentService
      * COUR-3a.6: the cancelled voucher's number leaves the order, through the one recorder (history row + `order.tracking_recorded`). ONLY when the order's
      * current number is exactly this shipment's: a different number typed by hand is never wiped. Inside the cancel's own transaction, never inside a courier call.
      */
-    private function clearTrackingOf(Shipment $shipment, DateTimeImmutable $at): void
+    private function clearTrackingOf(Shipment $shipment, DateTimeImmutable $at, ?int $staffId): void
     {
         $number = $shipment->trackingNumber();
         $current = DB::table('orders')->where('id', $shipment->orderId())->value('tracking_number');
@@ -603,7 +656,13 @@ final class ShipmentService
             return;
         }
 
-        $this->tracking->record($shipment->orderId(), null, OrderTrackingRecorder::SOURCE_SHIPMENT_CANCELLED, $at, (string) $shipment->id());
+        try {
+            $this->tracking->record($shipment->orderId(), null, OrderTrackingRecorder::SOURCE_SHIPMENT_CANCELLED, $at, (string) $shipment->id(), $staffId);
+        } catch (TrackingRecordRefusedException $e) {
+            // SEC-5d: no acting staff member (or one without the right): the courier HAS cancelled, so the shipment still ends `cancelled`; only the order's number stays
+            // as it was, for staff to correct by hand. A closed code in the log, never the message.
+            Log::warning('Shipment cancel could not clear the order\'s tracking number.', ['shipment_id' => $shipment->id(), 'order_id' => $shipment->orderId(), 'reason' => $e->reason]);
+        }
     }
 
     /** `shipment.created` / `shipment.creation_failed`, queued for AFTER the outermost commit; ids and closed codes only (§15.13.3 R2, R6). */

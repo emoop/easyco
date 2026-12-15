@@ -4,6 +4,7 @@ spl_autoload_register(function (string $class): void {
     $prefixes = [
         'EasyCo\\Shipments\\Tests\\' => __DIR__.'/',
         'EasyCo\\Shipments\\' => __DIR__.'/../src/',
+        'EasyCo\\Shipping\\' => __DIR__.'/../../Shipping/src/',
     ];
 
     foreach ($prefixes as $prefix => $baseDir) {

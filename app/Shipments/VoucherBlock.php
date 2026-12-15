@@ -4,6 +4,7 @@ namespace App\Shipments;
 
 use App\Couriers\CourierDirectory;
 use App\Couriers\TrackingLinks;
+use App\Modules\ModulePanelSanitizer;
 use App\Services\PhoneNumbers;
 use App\Settings\StoreTimezone;
 use DateTimeImmutable;
@@ -35,6 +36,9 @@ final class VoucherBlock
     public const STATE_REQUESTING = 'requesting';
 
     public const STATE_REQUESTING_STALE = 'requesting_stale';
+
+    /** SEC-5d: the only keys of the block a module's panel receives: ids, the state, the closed facts of the create form and the PLACE the parcel goes to (no person's data). */
+    public const PANEL_KEYS = ['orderId', 'courier', 'courierName', 'state', 'attempt', 'showForm', 'sizes', 'collect', 'destination'];
 
     public function __construct(
         private readonly CourierDirectory $couriers,
@@ -134,7 +138,8 @@ final class VoucherBlock
     }
 
     /**
-     * Where the parcel goes, for a panel to SHOW: an office or locker (its name, its code, its address line) or an address line. No name of a person, no phone, no e-mail.
+     * Where the parcel goes, for a panel to SHOW: an office or locker (its name, its code and its address line: the PLACE'S, public) or, for a street-address order, only
+     * the kind `address`. SEC-5d: no name of a person, no phone, no e-mail and no delivery address of a person ever reaches a module's panel.
      *
      * @return array{kind: string, name: ?string, code: ?string, address: ?string}|null
      */
@@ -150,9 +155,7 @@ final class VoucherBlock
             return ['kind' => 'pickup_point', 'name' => $order->pickupPointName(), 'code' => $order->pickupPointReference(), 'address' => $order->pickupPointAddress()];
         }
 
-        $line = trim(implode(', ', array_filter([$order->addressLine1(), $order->addressLine2(), trim((string) $order->postalCode().' '.(string) $order->city())], static fn (?string $part): bool => $part !== null && $part !== '')));
-
-        return ['kind' => 'address', 'name' => null, 'code' => null, 'address' => $line === '' ? null : $line];
+        return ['kind' => 'address', 'name' => null, 'code' => null, 'address' => null];
     }
 
     private function stateOf(?Shipment $shipment): string
@@ -223,19 +226,36 @@ final class VoucherBlock
         $block = $this->forOrder($orderId, $storedCourier, $orderStatus) ?? [];
         $view = $block['panel'] ?? null;
 
-        return ['block' => $block, 'panelHtml' => is_string($view) ? $this->renderPanel($view, ['block' => $block, 'courier' => $block['courier']]) : null];
+        return ['block' => $block, 'panelHtml' => is_string($view) ? $this->renderPanel($view, ['block' => $this->panelData($block), 'courier' => $block['courier']]) : null];
+    }
+
+    /**
+     * SEC-5d: what a MODULE'S panel may read of the block: an allow-list, never the block itself. The recipient (name, phone), the sender profile, the shipment and the
+     * history stay in the core's own view. The final list is in module-api.md §8.
+     *
+     * @param  array<string, mixed>  $block
+     * @return array<string, mixed>
+     */
+    public function panelData(array $block): array
+    {
+        return array_intersect_key($block, array_flip(self::PANEL_KEYS));
     }
 
     /**
      * Draws a module's panel to HTML, or null when it fails: the order page never breaks because of a module's view (the size buttons are drawn instead; the
      * failure is logged). Called while no other view is rendering, so a throwing view has nothing half-drawn to leave behind.
      *
+     * SEC-5d: the HTML is printed unescaped by the page, so it is rebuilt through the panel profile of the core's sanitiser first (ModulePanelSanitizer: a form's
+     * fields bound to `voucherInput.*` survive; scripts, handlers, styles and every other binding do not). A panel whose HTML is nothing after it is no panel.
+     *
      * @param  array<string, mixed>  $data
      */
     public function renderPanel(string $view, array $data): ?string
     {
         try {
-            return view($view, $data)->render();
+            $html = ModulePanelSanitizer::clean(view($view, $data)->render());
+
+            return $html === '' ? null : $html;
         } catch (\Throwable $e) {
             report($e);
 

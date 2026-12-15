@@ -124,7 +124,8 @@ return [
         ],
         'refused' => [
             'status_not_allowed' => 'The waybill number cannot be changed while the order is «:status».',
-            'number_invalid' => 'The number must be 4 to 40 characters: Latin letters, digits and hyphens.',
+            'number_invalid' => 'The number must be 4 to 64 characters: Latin letters, digits and hyphens.',
+            'not_permitted' => 'You may not change the waybill number. Nothing was saved.',
             'order_not_found' => 'There is no order :id.',
         ],
         'action' => [
@@ -133,7 +134,7 @@ return [
             'heading' => 'Waybill for order :id',
             'description' => "The number from the courier's own profile. It is used for the tracking link. No shipment is created.",
             'field' => 'Waybill number',
-            'field_help' => '4 to 40 characters: Latin letters, digits and hyphens.',
+            'field_help' => '4 to 64 characters: Latin letters, digits and hyphens.',
             'submit' => 'Save the number',
             'done' => 'The waybill number was saved.',
             'unchanged' => 'That is already the waybill number.',

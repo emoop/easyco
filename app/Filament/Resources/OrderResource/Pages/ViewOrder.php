@@ -160,11 +160,22 @@ class ViewOrder extends ViewRecord
     {
         $this->authorizeVoucher();
 
-        $courier = $this->voucherCourier();
-        $blockData = $courier === null ? null : app(VoucherBlock::class)->forOrder((string) $this->record->id, $this->record->carrier_code, (string) $this->record->status);
+        // SEC-5d: a button on the page is not a lock. The call is allowed only where the page itself would show the create form: the block applies to THIS order
+        // (VoucherBlock::appliesTo: a street-address order only where a module opened it, ModulePoints::ADDRESS_ORDERS) AND the form is offered (`showForm`: the order is
+        // confirmed, nothing live on it). Anything else is refused with nothing written, whoever sent the request.
+        $blocks = app(VoucherBlock::class);
+        $id = (string) $this->record->id;
+        $courier = $blocks->appliesTo($this->record->carrier_code, $this->record->delivery_type, $id) ? $this->voucherCourier() : null;
+        $blockData = $courier === null ? null : $blocks->forOrder($id, $this->record->carrier_code, (string) $this->record->status);
 
         if ($courier === null || $blockData === null) {
             $this->voucherNotify(ShipmentResult::refused(ShipmentResult::REFUSAL_COURIER_NOT_READY));
+
+            return;
+        }
+
+        if (! $blockData['showForm'] && $blockData['why'] !== 'sender_missing') {
+            $this->voucherNotify(ShipmentResult::refused($blockData['why'] === null ? ShipmentResult::REFUSAL_ALREADY_LIVE : ShipmentResult::REFUSAL_ORDER_NOT_CONFIRMED));
 
             return;
         }
