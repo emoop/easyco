@@ -38,6 +38,13 @@ return [
         'permission_too_strong' => 'A role can only contain permissions you have yourself. Nothing was saved.',
         'permission_unknown' => 'One of the chosen permissions does not exist. Nothing was saved.',
         'system_role' => 'A system role cannot be changed. Nothing was saved.',
+
+        // STAFF-2: the own-password change
+        'no_actor' => 'You are not signed in as an active staff member. Nothing was saved.',
+        'wrong_current_password' => 'The current password is not correct.',
+        'too_many_attempts' => 'Too many wrong attempts. Try again later.',
+        'password_unchanged' => 'The new password must differ from the current one.',
+        'password_policy' => 'The new password does not meet the rules.',
     ],
 
 ];

@@ -78,6 +78,8 @@ class AdminPanelProvider extends PanelProvider
             // StaffModel, not a `web`-guard User, the identity Filament's
             // own login page resolves against.
             ->authGuard('staff')
+            // STAFF-2: «Моят профил» (the user menu links to it): every active staff member, their own password only
+            ->profile(\App\Filament\Pages\MyProfile::class, isSimple: false)
             ->login(\App\Filament\Pages\Auth\AdminLogin::class)
             ->colors([
                 'primary' => Color::Amber,

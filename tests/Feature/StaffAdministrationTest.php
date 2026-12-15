@@ -27,7 +27,7 @@ use Tests\TestCase;
  * there, whatever a form offers) and, where the form has a say, on the pages.
  *
  *  1. never a stronger role than one's own;  2. not one's own role, not deactivating oneself;  3. never zero ACTIVE administrators.
- * The lock of rule 3 is in StaffAdministrationLockTwoConnectionTest (MySQL).
+ * The lock of rule 3 is in StaffAdministratorLockRaceTest (MySQL).
  */
 class StaffAdministrationTest extends TestCase
 {

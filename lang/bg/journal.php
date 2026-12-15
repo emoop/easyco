@@ -11,6 +11,30 @@ return [
     'entities' => [
         'promotion' => 'Промокод',
         'price_list' => 'Ценови лист',
+        'staff' => 'Служител',
+        'role' => 'Роля',
+    ],
+
+    // STAFF-2: the field names and values of the staff and role entries
+    'fields' => [
+        'staff' => [
+            'role' => 'Роля',
+            'password' => 'Парола',
+            'state' => 'Състояние',
+        ],
+        'role' => [
+            'name' => 'Име',
+            'permissions' => 'Права',
+            'permissions_added' => 'Добавени права',
+            'permissions_removed' => 'Премахнати права',
+        ],
+    ],
+
+    'values' => [
+        'changed_by_self' => 'сменена от самия служител',
+        'changed_by_other' => 'зададена от друг служител',
+        'active' => 'активен',
+        'inactive' => 'неактивен',
     ],
 
     'columns' => [
