@@ -378,10 +378,20 @@ class MediaResource extends Resource
             'asset' => $asset,
             'state' => $state,
             'preview' => static::previewUrl($asset, 'medium'),
-            'copyUrl' => $state === 'ready' && static::variantPath($asset, 'large') !== null ? static::previewUrl($asset, 'large') : null,
+            'copyUrl' => static::copyUrl($asset, $state),
             'uploader' => $uploader,
             'usages' => (new MediaUsageRegistry)->usagesOf((int) $asset->id),
         ];
+    }
+
+    /** The address the details copy: the LARGE variant of a ready picture, the stored file itself for a video (it has no variants), else null (the button stays off). */
+    private static function copyUrl(MediaAssetModel $asset, string $state): ?string
+    {
+        if ($state === 'video') {
+            return app(MediaStorageAdapter::class)->url((string) $asset->disk, (string) $asset->path);
+        }
+
+        return $state === 'ready' && static::variantPath($asset, 'large') !== null ? static::previewUrl($asset, 'large') : null;
     }
 
     /** The alt text of an asset, for someone who may use the page (the work is MediaAltText, shared with the media picker). */

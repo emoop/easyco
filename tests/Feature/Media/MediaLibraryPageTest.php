@@ -317,6 +317,29 @@ class MediaLibraryPageTest extends TestCase
         $this->assertStringContainsString('Файлът още не е готов.', $html);
     }
 
+    public function test_a_video_can_be_copied_by_the_address_of_its_stored_file(): void
+    {
+        $this->actingAsStaff('Administrator');
+        $video = $this->asset(['type' => 'video', 'path' => 'uploads/2026/10/clip.mp4', 'variants' => null, 'mime' => 'video/mp4', 'original_name' => 'clip.mp4', 'width' => null, 'height' => null]);
+
+        $html = $this->detailsHtml($video);
+
+        $this->assertDoesNotMatchRegularExpression('/<button[^>]*class="ml-btn"[^>]*disabled/s', $html);
+        $this->assertStringNotContainsString('Файлът още не е готов.', $html);
+        $this->assertStringContainsString(str_replace('/', '\/', Storage::disk('public')->url('uploads/2026/10/clip.mp4')), $html);
+    }
+
+    public function test_a_video_that_is_missing_from_the_disk_is_not_copyable(): void
+    {
+        $this->actingAsStaff('Administrator');
+        $video = $this->asset(['type' => 'video', 'path' => 'uploads/2026/10/gone.mp4', 'variants' => null, 'mime' => 'video/mp4', 'missing_at' => now()]);
+
+        $html = $this->detailsHtml($video);
+
+        $this->assertMatchesRegularExpression('/<button[^>]*class="ml-btn"[^>]*disabled/s', $html);
+        $this->assertStringContainsString('Файлът още не е готов.', $html);
+    }
+
     public function test_the_alt_text_is_saved_trimmed_through_the_domain_and_logged_without_the_text(): void
     {
         $this->activityLogOn();
