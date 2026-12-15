@@ -12,14 +12,33 @@ independent composer packages under packages/EasyCo/{DomainName}/, each
 with its own composer.json, src/, tests/, database/migrations/, wired
 into the main app via Laravel path repositories and a
 {Domain}ServiceProvider. Rebuilt from a clean Laravel install after an
-earlier Bagisto-based attempt — see README.md's "Architecture note."
+earlier Bagisto-based attempt — see README.md's "What it is." The app layer
+(app/: admin, storefront, API, checkout, mail, console) joins the packages;
+packages/EasyCo/documents/architecture-map.md is the one-page map of layers,
+packages, doors and flows (it changes in the same commit as a door, package
+or layer rule).
 
-Domains so far: Pricing (Money/Currency/Price, PriceResolver contract,
-DefaultCurrency), Catalog (Product/Variation aggregate, SIMPLE/VARIABLE
-model), Extensibility (WordPress-style Hook actions/filters), Operational
-Sales (Client/Transaction/SaleLine/InstallmentPlan — domain layer done,
-persistence in progress). Read each domain's
-packages/EasyCo/documents/{domain}-domain-design.md before working in it.
+Domains (packages/EasyCo/*), one line each:
+- Pricing: Money/Currency/Price, DefaultCurrency, price lists and resolution, product costs.
+- Catalog: Product/Variation aggregate (SIMPLE/VARIABLE), attributes, brands, categories, tags, seasons, collections, templates, measurements.
+- Media: images and videos, the processing pipeline, the upload type check.
+- Inventory: one stock quantity per variation.
+- Cart: guest and account carts, expiry, the checkout claim.
+- Promotions: discount codes, eligibility scopes, redemptions.
+- Order: the web order envelope and its address snapshot.
+- OperationalSales: the sale ledger (Client/Transaction/SaleLine/InstallmentPlan).
+- Payment: payments, refunds, receipts, payment adapters.
+- Account: customer accounts, password policy, account tokens.
+- Address: delivery addresses (street or pick-up point).
+- Staff: staff, roles, the Permission vocabulary.
+- Shipping: zones, classes, methods, rates, pick-up points, settlements, carrier contracts.
+- Shipments: waybills (shipment, parcels, events).
+- CourierBoxNow / CourierEcont / CourierSpeedy: one courier adapter each, on Shipping.
+- Extensibility: WordPress-style Hook actions/filters.
+- Modules: module manifest, registry, gate, licence (paid modules, module-api.md).
+
+Read each domain's packages/EasyCo/documents/{domain}-domain-design.md
+(where one exists) before working in it.
 
 ## Hard architectural rules (read the reasoning in the domain docs before deviating)
 
@@ -142,11 +161,16 @@ packages/EasyCo/documents/{domain}-domain-design.md before working in it.
 - Migrations, new columns, new unique constraints: run them against the
   real dev database and confirm (e.g. SHOW CREATE TABLE), don't just
   trust that the migration file "looks right."
-- **A persistent queue worker (`easyco-queue-worker`, an NSSM Windows
-  service) boots the app once and keeps running that same booted
-  state.** After changing any queued job class (ProcessMediaAssetJob
-  today, any future one), run `php artisan queue:restart` (or restart
-  the service directly) before considering the change live —
+- **A persistent queue worker boots the app once and keeps running that
+  same booted state.** On the owner's Windows machine it is
+  `easyco-queue-worker` (an NSSM service); in the Docker stack it is
+  the `queue` container (same image as `app`, restarted by a deploy,
+  and it exits by itself after `--max-time=3600`). After changing any
+  queued job class (ProcessMediaAssetJob today, any future one), run
+  `php artisan queue:restart` (every worker that shares the app's cache
+  exits after its current job; the NSSM service and the container,
+  `restart: unless-stopped`, start it again), or restart the service /
+  container directly, before considering the change live —
   otherwise the running worker keeps executing the OLD code against
   real uploads even though the test suite and the source file both
   show the fix. State explicitly in the task report that this was
@@ -187,49 +211,31 @@ packages/EasyCo/documents/{domain}-domain-design.md before working in it.
 
 ## Deferred, tracked (don't rebuild speculatively, don't lose track)
 
-- Pricing persistence: PriceList/PriceListScope/PriceListItem domain
-  layer implemented (see pricing-persistence-domain-design.md). Still
-  deferred: EloquentPriceResolver + migrations (replacing
-  InMemoryPriceResolver), the two reserved system PriceLists' seeding
-  mechanism, and the price-list health-check report — §8 items 2-4.
-- VariationRepository details / SKU & Barcode generators (as Hook
-  listeners, per catalog-domain-design.md and vertical-slice-notes.md §6).
+Only what is still open; each item names where it is tracked.
+
 - Commerce Knowledge Layer — concept only, see
   commerce-knowledge-layer-concept.md.
-- i18n / localization strategy — not yet started, explicitly deferred by
-  the project owner.
-- Admin UI (Filament/Livewire likely) — see
-  performance-and-channel-strategy.md's explicit warning: must go through
-  the domain layer, never raw Eloquent writes from admin resources.
-- Cart domain, including abandoned-cart recovery via a `cart.abandoned`
-  Hook — see cart-abandoned-recovery-note.md (also flags a Pricing-owned
-  single-use discount-code generation need, triggered by Cart, not owned
-  by Cart).
-- Checkout orchestration — performance/reliability risk where every
-  domain converges at once; needs a dedicated orchestration layer, async
-  non-blocking side effects, and explicit external-API timeouts — see
-  checkout-orchestration-performance-note.md.
+- Abandoned-cart recovery via a `cart.abandoned` Hook (also flags a
+  Pricing-owned single-use discount-code generation need, triggered by
+  Cart, not owned by Cart) — see cart-abandoned-recovery-note.md.
+- Barcode generation as a Hook listener on `catalog.variation.barcode`
+  (the filter is applied, no listener is registered; the SKU listeners
+  exist) and the scanner-driven bulk-entry UX — see
+  barcode-bulk-entry-ux-note.md and catalog-domain-design.md.
 - Embedded AI setup/config assistant — must route every suggested
   action through the domain layer like any other caller, never raw
-  Eloquent; suggest-then-confirm only — see
-  embedded-ai-assistant-note.md.
+  Eloquent; suggest-then-confirm only — see embedded-ai-assistant-note.md.
 - Product/Brand slider widget (dynamic, Catalog/Pricing-backed, distinct
-  from the static Hero Slider) — see
-  product-brand-slider-widget-note.md.
-- Barcode bulk-entry UX (scanner-driven, admin UI) — distinct from the
-  catalog.variation.barcode generation Hook — see
-  barcode-bulk-entry-ux-note.md.
-- Production hardening/deployment pass: rate limiting and bot-scanning
-  mitigation at the infrastructure layer — see
-  server-stability-observations.md.
-  Also see bot-traffic-and-rate-limiting-note.md — must be reconciled.
-- Media cleanup: an Admin UI for finding/bulk-deleting orphaned
-  MediaAsset rows, plus an idea (not a decision) for SEO-driven variant
-  pruning on archived products — see
-  media-cleanup-and-storage-optimization-note.md.
+  from the static Hero Slider) — see product-brand-slider-widget-note.md.
+- Media: an idea (not a decision) for SEO-driven variant pruning on
+  archived products — see media-cleanup-and-storage-optimization-note.md §2.
 - Product archival strategy (Catalog domain): two distinct out-of-stock
   archival modes ("Sold Out" page vs. redirect-to-category) — see
   product-archival-strategy-note.md.
+- Notes written before the deployment and security work, to be read
+  against what is built now (docker/, deploy-docker.md,
+  validation-architecture.md) before acting on them:
+  server-stability-observations.md, bot-traffic-and-rate-limiting-note.md.
 
 ## Do not touch without explicit instruction
 
