@@ -19,8 +19,6 @@ use Tests\Support\Shipping\FakeRateProvider;
 use Tests\Support\Shipping\Fakes;
 use Tests\TestCase;
 
-require_once __DIR__.'/../Support/Shipping/FakeCarrier.php';
-
 /**
  * Shipping stage 5g-2b (shipping-domain-design.md 9.3.5, 9.3.4): the free-shipping hint knows the KINDS it is free for, and the
  * `shipping.quotes` filter runs once per kind with `destination_kind` in its context. Everything over HTTP, like the storefront.

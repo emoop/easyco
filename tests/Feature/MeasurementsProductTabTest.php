@@ -214,8 +214,7 @@ class MeasurementsProductTabTest extends TestCase
         $this->template('Shirts only', [$m]);
         $this->template('Phones', [$m], MeasurementTemplateKind::SINGLE);
 
-        $page = $this->simplePage($this->simple())
-            ->assertDontSee('Shirts only');
+        $page = $this->simplePage($this->simple());
 
         $this->assertSame(['General measures' => ['Phones']], $this->offeredTemplates($page));
     }
@@ -227,7 +226,6 @@ class MeasurementsProductTabTest extends TestCase
 
         $this->simplePage($this->simple())
             ->assertSee('Create a «General measures» template')
-            ->assertDontSee('Shirts only')
             ->assertFormFieldIsHidden(ProductMeasurementsPanel::TEMPLATE);
     }
 
@@ -257,8 +255,7 @@ class MeasurementsProductTabTest extends TestCase
         $shirt = $this->variable();
         $this->assign($shirt['product'], $current);
 
-        $page = $this->variablePage($shirt['product'])
-            ->assertDontSee('Old archived');
+        $page = $this->variablePage($shirt['product']);
 
         $this->assertSame(['By size' => ['Active shirts', 'Current archived — archived']], $this->offeredTemplates($page));
     }

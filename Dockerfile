@@ -4,7 +4,7 @@
 # Nothing here is specific to one site: everything site-specific arrives through environment variables.
 
 ARG PHP_VERSION=8.3
-ARG NODE_VERSION=22
+ARG NODE_VERSION=24
 
 # ---- 1. composer vendor (no dev packages, no scripts) ---------------------------------------------------------------------------------
 FROM composer:2 AS vendor

@@ -28,8 +28,9 @@ use Tests\Support\TestDatabase;
  * in play) and pinned into DB_DATABASE before the container is built, so
  * that even a mistake in a production-environment test cannot reach
  * development data. The class that uses it
- * (SandboxRoutesProductionTest) runs no migrations and queries nothing —
- * this is belt and braces on top of that.
+ * (SandboxRoutesProductionTest) runs no migrations and writes nothing; it
+ * only READS (its requests select from site_settings and the categories),
+ * so the pin is what keeps those reads off the dev database.
  *
  * THE PINNED NAME IS NEVER HARDCODED, deliberately: whatever .env.testing
  * (or a real process-level DB_DATABASE — Dotenv is immutable, so that one
@@ -82,6 +83,8 @@ final class SandboxTestEnvironment
 
         self::set('APP_ENV', 'production');
         self::set('DB_DATABASE', $testDatabase);
+        // a DB_URL of .env would override DB_DATABASE: pinned too, to the test run's own URL or to none
+        self::set('DB_URL', TestDatabase::configuredTestUrl() ?? '');
     }
 
     /** What the last forceProductionEnvironment() pinned: the database the production application must be on. */

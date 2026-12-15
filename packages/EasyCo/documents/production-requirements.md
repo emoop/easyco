@@ -33,7 +33,8 @@ VPS you administer yourself.
   queued job code, the worker needs `php artisan queue:restart` (or an
   equivalent reload) — it silently keeps running the old code
   otherwise.
-- **Node.js 20.19+ or 22.12+, for the build step only.** `npm run
+- **Node.js 24, for the build step only** (the version CI and the Docker
+  build use; Vite 8 itself needs 20.19+ or 22.12+). `npm run
   build` compiles static assets at deploy time; no Node process needs
   to stay running on the server afterward.
 

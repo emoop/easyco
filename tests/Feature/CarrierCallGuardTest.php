@@ -18,8 +18,6 @@ use Tests\Support\Shipping\Fakes;
 use Tests\Support\Shipping\FakeShipmentGateway;
 use Tests\TestCase;
 
-require_once __DIR__.'/../Support/Shipping/FakeCarrier.php';
-
 /**
  * Shipping stage 3c (shipping-domain-design.md §6, failure tolerance): a rate call never throws into the caller; an exception, an overrun, an
  * invalid answer and a configuration fault each become an explicit "unavailable"

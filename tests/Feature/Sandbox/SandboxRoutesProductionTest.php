@@ -14,9 +14,11 @@ use Tests\TestCase;
  * a production application, because the condition being tested IS
  * "app()->isProduction()". See SandboxTestEnvironment for why APP_ENV and
  * DB_DATABASE are set before the container is built, and why restoring
- * them in tearDown() is mandatory. No RefreshDatabase and no database
- * access here — the point is the router's table, and a test that cannot
- * touch the database cannot damage the wrong one.
+ * them in tearDown() is mandatory. No RefreshDatabase, no migrations and
+ * no write: the point is the router's table. The requests of the second
+ * test still READ the pinned test database (the middleware reads
+ * site_settings and the categories: 5 select queries, measured), which is
+ * why DB_DATABASE is pinned before the container is built.
  *
  * WHAT THIS PROVES, PRECISELY: with EASYCO_SANDBOX=true, the application
  * boots, config('sandbox.enabled') is genuinely true (asserted, not

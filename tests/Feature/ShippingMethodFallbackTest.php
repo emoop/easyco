@@ -27,8 +27,6 @@ use Tests\Concerns\BuildsShippingZones;
 use Tests\Support\Shipping\FakeRateProvider;
 use Tests\TestCase;
 
-require_once __DIR__.'/../Support/Shipping/FakeCarrier.php';
-
 /**
  * MOD-4 / X5: the fallback price of a CARRIER method (`shipping_methods.fallback_minor`) through the entity, the writer, the copier and the admin form, and the
  * form's slot for module fields. The use of the fallback by the quote pipeline is in ShippingQuoteServiceTest.

@@ -46,8 +46,6 @@ use Tests\Support\Shipping\FakeRateProvider;
 use Tests\Support\Shipping\Fakes;
 use Tests\TestCase;
 
-require_once __DIR__.'/../Support/Shipping/FakeCarrier.php';
-
 /**
  * Shipping stage 3d part 2 (shipping-domain-design.md §6.8): POST /api/shipping/quote,
  * the `shipping.quotes` merchant filter, the rate limiter and the handle's service code —

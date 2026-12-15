@@ -45,7 +45,7 @@ final class ProcessIsolation
     {
         $database = TestDatabase::configuredTestDatabase($root.'/.env.testing');
 
-        TestDatabase::assertSafe($database, TestDatabase::developmentDatabase($root.'/.env'));
+        TestDatabase::assertSafe($database, TestDatabase::developmentDatabase($root.'/.env'), TestDatabase::configuredTestUrl($root.'/.env.testing'));
 
         self::set('DB_DATABASE', $database);
     }

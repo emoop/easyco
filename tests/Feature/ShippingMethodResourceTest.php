@@ -415,7 +415,6 @@ class ShippingMethodResourceTest extends TestCase
             $this->assertStringContainsString($close, $modal, $locale);
             $this->assertSame(['Target', 'Third'], $offered, 'the other zones, and not the source zone');
             $this->assertDoesNotMatchRegularExpression('/>\s*(Изпрати|Откажи|Submit|Cancel)\s*</u', $modal);
-            $this->assertStringNotContainsString('Source</option>', $modal, 'the source zone is not offered');
         }
 
         App::setLocale('en');

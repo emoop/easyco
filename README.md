@@ -25,7 +25,7 @@ For local work without Docker:
 
 - **PHP `^8.3`** with the extensions `intl`, `mbstring`, `gd`, `exif` and `bcmath` (plus `pdo_mysql`, `zip`, `fileinfo`, `curl`, `sodium` as in the CI image). Source: `composer.json` (`php`, `ext-intl`, `ext-mbstring`), `.github/workflows/tests.yml` (PHP 8.3 and the extension list), `Dockerfile` (`PHP_VERSION=8.3`).
 - **MySQL 8.4.** The app and the test suite rely on row locks and DB constraints, so SQLite is not supported. Source: `.github/workflows/tests.yml` (`mysql:8.4`), `docker-compose.yml`.
-- **Node 24** and npm, for the Vite build. Source: `.github/workflows/tests.yml` (`node-version: '24'`).
+- **Node 24** and npm, for the Vite build. Source: `.github/workflows/tests.yml` (`node-version: '24'`); the `Dockerfile` builds the assets with the same version (`NODE_VERSION=24`).
 - **Composer 2.**
 - **Docker** (Compose v2) only for the server stack or to try it locally.
 
