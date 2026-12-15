@@ -148,7 +148,9 @@ class VoucherLabelRouteTest extends TestCase
     {
         $this->actAsPanelAdministrator();
         $orderId = $this->order();
-        $this->shipment($orderId, 'created', 'AB 12"/..;\\x-9_z');
+        $this->shipment($orderId, 'created', '1234567890');
+        // SEC-5d: a number like this can no longer be stored through the aggregate; a row that already holds one (written before the rule) must still print with a safe name
+        DB::table('shipments')->where('order_id', $orderId)->update(['tracking_number' => 'AB 12"/..;\\x-9_z']);
         $this->gateway->answerLabel($this->pdf("%PDF-1.4\nbody"));
         $before = $this->snapshot($orderId);
 

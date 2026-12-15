@@ -58,7 +58,7 @@ final class ShipmentTest extends TestCase
     /** @return list<CreatedParcel> */
     private function answer(int $parcels = 1): array
     {
-        return array_map(static fn (int $i): CreatedParcel => new CreatedParcel($i, 'P'.$i, 'T'.$i), range(1, $parcels));
+        return array_map(static fn (int $i): CreatedParcel => new CreatedParcel($i, 'P'.$i, 'TRK'.$i), range(1, $parcels));
     }
 
     /** Walks a new shipment to a state by LEGAL moves only. */
@@ -70,7 +70,7 @@ final class ShipmentTest extends TestCase
             case ShipmentState::REQUESTING:
                 break;
             case ShipmentState::CREATED:
-                $shipment->markCreated('D1', 'T1', $this->answer(), $this->at());
+                $shipment->markCreated('D1', 'TRK1', $this->answer(), $this->at());
                 break;
             case ShipmentState::FAILED:
                 $shipment->markFailed('rejected', $this->at());
@@ -79,11 +79,11 @@ final class ShipmentTest extends TestCase
                 $shipment->markUnknown('timeout', $this->at());
                 break;
             case ShipmentState::CANCEL_REQUESTED:
-                $shipment->markCreated('D1', 'T1', $this->answer(), $this->at());
+                $shipment->markCreated('D1', 'TRK1', $this->answer(), $this->at());
                 $shipment->requestCancel($this->at(), 7);
                 break;
             case ShipmentState::CANCELLED:
-                $shipment->markCreated('D1', 'T1', $this->answer(), $this->at());
+                $shipment->markCreated('D1', 'TRK1', $this->answer(), $this->at());
                 $shipment->requestCancel($this->at(), 7);
                 $shipment->markCancelled($this->at(), 7);
                 break;
@@ -95,10 +95,10 @@ final class ShipmentTest extends TestCase
     private function apply(Shipment $shipment, string $move): void
     {
         match ($move) {
-            'markCreated' => $shipment->markCreated('D2', 'T2', $this->answer(), $this->at('2026-11-30 11:00:00')),
+            'markCreated' => $shipment->markCreated('D2', 'TRK2', $this->answer(), $this->at('2026-11-30 11:00:00')),
             'markFailed' => $shipment->markFailed('rejected', $this->at('2026-11-30 11:00:00')),
             'markUnknown' => $shipment->markUnknown('timeout', $this->at('2026-11-30 11:00:00')),
-            'resolveCreated' => $shipment->resolveCreated('D2', 'T2', $this->answer(), $this->at('2026-11-30 11:00:00'), 9),
+            'resolveCreated' => $shipment->resolveCreated('D2', 'TRK2', $this->answer(), $this->at('2026-11-30 11:00:00'), 9),
             'resolveNotCreated' => $shipment->resolveNotCreated($this->at('2026-11-30 11:00:00'), 9),
             'requestCancel' => $shipment->requestCancel($this->at('2026-11-30 11:00:00'), 9),
             'markCancelled' => $shipment->markCancelled($this->at('2026-11-30 11:00:00'), 9),
@@ -147,12 +147,12 @@ final class ShipmentTest extends TestCase
     public function test_the_destination_states_of_the_allowed_moves(): void
     {
         $created = $this->inState(ShipmentState::REQUESTING);
-        $created->markCreated('D1', 'T1', $this->answer(), $this->at());
+        $created->markCreated('D1', 'TRK1', $this->answer(), $this->at());
         $this->assertSame(ShipmentState::CREATED, $created->state());
 
         $unknown = $this->inState(ShipmentState::UNKNOWN);
         $resolved = clone $unknown;
-        $unknown->resolveCreated('D1', 'T1', $this->answer(), $this->at(), 9);
+        $unknown->resolveCreated('D1', 'TRK1', $this->answer(), $this->at(), 9);
         $resolved->resolveNotCreated($this->at(), 9);
         $this->assertSame(ShipmentState::CREATED, $unknown->state(), 'unknown -> created (resolved)');
         $this->assertSame(ShipmentState::FAILED, $resolved->state(), 'unknown -> failed (resolved)');
@@ -208,10 +208,10 @@ final class ShipmentTest extends TestCase
         $shipment = $this->inState(ShipmentState::UNKNOWN);
         $this->assertSame('timeout', $shipment->errorCode());
 
-        $shipment->resolveCreated('D9', 'T9', $this->answer(), $this->at(), 9);
+        $shipment->resolveCreated('D9', 'TRK9', $this->answer(), $this->at(), 9);
 
         $this->assertSame('D9', $shipment->externalId());
-        $this->assertSame('T9', $shipment->trackingNumber());
+        $this->assertSame('TRK9', $shipment->trackingNumber());
         $this->assertSame('P1', $shipment->parcels()[0]->externalParcelId);
         $this->assertNull($shipment->errorCode());
     }
@@ -233,7 +233,7 @@ final class ShipmentTest extends TestCase
 
         foreach ([[], $this->answer(1), [...$this->answer(2), new CreatedParcel(3, 'P3')], [new CreatedParcel(1, 'A'), new CreatedParcel(1, 'B')]] as $bad) {
             try {
-                $shipment->markCreated('D1', 'T1', $bad, $this->at());
+                $shipment->markCreated('D1', 'TRK1', $bad, $this->at());
                 $this->fail('a mismatching answer should be refused');
             } catch (InvalidShipmentTransitionException $e) {
                 $this->assertSame(InvalidShipmentTransitionException::PARCELS_MISMATCH, $e->reason);

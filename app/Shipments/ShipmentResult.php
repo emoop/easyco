@@ -68,6 +68,18 @@ final class ShipmentResult
     /** module_api 1.3: a value of a module's own panel (`voucherInput.*`) is not valid. Neutral: it names no courier and no field. */
     public const REFUSAL_BAD_INPUT = 'bad_input';
 
+    /**
+     * SEC-5d (ShipmentDraftVerifier): a draft a module's assembler returned says something the core knows otherwise. Each is a refusal BEFORE any lock, row or call; the
+     * module's draft never decides these facts, the core's own reading of the order does.
+     */
+    public const REFUSAL_DRAFT_ORDER_MISMATCH = 'draft_order_mismatch';
+
+    public const REFUSAL_DRAFT_CARRIER_MISMATCH = 'draft_carrier_mismatch';
+
+    public const REFUSAL_DRAFT_COD_MISMATCH = 'draft_cod_mismatch';
+
+    public const REFUSAL_DRAFT_PHONE_MISMATCH = 'draft_phone_mismatch';
+
     /** The order already has a live shipment (the database guard, `live_key`): `shipment` is that one. */
     public const REFUSAL_ALREADY_LIVE = 'already_live';
 

@@ -119,6 +119,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(\EasyCo\Shipping\Contracts\CourierHttp::class, \App\Couriers\AllowlistedCourierHttp::class);
         // MOD-1: the on/off switch of an installed module lives in the site settings; MOD-2: its licence key too (encrypted)
         $this->app->bind(\EasyCo\Modules\ModuleSettings::class, \App\Modules\SiteModuleSettings::class);
+        // SEC-5d: the permission names a module manifest may use for its pages are the Staff domain's own
+        $this->app->bind(\EasyCo\Modules\PermissionVocabulary::class, \App\Modules\StaffPermissionVocabulary::class);
         $this->app->bind(\EasyCo\Modules\LicenceStore::class, \App\Modules\SiteLicenceStore::class);
         // COUR-3a.3: the encrypted token cache and the small cache of non-secret courier reads (the gateway itself is wired in 3a.4)
         $this->app->bind(\EasyCo\Shipping\Contracts\TokenStore::class, \App\Couriers\EncryptedTokenStore::class);
@@ -193,5 +195,8 @@ class AppServiceProvider extends ServiceProvider
 
         // COUR-3a.6: a refused (cancelled) order that was `confirmed` with a live voucher cancels the voucher after the commit
         \App\Shipments\VoucherAutoCancel::register();
+
+        // SEC-5d: the core's gate around every page a module registers (default: MODULES_MANAGE; the page's own canAccess() can only narrow it)
+        \App\Modules\ModulePageGate::register();
     }
 }

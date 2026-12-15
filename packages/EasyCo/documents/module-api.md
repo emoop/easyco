@@ -1,6 +1,6 @@
 # Module API
 
-*(MOD-1, extended in MOD-2 (1.1), MOD-4 (1.2), MOD-7a (1.3) and MOD-7b (1.4); the design is `paid-modules-design.md` §1.3, §4.4. This file is generic: it names no module.)*
+*(MOD-1, extended in MOD-2 (1.1), MOD-4 (1.2), MOD-7a (1.3), MOD-7b (1.4) and SEC-5d (1.5, the boundary: §8); the design is `paid-modules-design.md` §1.3, §4.4. This file is generic: it names no module.)*
 
 A **module** is a composer package of type `easyco-module` that plugs into the core through a manifest (`EasyCo\Modules\ModuleManifest`). This file lists **every class a module may rely on**. Anything not listed here is **private to the core**, whatever its visibility: it may change or disappear in any release, and a module that uses it has no claim.
 
@@ -11,7 +11,7 @@ The core states its module API version in `config/easyco.php`:
 | Key | Meaning |
 |---|---|
 | `version` | the core's own release (`1.0.0`) |
-| `module_api` | the version of **this file** (`1.4`) |
+| `module_api` | the version of **this file** (`1.5`) |
 
 A module's manifest says which range of `module_api` it works with (`requiresModuleApi()`: `^1.0`, `~1.2` or an exact `1.0`). At boot the core registers the module only when the range fits; otherwise the module is **incompatible** and nothing of it is registered (one log line; the «Модули» page, MOD-3, says why).
 
@@ -29,7 +29,7 @@ Rules that follow:
 2. `module_api` is raised in the **same change** that alters the list: minor for an addition, major for a break. A change to a listed class without a change of `module_api` is a bug.
 3. The core's tests read the list below and fail when a listed class or method disappears (`tests/Feature/Modules/ModuleApiListTest.php`). Removing a line from the list is a **major** step too: it must raise `module_api` to the next major.
 4. A module never calls into a class that is not listed, never reads a table of the core directly, and never touches a core view.
-5. A module reaches the core through: the classes below, the container keys of the carrier registry (`CarrierRegistration::*Key()`), hooks (`HookRegistry`), site settings through the module's own keys (`modules.<code>.*`), and its own tables (prefix chosen by the module).
+5. A module reaches the core through: the classes below, the container keys of the carrier registry (`CarrierRegistration::*Key()`), hooks (`HookRegistry`), site settings through `ModuleSettings` (**only** the module's own keys, `modules.<code>.*`; the core's settings are read through `SiteSettingsReader`, read only), and its own tables (prefix chosen by the module). A module never writes a core setting.
 6. A module follows [validation-architecture.md](validation-architecture.md): for every value, decision and state change that has an owner there (§3) it calls that owner and never writes the check again; the core checks what a module returns anyway (§5 there).
 
 ## 3. The list
@@ -287,12 +287,7 @@ App\Shipments\ShipmentResult::REFUSAL_PHONE_INVALID
 App\Shipments\ShipmentResult::REFUSAL_COD_STATE_UNCLEAR
 App\Shipments\ShipmentResult::REFUSAL_ORDER_INCOMPLETE
 App\Shipments\ShipmentResult::REFUSAL_BAD_INPUT
-# a module's own settings, the admin journal, the pickup-point lists, the permission of module pages
-App\Settings\Contracts\SiteSettingsRepository
-App\Settings\Contracts\SiteSettingsRepository::get
-App\Settings\Contracts\SiteSettingsRepository::getMany
-App\Settings\Contracts\SiteSettingsRepository::set
-App\Settings\Contracts\SiteSettingsRepository::forget
+# the admin journal, the pickup-point lists, the permission of module pages (the settings: see 1.5 below)
 App\Services\ActivityLogger
 App\Services\ActivityLogger::logFieldChanged
 App\Couriers\PickupPointLists
@@ -303,6 +298,35 @@ App\Modules\ModuleAccess
 App\Modules\ModuleAccess::canManage
 # --- 1.4 (MOD-7b): an assembler that also builds address waybills ---
 EasyCo\Modules\ModulePoints::ADDRESS_ORDERS
+
+# --- 1.5 (SEC-5d): the module boundary. SiteSettingsRepository is NO LONGER in this list (§8) ---
+# settings: a module's own keys, written through ModuleSettings; the core's settings, read through the read-only reader
+EasyCo\Modules\ModuleSettings::get
+EasyCo\Modules\ModuleSettings::set
+EasyCo\Modules\ModuleSettings::forget
+EasyCo\Modules\ModuleSettingRefused
+EasyCo\Modules\ModuleSettingRefused::NOT_OWN_KEY
+EasyCo\Modules\ModuleSettingRefused::RESERVED
+EasyCo\Modules\ModuleSettingRefused::BAD_KEY
+App\Settings\Contracts\SiteSettingsReader
+App\Settings\Contracts\SiteSettingsReader::get
+App\Settings\Contracts\SiteSettingsReader::getMany
+# the permission the module's pages need, when it is not «Модули»
+EasyCo\Modules\ModulePagePermission
+EasyCo\Modules\ModulePagePermission::pagePermission
+# THE rule for a tracking number, and the refusal a gateway's number may meet
+EasyCo\Shipping\Carrier\TrackingNumber
+EasyCo\Shipping\Carrier\TrackingNumber::isValid
+EasyCo\Shipping\Carrier\TrackingNumber::normalise
+EasyCo\Shipping\Carrier\TrackingNumber::PATTERN
+EasyCo\Shipping\Carrier\TrackingNumber::MIN_LENGTH
+EasyCo\Shipping\Carrier\TrackingNumber::MAX_LENGTH
+EasyCo\Shipping\Carrier\ShipmentError::TRACKING_NUMBER_INVALID
+# the refusals of a draft the core checked against its own reading of the order
+App\Shipments\ShipmentResult::REFUSAL_DRAFT_ORDER_MISMATCH
+App\Shipments\ShipmentResult::REFUSAL_DRAFT_CARRIER_MISMATCH
+App\Shipments\ShipmentResult::REFUSAL_DRAFT_COD_MISMATCH
+App\Shipments\ShipmentResult::REFUSAL_DRAFT_PHONE_MISMATCH
 
 # --- Hooks ---
 EasyCo\Extensibility\HookRegistry
@@ -339,7 +363,7 @@ Six points, all generic: none names a module, and with no module installed every
 |---|---|---|---|---|---|
 | X1 | `CarrierRegistry::addCapability` | `addCapability(string $code, CarrierCapability $capability): void` | The module's provider boots, after the packages' own providers have registered the courier. Throws `CarrierRegistrationException` for an unknown code (the module's boot is then skipped and logged, the shop boots); a capability the courier already has changes nothing. | The courier keeps the capabilities it registered with (Econt, Speedy: `PICKUP`). | none: it is a declaration. What the capability SERVES (the container binding) is the module's, and print/cancel stay open (a bound gateway stays bound while the module is on). |
 | X2 | Assembler per courier | interface `ShipmentDraftAssembler::assemble(Order $order, string $carrierCode, string $sizeCode, ?string $originRef, array $sender, string $prefix, array $input = []): PreparedShipment`. Bound under `CarrierRegistration::assemblerKey($code)` (a container key), declared with `ModulePoints::provide($module, ModulePoints::ASSEMBLER, $code, $feature)`. | `ShipmentService::create()`, once per click, before an attempt row exists. | `ShipmentRequestAssembler` (BOX NOW lockers), exactly as before. A module's draft that throws, is not a `PreparedShipment`, or cannot build its own request (`toRequest(1)`, `toSpec(1)`) is logged and the core's assembler is used. | **create** a waybill (the manifest's feature, e.g. `waybills.create`) |
-| X3 | Panel per courier | a container key `CarrierRegistration::panelKey($code)` bound to a **Blade view name** (a string), declared with `ModulePoints::provide($module, ModulePoints::PANEL, $code, $feature)`. The view gets `$block` (the order block's data) and `$courier`; its inputs bind to the page's `voucherInput.*` (`wire:model="voucherInput.weight"`). Those values reach the assembler as `$input`; `$sizeCode` is `''`. | The order page draws the create form of a courier whose one-click mode applies. | The size buttons of the courier's `sizesKey` (BOX NOW). A name that is not a view, or a view that throws when drawn, falls back to the size buttons (logged). | **create** a waybill |
+| X3 | Panel per courier | a container key `CarrierRegistration::panelKey($code)` bound to a **Blade view name** (a string), declared with `ModulePoints::provide($module, ModulePoints::PANEL, $code, $feature)`. The view gets `$block` (the allow-listed part of the order block, §8) and `$courier`; its inputs bind to the page's `voucherInput.*` (`wire:model="voucherInput.weight"`). Those values reach the assembler as `$input`; `$sizeCode` is `''`. | The order page draws the create form of a courier whose one-click mode applies. | The size buttons of the courier's `sizesKey` (BOX NOW). A name that is not a view, or a view that throws when drawn, falls back to the size buttons (logged). | **create** a waybill |
 | X4 | Module registry and admin pages | (MOD-1) `ModuleManifest::filamentPages()`, `::migrationsPath()`, `::langPath()` | at boot | none | — |
 | X5 | Fallback price + the method form's slot | the column `shipping_methods.fallback_minor` (nullable, minor units, CARRIER methods only; `ShippingMethod::setFallbackMinor()` / `fallbackMinor()`); the filter `shipping.method.form_fields` and the action `shipping.method.form_saved` (both in the Hook Reference). | The quote pipeline asks a CARRIER method's carrier: when the answer is not usable (error, over budget, invalid, no provider, no quote) AND the method has a fallback, the fallback is the price. The method form is editable for a CARRIER method only while some carrier provides `RATE`. | No fallback set = the method is unavailable with the carrier's reason, as before. No `RATE` provider = a carrier method is not editable (it can still be switched, copied, moved, deleted). The slot is empty. | **live price** is the module's own: its `ShippingRateProvider::quote()` asks the gate (`rates.live`) and answers «unavailable» when it says no, so the fallback applies and the checkout never stops. The core never asks it. |
 | X6 | Hint lines | `App\Modules\ModuleHintLines` (core, private). Two places: the courier settings page's «Товарителници» choice (a helper line under it) and the order's «Номер на товарителница» field (the same line with a link to «Модули»). | The pages are drawn, for Econt and Speedy only. | The line is shown ONLY when no module provides one-click waybills for that courier (no gateway bound for it, no assembler declared) AND «Скрий подсказките за модули» is off. Never on the storefront; no banner, no notification. | none |
@@ -372,7 +396,7 @@ All of them are **minor** additions (nothing that a `^1.0`, `^1.1` or `^1.2` mod
 - **A permission check for module pages.** `ModuleAccess::canManage()` is the «Модули» permission; a module's page uses it in its `canAccess()` and names no core page class.
 - **A neutral refusal `bad_input`.** `ShipmentResult::REFUSAL_BAD_INPUT` («Невалидна стойност във формата за товарителница.»): a value of the module's panel (`voucherInput.*`) is not valid. It names no courier and no field.
 - **Texts per courier.** The order block's sentences that named BOX NOW (`shipments.reason.*`, `notify.*`, `auto_cancel.*` and the block's own lines) now say `:courier` and show the name of the order's courier. What is BOX NOW's alone (the SMS line, the locker-order refusal) is shown for `boxnow` only.
-- **What a panel gets.** `$block` now also has `orderId` (string) and `destination`: `['kind' => 'pickup_point'|'address', 'name', 'code', 'address']`, read-only, built while the create form is shown, otherwise `null`. It holds **no** phone and no e-mail; it is not a promise about the rest of `$block`, which stays private.
+- **What a panel gets.** `$block` now also has `orderId` (string) and `destination`: `['kind' => 'pickup_point'|'address', 'name', 'code', 'address']`, read-only, built while the create form is shown, otherwise `null`. It holds **no** phone and no e-mail. *(1.5 narrowed this: the panel gets only the keys of §8, and for a street-address order `destination` is `['kind' => 'address', 'name' => null, 'code' => null, 'address' => null]`.)*
 - **A label as a link.** A gateway may return `LabelDocument::link($url)` instead of bytes (a courier whose label lives on its own page). The core checks the link in `ShipmentService::label()`: its host must be one of the courier's **allowed hosts** for the stored environment (no user name, no other port); an `http` link is upgraded to `https` **only** for such a host; anything else is refused as `label_unavailable`. The order page's «Етикет» button then sends the browser to the link in the new tab. The link is never logged and never stored. A gateway that returns bytes works exactly as before (BOX NOW is unchanged).
 
 **Compatibility.** A module that asks for `^1.0`–`^1.2` still loads on 1.3; a module that uses an addition of this section asks for `^1.3`.
@@ -392,3 +416,84 @@ A **minor** addition: nothing that a `^1.0`–`^1.3` module relies on changed, a
 - **A failing module assembler is journalled.** When a module's assembler throws something other than a refusal (X2 above), the core still falls back to its own assembler and now also writes **one** admin-journal entry (entity `order`, field `module_assembler_failed`): the module's code, the carrier code and the exception **class**. Never the message, a payload or a credential. (The journal obeys the shop's «activity log» switch.)
 
 **Compatibility.** A module that asks for `^1.0`–`^1.3` still loads on 1.4; a module that declares `ADDRESS_ORDERS` asks for `^1.4`.
+
+## 8. Additions and changes of 1.5 (SEC-5d: the module boundary)
+
+A module is PHP running in the shop's own process, so the boundary is kept by the API: what a module is **given**, what the core **checks again** on what it hands back, and tests that pin both. 1.5 closes the places where a module could reach more than it was meant to. Most of it is a **minor** addition; three points narrow what a module could do before (marked **narrowed**): a module that stayed inside this document is not affected, one that did not must change as written below.
+
+> **Version note (for the owner).** Rule 3 of §2 says that removing a line from the list is a major step. 1.5 removes the `SiteSettingsRepository` lines (the settings change below) and is still numbered `1.5`, not `2.0`, because a `2.0` would make every installed `^1.x` module incompatible at deploy time before its author could change anything. A module that never used `SiteSettingsRepository` is untouched; one that did must move to `ModuleSettings` / `SiteSettingsReader` (below), and its authors are told with this release. If the strict reading of rule 3 is wanted, raise `config('easyco.module_api')` to `2.0.0` and this file's header in the same change.
+
+### 8.1 Module pages: who may open them
+
+The core wraps **every** page a manifest lists in `filamentPages()` with its own check, on mount and on every later request of the page. The page's own `canAccess()` is still asked (Filament does it) but it can only **narrow**: a page that says «yes» to everyone does not open itself to staff the core's check refuses.
+
+- **Default:** the staff member holds the permission «Модули» (`MODULES_MANAGE`).
+- **Another permission:** a manifest that also implements `EasyCo\Modules\ModulePagePermission` names the one permission its pages need, by its value (`pagePermission(): string`, e.g. `'order_manage'`); that permission then decides **instead of** `MODULES_MANAGE`.
+- **An unknown permission** (not a value of the core's `Permission` vocabulary) makes the module **invalid** at load (`manifest_broken`, with the permission named in the reason on the «Модули» page); its pages are not added to the panel.
+- Only pages of **active** modules are in the panel and under this check. A page registered by any other means than `filamentPages()` is outside the API and not covered.
+- The navigation link of a page is still drawn for every panel user; opening it is refused (403). A module that wants the link hidden says so in `canAccess()` (narrowing is allowed).
+
+**What a module author must do:** nothing for the default. A module whose pages should be open to staff without «Модули» adds `implements ModulePagePermission` to its manifest and names the permission. Do not rely on `canAccess()` to open a page.
+
+### 8.2 The waybill path: what the core takes from the order, not from the module
+
+`ShipmentService::create()` runs `App\Shipments\ShipmentDraftVerifier` on **every** draft, module or core, **before** any lock, row or courier call. The draft is the module's work; these facts are the core's reading of the order and must agree:
+
+| What | The core compares the draft with | Refusal (`ShipmentResult`) |
+|---|---|---|
+| the order | the order that was clicked (draft, request and spec) | `draft_order_mismatch` |
+| the courier | the courier clicked, canonical code (`CourierDirectory::canonicalCode`), lower-case | `draft_carrier_mismatch` |
+| the cash on delivery | `CollectOnDelivery::minor($orderId)`, and the order's currency; the request and the spec must agree | `draft_cod_mismatch` |
+| the recipient's phone | the order's phone, parsed by `PhoneNumbers::parse` with the order's country: the request's phone must be the **same number** (national or international form both pass) and a valid mobile; the core's rule, not a second one | `draft_phone_mismatch` (the order's own phone is not a mobile: `phone_invalid`) |
+
+A mismatch is a named refusal: nothing is locked, written or sent. The request that is sent is the one the verifier returns. `$voucherInput` stays the module's input (still untrusted, X3); the verifier only ensures that the facts above do not come from it. `ViewOrder::createVoucher()` also checks that the form is shown for the order by the same rule as the page (`VoucherBlock::appliesTo()` and `showForm`): an order the page does not offer a voucher for (e.g. a street-address order of a module that does not declare `ADDRESS_ORDERS`) is refused before the module is asked.
+
+**What a module author must do:** build the draft from the order as the assembler does today (`orderId`, the courier code, `CollectOnDelivery::minor`, the order's phone). A draft that follows the document passes unchanged.
+
+### 8.3 THE rule for a tracking number
+
+`EasyCo\Shipping\Carrier\TrackingNumber` is the one rule, for a number typed by staff, answered by a courier's gateway or passed by a module: **4 to 64 characters, letters, digits and hyphens** (`TrackingNumber::PATTERN`). 64 is the width of the narrowest column that stores a number (`shipments.tracking_number`, `shipment_parcels.tracking_number`); `orders.tracking_number` is wider (255) and not the limit.
+
+- `CreatedShipment` and `ShipmentLabel` refuse a number outside it (`InvalidCarrierDataException`).
+- A number a courier answers with that fails the rule makes the attempt **failed** with `ShipmentError::TRACKING_NUMBER_INVALID` (`tracking_number_invalid`): no exception reaches staff, the shipment is never left «requesting». The courier may already have created a parcel: staff check with the courier before they try again.
+- `OrderTrackingRecorder::record()` applies it to every source, and **checks the right of the one who acts** (§8.4).
+
+**What a module author must do:** a gateway returns tracking numbers inside the rule. A courier whose numbers are outside it (an underscore, a space, longer than 64) cannot be used as a tracking number and the attempt is recorded as failed; tell the core's maintainers rather than strip characters in the module.
+
+### 8.4 `OrderTrackingRecorder::record()` and who acts
+
+`record(string $orderId, ?string $number, string $source, DateTimeImmutable $at, ?string $shipmentId = null, ?int $actingStaffId = null)`. It refuses (`TrackingRecordRefusedException`, reason `not_permitted`) unless the **acting** staff member holds `ORDER_MANAGE`. The actor is `$actingStaffId` when it is given, otherwise the staff member signed in to the panel; **no actor = refusal** (fail-closed). A system source (the gateway answering after a staff action, a queued job) carries the id of the staff member who started it: `ShipmentService` passes the `$staffId` of `create()` / `resolveUnknown()` / `cancel()` on to the recorder. A module that calls `record()` itself passes `$actingStaffId` from the click it is serving.
+
+### 8.5 What a module's panel (X3) gets and what of its HTML is printed (**narrowed**)
+
+The view gets `$block` and `$courier`, and `$block` has **only** these keys (an allow-list, `VoucherBlock::PANEL_KEYS`):
+
+| Key | Content |
+|---|---|
+| `orderId` | the order's id |
+| `courier`, `courierName` | the courier code and its display name |
+| `state` | `none`, `requesting`, `requesting_stale`, `created`, `failed`, `unknown`, `cancel_requested`, `cancelled` |
+| `attempt` | the number of the latest attempt, or `null` |
+| `showForm` | whether the create form is shown now |
+| `sizes` | the courier's size choices |
+| `collect` | `['kind' => 'cod'|'prepaid'|'unclear', 'minor' => ?int, 'currency' => ?string]` |
+| `destination` | for an office or a locker: `['kind' => 'pickup_point', 'name', 'code', 'address']` of the **place**; for a street-address order only `['kind' => 'address', 'name' => null, 'code' => null, 'address' => null]`; `null` while no form is shown |
+
+**Not** in it any more: the recipient's name and phone, the sender's profile, the shipment, its history, the reasons and the address of a person. A panel that needs a value of the order reads nothing of the person: it shows the destination and the amount; the core's own part of the block (printed beside the panel) shows the recipient to staff.
+
+The panel's HTML is **sanitised, not escaped**: a panel is a form, so its markup has to survive. `VoucherBlock::renderPanel()` runs it through the **panel profile** of the core's HTML sanitiser (`ModulePanelSanitizer`, a profile of `DescriptionSanitizer`) before the page prints it. Kept: `div span p br strong em b i small ul ol li h3 h4`, tables, `label fieldset legend input select option optgroup textarea a`, the attributes `class`, `title`, `data-*`, the form attributes (`id for name type value placeholder min max step maxlength minlength rows cols checked selected disabled readonly required`), and **`wire:model` only when it binds `voucherInput.<name>`** (modifiers `.live .blur .lazy .number .boolean .debounce .throttle` are kept). Removed: `script style iframe form button svg img`, every other element, every event handler (`on*`), `style`, every other `wire:` and Alpine attribute (`wire:click`, `x-data`, `@click` …), and any `href` that is not `https:`, `mailto:` or a relative link (the core's rule for links everywhere). An `input` keeps only the types `text number tel email date time checkbox radio`. So a panel built from Filament or Alpine components **loses their behaviour**; a plain form bound to `voucherInput.*` keeps working. A panel whose HTML is nothing after this is no panel (the size buttons are drawn).
+
+### 8.6 Settings: a module writes only its own keys (**narrowed**)
+
+`App\Settings\Contracts\SiteSettingsRepository` is **not** part of the module API any more (it accepted any key, so it could change `couriers.*`, `admin.*` and credentials). A module uses:
+
+- **`EasyCo\Modules\ModuleSettings::get/set/forget(string $code, string $key[, string $value])`** for its own settings. `$key` is the whole key `modules.<code>.<name>`, with the module's **own** code; `<name>` is lower-case words, digits and underscores in dot-separated levels, 100 characters at most. Refused with `ModuleSettingRefused` (`reason` `not_own_key`, `reserved` or `bad_key`): any key of another namespace (`couriers.*`, `admin.*`), another module's key, the core's `modules.hints.*`, a short name, and the reserved first levels `enabled` (the merchant's switch) and `licence` (the licence key). Nothing is written when it refuses.
+- **`App\Settings\Contracts\SiteSettingsReader::get/getMany`** to **read** a core setting. It has no `set` and no `forget`, and the object behind it is not a `SiteSettingsRepository`.
+
+**What a module author must change:** replace `SiteSettingsRepository::set/forget` of the module's own keys with `ModuleSettings::set/forget($code, 'modules.<code>.<name>', …)`, and `SiteSettingsRepository::get/getMany` of anything else with `SiteSettingsReader`. A module that wrote a core key has no replacement: the core does not accept it.
+
+**Limits (stated plainly).** A module is PHP in the shop's process. The fence is the API, the contract and the tests of this repository; it is not a sandbox. A package installed from outside that reaches into the container (`app(...)`), the database facade or a class that is not in §3 is outside this document («Anything not listed here is private to the core», at the top of this file) and is not stopped by it: only what the licence, the review of the package and the operating system allow. `ModuleSettings::setEnabled()` stays in the list (the «Модули» page uses it); a module that flips its own switch there is a bug of the module, not a feature.
+
+### 8.7 Compatibility of 1.5
+
+A module that asks for `^1.0`–`^1.4` still loads on 1.5. A module that uses an addition above asks for `^1.5`. Narrowed behaviour (§8.5 data, §8.6 settings, §8.3 tracking numbers outside the rule) applies to every module from the moment the core is 1.5, whatever it asks for.

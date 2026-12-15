@@ -249,7 +249,7 @@ class ModuleApi14Test extends TestCase
     #[DataProvider('ranges')]
     public function test_the_core_accepts_modules_of_1_0_to_1_4_on_module_api_1_4(string $requires, bool $accepted): void
     {
-        $this->assertSame('1.4', config('easyco.module_api'));
+        $this->assertTrue(version_compare((string) config('easyco.module_api').'.0', '1.4.0', '>='), 'the core is at module API 1.4 or later');
         Manifest::$override = ['requiresModuleApi' => $requires];
 
         $info = $this->registry(moduleApi: '1.4')->find('fake-module');

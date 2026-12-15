@@ -1731,6 +1731,7 @@
                 "reference": "75ddef6dccb81ab2f6ab1b68f2112f1bdda529f1"
             },
             "require": {
+                "easyco/shipping": "@dev",
                 "php": "^8.3"
             },
             "require-dev": {

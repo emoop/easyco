@@ -13,8 +13,11 @@ final class TrackingRecordRefusedException extends RuntimeException
     /** The order's status does not allow this write (a set or a manual edit in delivered / cancelled / refunded). */
     public const STATUS_NOT_ALLOWED = 'status_not_allowed';
 
-    /** A hand-typed number does not match [A-Za-z0-9-]{4,40}. */
+    /** A number (from any source) is not a TrackingNumber: letters, digits and hyphens, 4 to 64. */
     public const NUMBER_INVALID = 'number_invalid';
+
+    /** SEC-5d: there is no acting staff member, or the one acting does not hold ORDER_MANAGE (fail closed). */
+    public const NOT_PERMITTED = 'not_permitted';
 
     public const ORDER_NOT_FOUND = 'order_not_found';
 
@@ -31,6 +34,11 @@ final class TrackingRecordRefusedException extends RuntimeException
     public static function numberInvalid(): self
     {
         return new self(__('orders.tracking.refused.number_invalid'), self::NUMBER_INVALID);
+    }
+
+    public static function notPermitted(): self
+    {
+        return new self(__('orders.tracking.refused.not_permitted'), self::NOT_PERMITTED);
     }
 
     public static function orderNotFound(string $orderId): self

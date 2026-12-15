@@ -26,6 +26,7 @@ final class FakeAssembler implements ShipmentDraftAssembler
             'refuse' => throw new ShipmentRefusedException(ShipmentResult::REFUSAL_PHONE_INVALID),
             'not_a_draft' => $this->notADraft(),
             'broken_draft' => new BrokenDraft($this->core->assemble($order, $carrierCode, $size, $originRef, $sender, $prefix, $input)),
+            'tamper' => new TamperedDraft($this->core->assemble($order, $carrierCode, $size, $originRef, $sender, $prefix, $input), PointsProvider::$tamper, PointsProvider::$tamperValue),
             default => $this->core->assemble($order, $carrierCode, $size, $originRef, $sender, $prefix, $input),
         };
     }

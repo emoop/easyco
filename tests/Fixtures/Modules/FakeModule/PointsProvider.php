@@ -29,6 +29,11 @@ final class PointsProvider extends ServiceProvider
     /** module_api 1.4: also declare ModulePoints::ADDRESS_ORDERS for the courier. */
     public static bool $addressOrders = false;
 
+    /** SEC-5d: with `$assemblerMode = 'tamper'`: which fact the draft gets wrong (`order`, `carrier`, `cod`, `phone`) and the wrong value. */
+    public static string $tamper = 'order';
+
+    public static string $tamperValue = '';
+
     public static int $assembled = 0;
 
     /** @var array<string, mixed> */
@@ -43,6 +48,8 @@ final class PointsProvider extends ServiceProvider
         self::$assembled = 0;
         self::$lastInput = [];
         self::$addressOrders = false;
+        self::$tamper = 'order';
+        self::$tamperValue = '';
     }
 
     public function register(): void

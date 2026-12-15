@@ -14,6 +14,9 @@ final class ManifestReader
 
     private const FEATURE = '/^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$/';
 
+    /** @param ?\Closure(string): bool $knownPermission SEC-5d: is this the value of one of the core's staff permissions? null = none is known, so a manifest that names one is refused */
+    public function __construct(private readonly ?\Closure $knownPermission = null) {}
+
     /** @return ModuleManifest|ModuleReason */
     public function read(ModulePackage $package): ModuleManifest|ModuleReason
     {
@@ -71,6 +74,13 @@ final class ManifestReader
         foreach ($m->filamentPages() as $page) {
             if (! is_string($page) || ! class_exists($page)) {
                 return $broken('the Filament page "'.(is_string($page) ? $page : gettype($page)).'" does not exist');
+            }
+        }
+        if ($m instanceof ModulePagePermission) {
+            $permission = $m->pagePermission();
+
+            if (! is_string($permission) || $permission === '' || $this->knownPermission === null || ! ($this->knownPermission)($permission)) {
+                return $broken('the page permission "'.(is_string($permission) ? $permission : gettype($permission)).'" is not a permission of the core');
             }
         }
         foreach ($m->features() as $feature) {

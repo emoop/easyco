@@ -63,8 +63,10 @@ class OrderVoucherLifecycleRulesTest extends TestCase
         $this->gateway = new FakeVoucherGateway;
         $this->app->instance(CarrierRegistration::vouchersKey('boxnow'), $this->gateway);
         app(SiteSettingsRepository::class)->set('couriers.boxnow.waybills', 'one_click');
-        $this->actAsPanelAdministrator();
+        $this->actorId = (int) $this->actAsPanelAdministrator()->getKey();
     }
+
+    private int $actorId;
 
     private function order(OrderStatus $status = OrderStatus::CONFIRMED): string
     {
@@ -147,7 +149,7 @@ class OrderVoucherLifecycleRulesTest extends TestCase
         $shipmentId = (string) DB::table('shipments')->where('order_id', $orderId)->value('id');
         $this->gateway->answerCancel(ShipmentOutcome::ok(200));
 
-        $result = app(ShipmentService::class)->cancel($shipmentId, 7);
+        $result = app(ShipmentService::class)->cancel($shipmentId, $this->actorId);
 
         $this->assertSame('cancelled', $result->kind);
         $this->assertNull($this->trackingOf($orderId));
@@ -167,7 +169,7 @@ class OrderVoucherLifecycleRulesTest extends TestCase
         $seen = $this->capture('order.tracking_recorded');
         $this->gateway->answerCancel(ShipmentOutcome::ok(200));
 
-        $this->assertSame('cancelled', app(ShipmentService::class)->cancel($shipmentId, 7)->kind);
+        $this->assertSame('cancelled', app(ShipmentService::class)->cancel($shipmentId, $this->actorId)->kind);
 
         $this->assertSame('HAND-9999', $this->trackingOf($orderId));
         $this->assertCount(0, $seen);
@@ -181,7 +183,7 @@ class OrderVoucherLifecycleRulesTest extends TestCase
         DB::table('orders')->where('id', $orderId)->update(['tracking_number' => '1234567890']);
         $this->gateway->answerCancel(ShipmentOutcome::unknown('timeout'));
 
-        $this->assertSame('cancel_pending', app(ShipmentService::class)->cancel($shipmentId, 7)->kind);
+        $this->assertSame('cancel_pending', app(ShipmentService::class)->cancel($shipmentId, $this->actorId)->kind);
 
         $this->assertSame('1234567890', $this->trackingOf($orderId));
     }
@@ -193,7 +195,7 @@ class OrderVoucherLifecycleRulesTest extends TestCase
         DB::table('orders')->where('id', $orderId)->update(['tracking_number' => '1234567890']);
         $this->gateway->answerCancel(ShipmentOutcome::ok(200));
 
-        $this->assertSame('cancelled', app(ShipmentService::class)->cancel($shipmentId, 7)->kind);
+        $this->assertSame('cancelled', app(ShipmentService::class)->cancel($shipmentId, $this->actorId)->kind);
 
         $this->assertNull($this->trackingOf($orderId));
     }
@@ -304,7 +306,7 @@ class OrderVoucherLifecycleRulesTest extends TestCase
         $this->assertStringContainsString(explode('«', __('shipments.edit_blocked'))[0], $button, 'and says why');
 
         $this->gateway->answerCancel(ShipmentOutcome::ok(200));
-        app(ShipmentService::class)->cancel($shipmentId, 7);
+        app(ShipmentService::class)->cancel($shipmentId, $this->actorId);
 
         $this->assertStringNotContainsString(explode('«', __('shipments.edit_blocked'))[0], Livewire::test(ViewOrder::class, ['record' => $orderId])->html());
     }

@@ -62,6 +62,20 @@ class ModuleApiListTest extends TestCase
         $this->assertMatchesRegularExpression('/`module_api`[^\n]*\(`'.preg_quote((string) config('easyco.module_api'), '/').'`\)/', $doc);
     }
 
+    /** SEC-5d: a module writes settings through ModuleSettings (own keys) and reads through the read-only reader; the repository is not part of the API. */
+    public function test_the_settings_repository_is_not_listed_and_the_fenced_doors_are(): void
+    {
+        $doc = (string) file_get_contents(dirname(__DIR__, 3).'/packages/EasyCo/documents/module-api.md');
+        preg_match('/```module-api\R(.*?)```/s', $doc, $m);
+        $entries = array_map('trim', preg_split('/\R/', $m[1]) ?: []);
+
+        $this->assertSame([], array_values(array_filter($entries, static fn (string $e): bool => str_contains($e, 'SiteSettingsRepository') && ! str_starts_with($e, '#'))));
+        foreach (['App\\Settings\\Contracts\\SiteSettingsReader::get', 'App\\Settings\\Contracts\\SiteSettingsReader::getMany', 'EasyCo\\Modules\\ModuleSettings::set', 'EasyCo\\Modules\\ModuleSettings::get', 'EasyCo\\Modules\\ModuleSettings::forget', 'EasyCo\\Shipping\\Carrier\\TrackingNumber::isValid'] as $listed) {
+            $this->assertContains($listed, $entries);
+        }
+        $this->assertFalse(method_exists(\App\Settings\Contracts\SiteSettingsReader::class, 'set'), 'the reader cannot write');
+    }
+
     public function test_the_module_api_is_semver_shaped(): void
     {
         $this->assertMatchesRegularExpression('/^\d+\.\d+$/', (string) config('easyco.module_api'));

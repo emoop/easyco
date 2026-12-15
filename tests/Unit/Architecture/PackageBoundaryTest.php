@@ -19,6 +19,7 @@ class PackageBoundaryTest extends TestCase
      * - Pricing: the Money / Currency value objects (CLAUDE.md rule 9), and DefaultCurrency (the one door to the default currency, rule 8) which OperationalSales names.
      * - Shipping: the carrier adapters are plugins of Shipping; they talk to it through its Carrier and Contracts ports.
      * - Inventory: Cart reads stock through StockLevelRepository: allowed, to be reviewed.
+     * - Shipping: Shipments names the ONE tracking-number rule (a pure value class, like Pricing's Money), so the aggregate and the courier answers cannot disagree on what a number is (SEC-5d).
      */
     private const ALLOWED = [
         'OperationalSales' => ['Pricing' => ['Money', 'Currency', 'DefaultCurrency']],
@@ -29,6 +30,7 @@ class PackageBoundaryTest extends TestCase
         'CourierEcont' => ['Shipping' => null],
         'CourierSpeedy' => ['Shipping' => null],
         'Cart' => ['Inventory' => ['Contracts\\StockLevelRepository']],
+        'Shipments' => ['Shipping' => ['Carrier\\TrackingNumber']],
     ];
 
     /** Folders (anywhere under src/) where a package may use the framework, and files named Laravel*: the adapters of the package to Laravel. */

@@ -28,6 +28,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Concerns\BuildsRefundableOrders;
 use Tests\Concerns\EnablesBoxNow;
 use Tests\Concerns\MakesPickupPointOrders;
+use Tests\Feature\Mail\ActsAsMailStaff;
 use Tests\TestCase;
 
 /**
@@ -36,6 +37,7 @@ use Tests\TestCase;
  */
 class ShipmentServiceTest extends TestCase
 {
+    use ActsAsMailStaff;
     use BuildsRefundableOrders;
     use EnablesBoxNow;
     use MakesPickupPointOrders;
@@ -52,7 +54,11 @@ class ShipmentServiceTest extends TestCase
         $this->enableBoxNow();
         $this->gateway = new FakeVoucherGateway;
         $this->app->instance(CarrierRegistration::vouchersKey('boxnow'), $this->gateway);
+        // SEC-5d: the order's tracking number is written only for a staff member who holds ORDER_MANAGE: the one who clicked
+        $this->actorId = (int) $this->actAsPanelAdministrator()->getKey();
     }
+
+    private int $actorId;
 
     private function service(): ShipmentService
     {
@@ -98,7 +104,7 @@ class ShipmentServiceTest extends TestCase
 
     private function create(string $orderId, string $size = '2'): ShipmentResult
     {
-        return $this->service()->create($orderId, 'boxnow', $size, '2', self::SENDER, 7);
+        return $this->service()->create($orderId, 'boxnow', $size, '2', self::SENDER, $this->actorId);
     }
 
     private function shipmentRow(string $orderId): ?object
@@ -631,7 +637,7 @@ class ShipmentServiceTest extends TestCase
         $this->assertSame('1234567890', $snapshot->trackingNumber);
         $this->assertSame(1, $snapshot->parcelCount);
         $this->assertStringStartsWith('shpe:', $context->eventKey);
-        $this->assertSame('7', $context->staffId);
+        $this->assertSame((string) $this->actorId, $context->staffId);
 
         foreach (['Ivan', 'Ivanov', '+359', 'buyer@', 'Test street'] as $personal) {
             $this->assertStringNotContainsString($personal, $payload, $personal);
@@ -668,7 +674,7 @@ class ShipmentServiceTest extends TestCase
         $created = $this->capture('shipment.created');
         $this->gateway->answerFind(ShipmentOutcome::ok(200, null, ['1234567890'], null, [], ['status' => 200, 'parcels' => [['id' => '1234567890']]]));
 
-        $result = $this->service()->resolveUnknown($id, 9);
+        $result = $this->service()->resolveUnknown($id, $this->actorId);
 
         $this->assertSame(ShipmentResult::CREATED, $result->kind);
         $row = DB::table('shipments')->where('id', $id)->first();
@@ -800,7 +806,7 @@ class ShipmentServiceTest extends TestCase
         $this->travel(ShipmentService::REQUESTING_STALE_AFTER_SECONDS + 1)->seconds();
         $this->gateway->answerFind(ShipmentOutcome::ok(200, null, ['1234567890'], null, [], ['status' => 200, 'parcels' => [['id' => '1234567890']]]));
 
-        $result = $this->service()->resolveUnknown($id, 9);
+        $result = $this->service()->resolveUnknown($id, $this->actorId);
 
         $this->assertSame(ShipmentResult::CREATED, $result->kind);
         $row = DB::table('shipments')->where('id', $id)->first();
@@ -853,13 +859,13 @@ class ShipmentServiceTest extends TestCase
         $tracking = $this->capture('order.tracking_recorded');
         $this->gateway->answerCancel(ShipmentOutcome::ok(200, null, ['1234567890']));
 
-        $result = $this->service()->cancel($id, 9);
+        $result = $this->service()->cancel($id, $this->actorId);
 
         $this->assertSame(ShipmentResult::CANCELLED, $result->kind);
         $this->assertSame(['1234567890'], $this->gateway->cancels);
         $row = DB::table('shipments')->where('id', $id)->first();
         $this->assertSame('cancelled', $row->state);
-        $this->assertSame(9, (int) $row->cancelled_by);
+        $this->assertSame($this->actorId, (int) $row->cancelled_by);
         $this->assertSame(['created', 'cancel_requested', 'cancelled'], $this->eventNames($id));
         $this->assertCount(1, $cancelled);
         $this->assertSame('cancelled', $cancelled[0][0]->state);

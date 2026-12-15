@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Http;
 use Tests\Concerns\BuildsRefundableOrders;
 use Tests\Concerns\EnablesBoxNow;
 use Tests\Concerns\MakesPickupPointOrders;
+use Tests\Feature\Mail\ActsAsMailStaff;
 use Tests\TestCase;
 
 /**
@@ -30,6 +31,7 @@ use Tests\TestCase;
  */
 class ShipmentServiceBoxNowTest extends TestCase
 {
+    use ActsAsMailStaff;
     use BuildsRefundableOrders;
     use EnablesBoxNow;
     use MakesPickupPointOrders;
@@ -43,7 +45,10 @@ class ShipmentServiceBoxNowTest extends TestCase
 
         Http::preventStrayRequests();
         $this->enableBoxNow();
+        $this->actorId = (int) $this->actAsPanelAdministrator()->getKey();
     }
+
+    private int $actorId;
 
     private function order(): string
     {
@@ -81,7 +86,7 @@ class ShipmentServiceBoxNowTest extends TestCase
             '*/label.pdf' => Http::response("%PDF-1.4\nfake", 200, ['Content-Type' => 'application/pdf']),
         ]);
 
-        $result = $this->service()->create($orderId, 'boxnow', '2', '2', self::SENDER, 7);
+        $result = $this->service()->create($orderId, 'boxnow', '2', '2', self::SENDER, $this->actorId);
 
         $this->assertSame(ShipmentResult::CREATED, $result->kind);
         Http::assertSent(function (Request $request) use ($orderId): bool {

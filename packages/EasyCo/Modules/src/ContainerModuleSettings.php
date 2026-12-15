@@ -18,4 +18,19 @@ final class ContainerModuleSettings implements ModuleSettings
     {
         $this->container->make(ModuleSettings::class)->setEnabled($code, $enabled);
     }
+
+    public function get(string $code, string $key): ?string
+    {
+        return $this->container->make(ModuleSettings::class)->get($code, $key);
+    }
+
+    public function set(string $code, string $key, string $value): void
+    {
+        $this->container->make(ModuleSettings::class)->set($code, $key, $value);
+    }
+
+    public function forget(string $code, string $key): void
+    {
+        $this->container->make(ModuleSettings::class)->forget($code, $key);
+    }
 }

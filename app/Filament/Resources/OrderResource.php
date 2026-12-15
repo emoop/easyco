@@ -56,6 +56,7 @@ use App\Services\OrderPaymentConfirmer;
 use App\Services\OrderRefundsReader;
 use App\Services\OrderStatusChanger;
 use App\Services\OrderTrackingRecorder;
+use EasyCo\Shipping\Carrier\TrackingNumber;
 use App\Services\PanelStaffActor;
 use App\Services\PhoneNumbers;
 use App\Services\PriceDisplayFormatter;
@@ -1738,8 +1739,8 @@ class OrderResource extends Resource
     }
 
     /**
-     * COUR-3a.1: «Номер на товарителница» — the waybill number from the courier's own profile, typed by hand (manual mode). One field, 4 to 40 letters, digits
-     * and hyphens; a second save is a correction (a new history line). It goes through OrderTrackingRecorder, the only writer of the column, and creates no
+     * COUR-3a.1: «Номер на товарителница» — the waybill number from the courier's own profile, typed by hand (manual mode). One field, the ONE rule TrackingNumber (4 to 64 letters, digits
+     * and hyphens); a second save is a correction (a new history line). It goes through OrderTrackingRecorder, the only writer of the column, and creates no
      * shipment. Offered while the order's status allows a set (placed, confirmed, shipped).
      */
     public static function recordTrackingAction(): Action
@@ -1764,8 +1765,8 @@ class OrderResource extends Resource
                     })
                     ->required()
                     ->trim()
-                    ->maxLength(40)
-                    ->regex(OrderTrackingRecorder::MANUAL_PATTERN)
+                    ->maxLength(TrackingNumber::MAX_LENGTH)
+                    ->regex(TrackingNumber::PATTERN)
                     ->validationMessages(['regex' => __('orders.tracking.refused.number_invalid')]),
             ], 'record_tracking'))
             ->visible(fn (OrderModel $record): bool => static::staffHasPermission(Permission::ORDER_MANAGE)

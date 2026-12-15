@@ -8,11 +8,13 @@ use EasyCo\Modules\LicenceChecker;
 use EasyCo\Modules\LicenceHost;
 use EasyCo\Modules\LicenceStore;
 use EasyCo\Modules\LicenceVerifier;
+use EasyCo\Modules\ManifestReader;
 use EasyCo\Modules\ModuleGate;
 use EasyCo\Modules\ModulePoints;
 use EasyCo\Modules\ModuleRegistry;
 use EasyCo\Modules\ModuleSettings;
 use EasyCo\Modules\ModuleSource;
+use EasyCo\Modules\PermissionVocabulary;
 use Illuminate\Support\ServiceProvider;
 use Psr\Log\LoggerInterface;
 
@@ -32,6 +34,8 @@ class ModulesServiceProvider extends ServiceProvider
             new ContainerModuleSettings($app),
             (string) config('easyco.module_api', '1.0'),
             $app->bound(LoggerInterface::class) ? $app->make(LoggerInterface::class) : null,
+            // SEC-5d: lazy again: the vocabulary is asked only for a manifest that names a page permission
+            new ManifestReader($app->bound(PermissionVocabulary::class) ? static fn (string $permission): bool => $app->make(PermissionVocabulary::class)->has($permission) : null),
         ));
 
         // The licence: public keys from config (empty = every key is invalid), the shop's host from APP_URL. Scoped: one memo per request / queue job.

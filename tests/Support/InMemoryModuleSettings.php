@@ -2,6 +2,7 @@
 
 namespace Tests\Support;
 
+use EasyCo\Modules\ModuleSettingKey;
 use EasyCo\Modules\ModuleSettings;
 
 final class InMemoryModuleSettings implements ModuleSettings
@@ -17,5 +18,23 @@ final class InMemoryModuleSettings implements ModuleSettings
     public function setEnabled(string $code, bool $enabled): void
     {
         $this->enabled[$code] = $enabled;
+    }
+
+    /** @var array<string, string> */
+    private array $values = [];
+
+    public function get(string $code, string $key): ?string
+    {
+        return $this->values[ModuleSettingKey::of($code, $key)] ?? null;
+    }
+
+    public function set(string $code, string $key, string $value): void
+    {
+        $this->values[ModuleSettingKey::of($code, $key)] = $value;
+    }
+
+    public function forget(string $code, string $key): void
+    {
+        unset($this->values[ModuleSettingKey::of($code, $key)]);
     }
 }

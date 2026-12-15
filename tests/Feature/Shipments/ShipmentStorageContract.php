@@ -67,7 +67,7 @@ trait ShipmentStorageContract
     /** @param list<CreatedParcel>|null $answer */
     private function created(Shipment $shipment, ?array $answer = null): void
     {
-        $shipment->markCreated('D-'.Str::random(8), 'T1', $answer ?? [new CreatedParcel(1, 'P-'.Str::random(8), 'T1')], $this->now());
+        $shipment->markCreated('D-'.Str::random(8), 'TRK1', $answer ?? [new CreatedParcel(1, 'P-'.Str::random(8), 'TRK1')], $this->now());
         $this->repository()->save($shipment);
     }
 
@@ -230,7 +230,7 @@ trait ShipmentStorageContract
     public function test_a_shipment_with_parcels_and_events_round_trips(): void
     {
         $shipment = $this->stored('ord-9', 1, 2);
-        $this->created($shipment, [new CreatedParcel(1, 'PA', 'TA'), new CreatedParcel(2, 'PB', 'TB')]);
+        $this->created($shipment, [new CreatedParcel(1, 'PA', 'TRKA'), new CreatedParcel(2, 'PB', 'TRKB')]);
         $shipment->recordLabelStored('labels/ord-9.pdf', $this->now());
         $this->repository()->save($shipment);
 
@@ -256,7 +256,7 @@ trait ShipmentStorageContract
 
         $this->assertSame(['PA', 'PB'], array_map(static fn ($p): ?string => $p->externalParcelId, $back->parcels()));
         $this->assertSame([2, 3], array_map(static fn ($p): ?int => $p->sizeCode, $back->parcels()));
-        $this->assertSame(['TA', 'TB'], array_map(static fn ($p): ?string => $p->trackingNumber, $back->parcels()));
+        $this->assertSame(['TRKA', 'TRKB'], array_map(static fn ($p): ?string => $p->trackingNumber, $back->parcels()));
 
         $events = $back->recordedEvents();
         $this->assertSame(['created', 'label_stored'], array_map(static fn ($e): string => $e->transition->value, $events));
@@ -354,11 +354,11 @@ trait ShipmentStorageContract
     public function test_a_courier_id_is_unique_per_courier(): void
     {
         $first = $this->stored('ord-1', 1);
-        $first->markCreated('SAME', 'T1', [new CreatedParcel(1, 'P1')], $this->now());
+        $first->markCreated('SAME', 'TRK1', [new CreatedParcel(1, 'P1')], $this->now());
         $this->repository()->save($first);
 
         $second = $this->stored('ord-2', 1);
-        $second->markCreated('SAME', 'T2', [new CreatedParcel(1, 'P2')], $this->now());
+        $second->markCreated('SAME', 'TRK2', [new CreatedParcel(1, 'P2')], $this->now());
 
         try {
             $this->repository()->save($second);
