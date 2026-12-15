@@ -2,34 +2,28 @@
 
 namespace App\Filament\Resources\StaffResource\Pages;
 
+use App\Filament\Concerns\ShowsStaffAdministrationRefusals;
 use App\Filament\Resources\StaffResource;
-use EasyCo\Staff\Contracts\PasswordHasher;
-use EasyCo\Staff\Contracts\RoleRepository;
-use EasyCo\Staff\Contracts\StaffRepository;
+use App\Services\Staff\StaffAdministration;
+use App\Services\Staff\StaffAdministrationRefused;
 use EasyCo\Staff\Persistence\Eloquent\StaffModel;
-use EasyCo\Staff\Staff;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
-use RuntimeException;
 
-/** Write-interception per admin-panel-design.md §5. */
+/** Write-interception per admin-panel-design.md §5: the write is StaffAdministration's (SEC-5c), which checks the actor's rights. */
 class CreateStaff extends CreateRecord
 {
+    use ShowsStaffAdministrationRefusals;
+
     protected static string $resource = StaffResource::class;
 
     protected function handleRecordCreation(array $data): Model
     {
-        $role = app(RoleRepository::class)->findById((string) $data['role_id']);
-
-        if ($role === null) {
-            throw new RuntimeException("Role \"{$data['role_id']}\" could not be found.");
+        try {
+            $staff = app(StaffAdministration::class)->createStaff((string) $data['email'], (string) $data['name'], (string) $data['password'], (string) $data['role_id']);
+        } catch (StaffAdministrationRefused $refusal) {
+            $this->showRefusal($refusal);
         }
-
-        $passwordHash = app(PasswordHasher::class)->hash($data['password']);
-
-        $staff = Staff::create($data['email'], $passwordHash, $data['name'], $role);
-
-        app(StaffRepository::class)->save($staff);
 
         return StaffModel::find($staff->id());
     }

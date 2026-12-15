@@ -42,4 +42,16 @@ interface StaffRepository
      * established for any()).
      */
     public function countActive(): int;
+
+    /**
+     * SEC-5c: the ids of the ACTIVE (not deactivated, not deleted) staff holding $roleId, read with a row lock, ordered by id. Only inside a transaction:
+     * the lock lives until it ends. A change that takes a holder of the role away (a demotion, a deactivation) takes this lock first, so two such changes
+     * run one after the other and the second one counts what the first left.
+     *
+     * @return list<string>
+     */
+    public function lockActiveWithRole(string $roleId): array;
+
+    /** SEC-5c: like findById(), the row read with a lock (inside a transaction), so the change that follows is made on what is stored now. */
+    public function findByIdForUpdate(string $id): ?Staff;
 }

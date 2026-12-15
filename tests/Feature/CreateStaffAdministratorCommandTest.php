@@ -69,6 +69,26 @@ class CreateStaffAdministratorCommandTest extends TestCase
         $this->assertSame(2, StaffModel::count());
     }
 
+    /** SEC-5c: an email that is already registered is refused whatever its case, before the password is asked; nothing is written. */
+    public function test_a_duplicate_email_in_another_case_is_refused_with_a_message_and_a_failing_exit_code(): void
+    {
+        $this->seed(StaffSystemRolesSeeder::class);
+
+        $this->artisan('staff:create-administrator')
+            ->expectsQuestion('Name', 'Ivan Ivanov')
+            ->expectsQuestion('Email', 'ivan@example.com')
+            ->expectsQuestion('Password', 'a-strong-password')
+            ->assertExitCode(0);
+
+        $this->artisan('staff:create-administrator --force')
+            ->expectsQuestion('Name', 'Twin')
+            ->expectsQuestion('Email', 'IVAN@Example.com')
+            ->expectsOutputToContain(__('staff.refused.email_taken'))
+            ->assertExitCode(1);
+
+        $this->assertSame(1, StaffModel::count());
+    }
+
     public function test_fails_with_a_clear_message_when_the_administrator_role_has_not_been_seeded(): void
     {
         $this->artisan('staff:create-administrator')
