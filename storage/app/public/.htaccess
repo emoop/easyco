@@ -1,0 +1,28 @@
+# SEC-MEDIA: everything under /storage is DATA, never code (Apache). For installs that do not use the Docker image; the nginx rules of docker/nginx/default.conf.template do the same.
+# Needs `AllowOverride AuthConfig` (for `Require`) and `AllowOverride FileInfo` (for the rest: handlers, types, headers, PathInfo). Without them Apache ignores or rejects this file: then add
+# the same rules to the virtual host.
+
+# 1. Only the extensions the app writes are served (pictures and videos as UploadedFileType stores them, plus the generated stylesheets and icons). Any other name, a page, a script, a
+#    name without an extension, is refused, whatever the file holds. The whole name is tested.
+<FilesMatch "^(?!.*\.(?i:jpe?g|png|gif|webp|avif|ico|mp4|webm|mov|css)$)">
+    Require all denied
+</FilesMatch>
+
+# 2. Nothing under here is run, even if it is named like a script: no handler, no PHP engine, no extra path after the file name.
+RemoveHandler .php .phtml .phar .pht .phps .php3 .php4 .php5 .php7 .php8 .cgi .pl .py .fcgi
+RemoveType .php .phtml .phar .pht .phps .php3 .php4 .php5 .php7 .php8
+<IfModule mod_php.c>
+    php_flag engine off
+</IfModule>
+<IfModule mod_php7.c>
+    php_flag engine off
+</IfModule>
+<IfModule mod_php8.c>
+    php_flag engine off
+</IfModule>
+AcceptPathInfo Off
+
+# 3. What is served is never taken for another type by the browser.
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+</IfModule>

@@ -103,6 +103,7 @@ One line per rule. **Status** says whether the owner is in force today or arrive
 | Tracking number on an order | `OrderTrackingRecorder`, with a permission check and the `TrackingNumber` rule for every source | `OrderTrackingRecorder` exists; the permission check and `TrackingNumber` planned, VAL-2 |
 | A shipment created from a module's draft | `ShipmentService`, which runs `ShipmentDraftVerifier` (order id, courier, cash on delivery, phone) | `ShipmentService` exists; `ShipmentDraftVerifier` planned, VAL-2 |
 | Site settings | core settings through their own service; a module writes only `modules.<code>.*` through `ModuleSettings` | VAL-2 |
+| The type and the stored name of an uploaded file | `EasyCo\Media\Storage\UploadedFileType`, asked by `MediaStorageAdapter::store()`. That is the only door: the media library, the picker (product / variation / category / attribute-value / season / brand / collection / HTML-block / logo pictures), `ImportHtmlBlockFiles` and `POST /api/media` all end there. The type is found from the CONTENT (finfo), never from the client's name or MIME. The list is closed: JPEG, PNG, WebP, GIF, AVIF, HEIC, MP4, WebM, MOV (SVG is not on it). The extension is the canonical one of the type (a converted picture is `.jpg`); the name is a random UUID. A type that is not on the list is an `UnsupportedFileTypeException`: a field error in a form, a 422 on the API, and nothing is written. Forbidden elsewhere: a client-given name or extension in a stored path; `put(` / `putFile(` / `storeAs(` of an uploaded file; a second list of the library's MIME types; a `FileUpload` that stores on its own. The web servers serve `/storage` only with the extensions of `UploadedFileType::servedExtensions()` and send `nosniff` (`docker/nginx/default.conf.template`, `storage/app/public/.htaccess`). `easyco:media-audit` lists stored files that differ (report only) | in force (SEC-MEDIA) |
 
 ### 3.4 Output
 
@@ -167,6 +168,7 @@ Architecture tests in `tests/Unit/Architecture/` scan `app/` and `packages/EasyC
 | `PasswordFieldsUsePolicyTest` | a Filament password field (staff or customer) without `PasswordRule` of its audience, or with its own length/pattern rule; every password field is pinned and classified | in force (STAFF-fix-1) |
 | `MailProviderDoorTest` | a mail provider's API host outside its transport; a second HTTP client factory; `Mail::extend` outside `MailTransportsServiceProvider`; `verify()` called around `MailSetupCheck` | in force (MAIL-1) |
 | `MailLogSendDoorTest` | `new SendMailJob(` outside `MailDispatcher` | in force (MAIL-1.1) |
+| `UploadedFileDoorTest` | a file write to a disk outside the pinned call sites (with a scanner that is itself tested); a caller of `MediaStorageAdapter::store()` / `storeAt()` that is not pinned; the client's extension read anywhere; the list of types named outside `UploadedFileType`; a `FileUpload` that stores on its own; `/storage` rules in nginx or `.htaccess` that differ from the door's extensions | in force (SEC-MEDIA) |
 
 Every architecture test also pins the list of allowed call sites. A new call site fails the test until someone looks at it and adds it on purpose.
 

@@ -20,7 +20,7 @@ class MediaServiceProviderStorageAdapterBindingTest extends TestCase
     {
         Storage::fake('public');
 
-        $stored = app(MediaStorageAdapter::class)->store('content', 'photo.jpg');
+        $stored = app(MediaStorageAdapter::class)->store("\x00\x00\x00\x20ftypisom\x00\x00\x02\x00isomiso2avc1mp41\x00\x00\x00\x08freecontent", 'photo.jpg');
 
         $this->assertSame('public', $stored->disk);
         Storage::disk('public')->assertExists($stored->path);

@@ -7,24 +7,21 @@ use EasyCo\Media\Contracts\MediaImageProcessor;
 use EasyCo\Media\Contracts\MediaStorageAdapter;
 use EasyCo\Media\Enums\MediaType;
 use EasyCo\Media\Exceptions\ImageNotCleanableException;
+use EasyCo\Media\Exceptions\UnsupportedFileTypeException;
 use EasyCo\Media\Jobs\ProcessMediaAssetJob;
 use EasyCo\Media\MediaAsset;
-use finfo;
+use EasyCo\Media\Storage\UploadedFileType;
 use Illuminate\Support\Facades\Image;
 
 /**
  * Uploads from the «Медия» page (ML-1b): the SAME path as every other upload — MediaStorageAdapter::store() (the metadata strip and the refusal of a damaged picture of ML-0 / ML-1a), then a
  * MediaAsset with its details, and the processing job for an IMAGE only (media-domain-design.md §3.6: a video has no pipeline and the job would crash on it). What differs from the product forms:
- * NO minimum dimensions (those stay product-only). The kind is decided by the CONTENT (finfo), from a short list: JPEG, PNG, WebP, GIF (+ AVIF / HEIC where the server decodes them) and MP4, WebM,
- * MOV; SVG and everything else is refused. One bad file never cancels the others: it comes back in `refused` with the reason.
+ * NO minimum dimensions (those stay product-only). The kind is decided by the CONTENT, from the short list of UploadedFileType (SEC-MEDIA: JPEG, PNG, WebP, GIF, + AVIF / HEIC where the server decodes them,
+ * and MP4, WebM, MOV); SVG and everything else is refused. One bad file never cancels the others: it comes back in `refused` with the reason.
  */
 final class MediaUploader
 {
     public const MAX_FILES = 20;
-
-    private const IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/heic', 'image/heif'];
-
-    private const VIDEO_MIMES = ['video/mp4', 'video/webm', 'video/quicktime'];
 
     public function __construct(
         private readonly MediaAssetRepository $assets,
@@ -36,7 +33,7 @@ final class MediaUploader
     /** The mimes the upload field offers (the server checks the content again). @return list<string> */
     public static function acceptedMimes(): array
     {
-        return [...self::IMAGE_MIMES, ...self::VIDEO_MIMES];
+        return UploadedFileType::mimes();
     }
 
     /**
@@ -55,9 +52,9 @@ final class MediaUploader
         foreach ($files as $file) {
             $name = $file['name'];
             $content = $file['content'];
-            $mime = (new finfo(FILEINFO_MIME_TYPE))->buffer($content);
-            $isImage = in_array($mime, self::IMAGE_MIMES, true);
-            $isVideo = in_array($mime, self::VIDEO_MIMES, true);
+            $mime = UploadedFileType::detectedMime($content);
+            $isImage = UploadedFileType::isImage($mime);
+            $isVideo = UploadedFileType::isVideo($mime);
 
             if ($isVideo && $imagesOnly) {
                 $refused[] = ['name' => $name, 'reason' => __('media.picker.images_only')];
@@ -109,7 +106,7 @@ final class MediaUploader
 
             try {
                 $file = $this->storage->store($content, $name);
-            } catch (ImageNotCleanableException $e) {
+            } catch (ImageNotCleanableException|UnsupportedFileTypeException $e) {
                 $refused[] = ['name' => $name, 'reason' => $e->getMessage()];
 
                 continue;
@@ -127,9 +124,7 @@ final class MediaUploader
     /** «PNG и WebP»: the names of MIME types for a message. @param  list<string>  $mimes */
     public static function typeNames(array $mimes): string
     {
-        $names = ['image/png' => 'PNG', 'image/webp' => 'WebP', 'image/jpeg' => 'JPEG', 'image/gif' => 'GIF', 'image/avif' => 'AVIF', 'image/heic' => 'HEIC'];
-
-        return implode(' '.__('media.picker.and').' ', array_map(static fn (string $mime): string => $names[$mime] ?? $mime, $mimes));
+        return implode(' '.__('media.picker.and').' ', array_map(UploadedFileType::label(...), $mimes));
     }
 
     /** The reason a picture is below the minimum size, else null. The size is read the way the API reads it: decoded and turned upright (a phone photo's EXIF orientation swaps width and height). */

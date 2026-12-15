@@ -41,6 +41,17 @@ class MediaControllerTest extends TestCase
         return "\xFF\xD8\xFF\xE0".str_repeat('garbage-not-real-jpeg-data', 20);
     }
 
+    /** A fake file of `$kb` KB whose first bytes are a real MP4 header: the type is found in the content, so a file of zeros that only CLAIMS to be a video is refused. */
+    private function mp4File(string $name, int $kb): UploadedFile
+    {
+        $file = UploadedFile::fake()->create($name, $kb, 'video/mp4');
+        $handle = fopen($file->getPathname(), 'r+');
+        fwrite($handle, "\x00\x00\x00\x20ftypisom\x00\x00\x02\x00isomiso2avc1mp41\x00\x00\x00\x08free");
+        fclose($handle);
+
+        return $file;
+    }
+
     private function extractAssetId(ProcessMediaAssetJob $job): string
     {
         $property = new ReflectionProperty($job, 'mediaAssetId');
@@ -71,7 +82,7 @@ class MediaControllerTest extends TestCase
 
     public function test_happy_path_video_upload_is_ready_immediately_and_does_not_dispatch_processing(): void
     {
-        $file = UploadedFile::fake()->create('clip.mp4', 5000, 'video/mp4');
+        $file = $this->mp4File('clip.mp4', 5000);
 
         $response = $this->postJson('/api/media', ['file' => $file]);
 
@@ -107,11 +118,12 @@ class MediaControllerTest extends TestCase
 
     public function test_video_over_the_size_cap_is_rejected(): void
     {
-        $file = UploadedFile::fake()->create('clip.mp4', 102400 + 1, 'video/mp4');
+        $file = $this->mp4File('clip.mp4', 102400 + 1);
 
         $response = $this->postJson('/api/media', ['file' => $file]);
 
         $response->assertStatus(422);
+        $this->assertStringContainsString('too large', (string) $response->json('message'), 'refused for its size, not for its type');
         $this->assertSame(0, MediaAssetModel::count());
     }
 

@@ -19,6 +19,7 @@ use EasyCo\Catalog\Product;
 use EasyCo\Catalog\VariationAxis;
 use EasyCo\Media\Contracts\MediaStorageAdapter;
 use EasyCo\Media\Exceptions\ImageNotCleanableException;
+use EasyCo\Media\Exceptions\UnsupportedFileTypeException;
 use EasyCo\Media\Jobs\ProcessMediaAssetJob;
 use EasyCo\Media\Persistence\Eloquent\MediaAssetModel;
 use EasyCo\Media\Storage\MediaUpload;
@@ -74,16 +75,27 @@ class CleanUploadTest extends TestCase
 
         $this->assertStringNotContainsString(self::MARKER, $bytes);
         $this->assertSame($this->fromSos($dirty), $this->fromSos($bytes));
-        $this->assertMatchesRegularExpression('#^uploads/\d{4}/\d{2}/[0-9a-f-]{36}\.JPG$#', $stored->path, 'the client\'s own extension is kept when it names the format');
+        $this->assertMatchesRegularExpression('#^uploads/\d{4}/\d{2}/[0-9a-f-]{36}\.jpg$#', $stored->path, 'the extension is the one of the detected type, not the one of the client name');
     }
 
     public function test_the_extension_follows_what_is_stored(): void
     {
         $adapter = app(MediaStorageAdapter::class);
 
-        $this->assertStringEndsWith('.jpg', $adapter->store($this->capture(fn () => imagebmp($this->gd())), 'scan.bmp')->path, 'a converted picture is a .jpg');
         $this->assertStringEndsWith('.png', $adapter->store($this->png($this->dirtyPngChunks()), 'wrong-name.jpg')->path, 'the content decides, not the name');
-        $this->assertStringEndsWith('.jpeg', $adapter->store($this->jpeg(), 'a.jpeg')->path);
+        $this->assertStringEndsWith('.jpg', $adapter->store($this->jpeg(), 'a.jpeg')->path, 'the canonical extension of the detected type');
+    }
+
+    public function test_a_picture_type_that_is_not_on_the_list_is_refused_and_nothing_is_stored(): void
+    {
+        try {
+            app(MediaStorageAdapter::class)->store($this->capture(fn () => imagebmp($this->gd())), 'scan.bmp');
+            $this->fail('stored');
+        } catch (UnsupportedFileTypeException) {
+            // refused: the media library does not take this type
+        }
+
+        $this->assertSame([], $this->files());
     }
 
     public function test_a_video_is_stored_exactly_as_it_came(): void

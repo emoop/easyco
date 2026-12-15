@@ -5,6 +5,7 @@ namespace Tests\Feature\Media;
 use App\Filament\Resources\BrandResource\Pages\CreateBrand;
 use EasyCo\Media\Contracts\MediaStorageAdapter;
 use EasyCo\Media\Exceptions\ImageNotCleanableException;
+use EasyCo\Media\Exceptions\UnsupportedFileTypeException;
 use EasyCo\Media\MediaDetails;
 use EasyCo\Media\Persistence\Eloquent\MediaAssetModel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -96,13 +97,15 @@ class UploadDetailsTest extends TestCase
         $this->assertSame([], Storage::disk('public')->allFiles());
     }
 
-    public function test_a_video_and_an_unknown_file_are_not_taken_for_a_damaged_picture(): void
+    public function test_a_video_is_not_taken_for_a_damaged_picture_and_an_unknown_file_is_refused(): void
     {
         $mp4 = "\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom".str_repeat("\x05", 100);
         $adapter = app(MediaStorageAdapter::class);
 
         $this->assertStringEndsWith('.mp4', $adapter->store($mp4, 'clip.mp4')->path);
-        $this->assertStringEndsWith('.bin', $adapter->store('plain bytes', 'notes.bin')->path);
+
+        $this->expectException(UnsupportedFileTypeException::class);
+        $adapter->store('plain bytes', 'notes.bin');
     }
 
     // ---- §2 ----------------------------------------------------------------------------------------------------------------------

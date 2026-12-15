@@ -27,9 +27,22 @@ server {
         return 404;
     }
 
-    # Uploaded files must never run as code, whatever their name.
+    # Uploaded files must never run as code, whatever their name. This rule tests the WHOLE path, so a script name followed by more path is refused too. It comes
+    # first on purpose; the allowlist below does not replace it.
     location ~* ^/storage/.*\.(php|phtml|phar|php[0-9])($|/) {
         return 404;
+    }
+
+    # SEC-MEDIA: a file under /storage is served only with an extension the app writes: pictures and videos (the types of UploadedFileType, as stored) and the stylesheets and icons the app makes
+    # itself. Any other name is 404, so an uploaded file is never run or shown as a page or a script, whatever its name.
+    location ~* ^/storage/(?!.*\.(?:jpe?g|png|gif|webp|avif|ico|mp4|webm|mov|css)$) {
+        return 404;
+    }
+
+    # The videos and stylesheets of /storage are never sniffed as another type (the pictures rule below sends the same header).
+    location ~* ^/storage/.*\.(?:mp4|webm|mov|css)$ {
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
     }
 
     # robots.txt is answered by Laravel on purpose (RobotsTxt in app/Storefront/Seo; there is no static file): rules, Sitemap line and the EASYCO_NOINDEX answer.
@@ -56,6 +69,7 @@ server {
         access_log off;
         expires 30d;
         add_header Cache-Control "public";
+        add_header X-Content-Type-Options "nosniff" always;
         try_files $uri =404;
     }
 
