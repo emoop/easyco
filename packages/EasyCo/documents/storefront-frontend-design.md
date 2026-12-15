@@ -208,11 +208,11 @@ existing conventions — not a storefront-only shortcut.
 
 ## §7. Routes and view organization
 
-Mirrors the URL structure of raf.bg (the real store this platform will
+Mirrors the URL structure of example.com (the real store this platform will
 eventually replace), specifically so existing indexed URLs, inbound
 social links, and customer bookmarks keep working unchanged the day a
 real domain migrates from WooCommerce to EasyCo — confirmed against the
-real, current raf.bg URLs rather than assumed:
+real, current example.com URLs rather than assumed:
 
 - `mysite.com/product/roklia-kare`
 - `mysite.com/product-category/clothing/dress`
@@ -250,7 +250,7 @@ Catalog's slug generator already produces native-script slugs
 (confirmed in `CatalogSlugGeneratorTest` — a Bulgarian product name
 produces a Cyrillic slug, not a transliteration), so real URLs under
 this structure look like `/product/лятна-рокля-каре`, matching how
-`raf.bg` itself would render a Cyrillic product name — nothing further
+`example.com` itself would render a Cyrillic product name — nothing further
 to decide here, this follows automatically from a decision already made
 in Catalog.
 
@@ -321,7 +321,7 @@ Recorded here so it's a conscious choice, matching this project's own
    (with a brief, sub-second anonymous flash before the real cart
    count/name load in) confirmed as the default over Edge Side
    Includes.
-2. **§7's URL structure** — confirmed to mirror `raf.bg`'s real,
+2. **§7's URL structure** — confirmed to mirror `example.com`'s real,
    current structure (`/product/{slug}`, `/product-category/{path}`,
    `/product-tag/{slug}`) rather than a shorter, invented scheme,
    specifically to preserve existing indexed URLs and inbound links

@@ -26,7 +26,7 @@ Your job is to walk the person through **installation** (composer install, envir
 **Prerequisites.** Before starting, make sure these are installed:
 - PHP 8.3 or newer (the project's `composer.json` requires `^8.3`)
 - Composer
-- Node.js 20.19+ or 22.12+ (required by Vite 8, used in step 6 below for the frontend build)
+- Node.js 24 (what CI and the Docker build use; Vite 8 itself needs 20.19+ or 22.12+). Used in step 6 below for the frontend build
 - MySQL or MariaDB — required to actually run the store; see step 4 below for why SQLite isn't the right choice here, even for a first local install
 
 **Installation steps** (verified against the project's own `README.md` — walk the person through these one at a time, don't dump them all at once unless they ask for the full list up front):

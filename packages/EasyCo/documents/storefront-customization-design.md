@@ -8,7 +8,7 @@ that gets its own short spec before it is built. **Date:** 2026-10-15.
 `staff-access-domain-design.md` (permissions).
 **References studied:** WoodMart's header builder (rows × columns of elements, separate desktop and mobile layouts, a catalog of
 elements: logo, menus, search, account, cart, wishlist, text/HTML, HTML block, button, social, divider/space) and the owner's shop
-raf.bg (promo top bar, mega menu left, account/wishlist/cart/search right, category banners, legal footer column).
+example.com (promo top bar, mega menu left, account/wishlist/cart/search right, category banners, legal footer column).
 
 ---
 

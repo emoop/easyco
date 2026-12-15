@@ -84,20 +84,56 @@ final class TestDatabase
     }
 
     /**
+     * DB_URL of the test run, or null when none is set: the process environment first, then .env.testing (the same order
+     * as configuredTestDatabase()). Laravel lets a URL override DB_DATABASE (config/database.php, 'url' => env('DB_URL')),
+     * so a set URL is the database the tests would really use.
+     */
+    public static function configuredTestUrl(?string $envTestingPath = null): ?string
+    {
+        $fromProcess = self::fromProcessEnvironment('DB_URL');
+
+        if ($fromProcess !== null) {
+            return $fromProcess;
+        }
+
+        return self::fromFile($envTestingPath ?? \dirname(__DIR__, 2).DIRECTORY_SEPARATOR.self::TEST_ENVIRONMENT_FILE, 'DB_URL');
+    }
+
+    /**
      * Throws unless $testDatabase is safe to be migrated, truncated and written by tests: it has a name, the name contains
      * "test", and it is not the database .env names. Letter case is ignored: MySQL on Windows ignores it in database names.
+     *
+     * $testUrl is the DB_URL of the run, when one is set: it overrides the database name, so the database in its path
+     * must pass the same rules. A URL that names no database, or cannot be read, is refused.
      */
-    public static function assertSafe(string $testDatabase, ?string $envDatabase): void
+    public static function assertSafe(string $testDatabase, ?string $envDatabase, ?string $testUrl = null): void
+    {
+        self::assertSafeName($testDatabase, $envDatabase, 'the test database');
+
+        if ($testUrl !== null && trim($testUrl) !== '') {
+            self::assertSafeName(self::databaseOfUrl($testUrl), $envDatabase, 'the database of DB_URL');
+        }
+    }
+
+    /** The database a connection URL names (its path), or '' when it names none or the URL cannot be parsed. */
+    private static function databaseOfUrl(string $url): string
+    {
+        $path = parse_url($url, PHP_URL_PATH);
+
+        return is_string($path) ? rawurldecode(trim($path, '/')) : '';
+    }
+
+    private static function assertSafeName(string $database, ?string $envDatabase, string $what): void
     {
         $reason = match (true) {
-            trim($testDatabase) === '' => 'the test database name is empty.',
-            stripos($testDatabase, 'test') === false => "the test database \"{$testDatabase}\" does not contain \"test\" in its name.",
-            $envDatabase !== null && strcasecmp($testDatabase, $envDatabase) === 0 => "the test database \"{$testDatabase}\" is the database of .env (DB_DATABASE), and the tests would empty it.",
+            trim($database) === '' => "{$what} name is empty.",
+            stripos($database, 'test') === false => "{$what} \"{$database}\" does not contain \"test\" in its name.",
+            $envDatabase !== null && strcasecmp($database, $envDatabase) === 0 => "{$what} \"{$database}\" is the database of .env (DB_DATABASE), and the tests would empty it.",
             default => null,
         };
 
         if ($reason !== null) {
-            throw new RuntimeException('Refusing to run the tests: '.$reason.' Set DB_DATABASE in .env.testing (or in the process environment) to a database of its own with "test" in its name.');
+            throw new RuntimeException('Refusing to run the tests: '.$reason.' Set DB_DATABASE (and DB_URL, if one is set) in .env.testing (or in the process environment) to a database of its own with "test" in its name.');
         }
     }
 

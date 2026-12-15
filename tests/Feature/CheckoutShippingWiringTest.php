@@ -54,8 +54,6 @@ use Tests\Support\Shipping\FakeRateProvider;
 use Tests\Support\Shipping\Fakes;
 use Tests\TestCase;
 
-require_once __DIR__.'/../Support/Shipping/FakeCarrier.php';
-
 /**
  * Shipping stage 4e (shipping-domain-design.md §9.1): POST /api/checkout resolves the customer's shipping choice through
  * CheckoutShippingResolver BEFORE the placement transaction, puts it into the order total and the payment amount, stores

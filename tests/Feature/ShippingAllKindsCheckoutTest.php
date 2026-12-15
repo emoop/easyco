@@ -15,8 +15,6 @@ use Tests\Support\Shipping\FakeRateProvider;
 use Tests\Support\Shipping\Fakes;
 use Tests\TestCase;
 
-require_once __DIR__.'/../Support/Shipping/FakeCarrier.php';
-
 /**
  * Shipping stage 5g-2b (shipping-domain-design.md 9.3.4, 9.3.6): the handles of an `all` quote are the handles checkout verifies.
  * Each kind's handle is issued from THAT kind's own pricing hash, so it is accepted for the kind it was quoted for and for no other

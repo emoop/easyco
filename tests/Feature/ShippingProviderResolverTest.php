@@ -13,8 +13,6 @@ use Tests\Support\Shipping\FakeRateProvider;
 use Tests\Support\Shipping\FakeShipmentGateway;
 use Tests\TestCase;
 
-require_once __DIR__.'/../Support/Shipping/FakeCarrier.php';
-
 /**
  * Shipping stage 3c (shipping-domain-design.md §6): the resolver refuses by name
  * and never falls back; carriers are listed from the registry, so an extension

@@ -44,8 +44,6 @@ use Tests\Support\Shipping\FakeRateProvider;
 use Tests\Support\Shipping\Fakes;
 use Tests\TestCase;
 
-require_once __DIR__.'/../Support/Shipping/FakeCarrier.php';
-
 /**
  * Shipping stage 6b (shipping-domain-design.md section 9.2.4): the quote and the checkout resolver decide eligibility with the
  * method's destination SCOPE. An `any` method serves a street address and a pickup point; the reason code and status of a

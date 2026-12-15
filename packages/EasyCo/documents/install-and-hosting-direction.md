@@ -2,7 +2,7 @@
 
 ## The question
 
-Today's dev.raf.bg setup (VPS hardening, Coolify, terminal, keys) is too hard for a non-developer.
+Today's dev.example.com setup (VPS hardening, Coolify, terminal, keys) is too hard for a non-developer.
 The market expects WordPress-style installs: minutes, no hashes, no terminal. How does EasyCo get
 there?
 

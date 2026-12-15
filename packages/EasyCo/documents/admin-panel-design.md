@@ -368,7 +368,7 @@ begin migrating or entering products.
   confirmed resolution.
 - Order creation/editing from admin — orders originate from checkout
   only, per `checkout-domain-design.md`'s own model.
-- Any bulk import (CSV/spreadsheet) tooling for onboarding raf.bg's
+- Any bulk import (CSV/spreadsheet) tooling for onboarding example.com's
   existing catalog — a real, near-term need, but a separate tool/task,
   not part of the panel itself.
 - Site Settings' own admin edit screen's exact field layout — the

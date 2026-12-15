@@ -46,8 +46,6 @@ use Tests\Support\Shipping\FakeRateProvider;
 use Tests\Support\Shipping\Fakes;
 use Tests\TestCase;
 
-require_once __DIR__.'/../Support/Shipping/FakeCarrier.php';
-
 /**
  * Shipping stage 4d (shipping-domain-design.md §9.1.3): CheckoutShippingResolver — (cart, destination, method id, quote
  * handle, expected amount) -> an immutable ShippingSelection or a NAMED refusal. Called directly; nothing is wired into

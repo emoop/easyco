@@ -2,7 +2,7 @@
 
 Not designed yet. Raised by the domain owner from direct, ongoing
 experience with aggressive scanning bots causing real problems on his
-production WooCommerce site (raf.bg).
+production WooCommerce site (example.com).
 
 ## The gap this covers
 

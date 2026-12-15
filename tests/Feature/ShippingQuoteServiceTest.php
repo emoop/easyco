@@ -53,8 +53,6 @@ use Tests\Support\Shipping\FakeRateProvider;
 use Tests\Support\Shipping\Fakes;
 use Tests\TestCase;
 
-require_once __DIR__.'/../Support/Shipping/FakeCarrier.php';
-
 /**
  * Shipping stage 3d part 1 (shipping-domain-design.md §6.7): the quote service and
  * the quote handle, called directly. Real MySQL, real pricing, real zones.
