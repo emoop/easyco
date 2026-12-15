@@ -9,6 +9,7 @@ use App\Filament\Resources\RoleResource\Pages\EditRole;
 use App\Filament\Resources\RoleResource\Pages\ListRoles;
 use App\Filament\Resources\RoleResource\Pages\ViewRole;
 use App\Filament\Support\RoleLabel;
+use App\Services\Staff\StaffAdministration;
 use BackedEnum;
 use EasyCo\Staff\Enums\Permission;
 use EasyCo\Staff\Persistence\Eloquent\RoleModel;
@@ -121,6 +122,11 @@ class RoleResource extends Resource
             return false;
         }
 
+        // SEC-5c: a role that grants more than the acting staff member holds is not theirs to edit (StaffAdministration refuses it too)
+        if (array_diff($record->permissions, array_map(static fn (Permission $permission): string => $permission->value, app(StaffAdministration::class)->actorPermissions())) !== []) {
+            return false;
+        }
+
         return parent::canEdit($record);
     }
 
@@ -132,7 +138,8 @@ class RoleResource extends Resource
                 ->required(),
             CheckboxList::make('permissions')
                 ->label(__('roles.fields.permissions'))
-                ->options(self::permissionOptions())
+                // SEC-5c: only the permissions the acting staff member holds themself (StaffAdministration checks again)
+                ->options(fn (): array => array_intersect_key(self::permissionOptions(), array_flip(array_map(static fn (Permission $permission): string => $permission->value, app(StaffAdministration::class)->actorPermissions()))))
                 // Not required — an empty selection is valid
                 // (staff-access-domain-design.md §11: "an empty role"
                 // is an explicitly tested, valid case).

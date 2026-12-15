@@ -2,37 +2,31 @@
 
 namespace App\Filament\Resources\RoleResource\Pages;
 
+use App\Filament\Concerns\ShowsStaffAdministrationRefusals;
 use App\Filament\Resources\RoleResource;
-use EasyCo\Staff\Contracts\RoleRepository;
-use EasyCo\Staff\Enums\Permission;
+use App\Services\Staff\StaffAdministration;
+use App\Services\Staff\StaffAdministrationRefused;
 use EasyCo\Staff\Persistence\Eloquent\RoleModel;
-use EasyCo\Staff\Role;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * Write-interception per admin-panel-design.md §5 — the form reads
- * directly through RoleModel, but every write goes through the real
- * domain Role::create() + RoleRepository, never a raw Eloquent
- * ::create(). Always produces a non-system Role, structurally —
- * Role::create() has no isSystem parameter at all (Role.php's own
- * "isSystem=true is only reachable via createSystemRole()," seeding-
- * layer-only), so nothing a user submits here can ever influence it.
+ * Write-interception per admin-panel-design.md §5: the write is StaffAdministration's (SEC-5c), which accepts only permissions the actor holds
+ * themself. Always a non-system role: Role::create() has no isSystem parameter, so nothing a user submits can influence it.
  */
 class CreateRole extends CreateRecord
 {
+    use ShowsStaffAdministrationRefusals;
+
     protected static string $resource = RoleResource::class;
 
     protected function handleRecordCreation(array $data): Model
     {
-        $permissions = array_map(
-            static fn (string $value): Permission => Permission::from($value),
-            $data['permissions'] ?? []
-        );
-
-        $role = Role::create($data['name'], $permissions);
-
-        app(RoleRepository::class)->save($role);
+        try {
+            $role = app(StaffAdministration::class)->createRole((string) $data['name'], array_values($data['permissions'] ?? []));
+        } catch (StaffAdministrationRefused $refusal) {
+            $this->showRefusal($refusal);
+        }
 
         return RoleModel::find($role->id());
     }

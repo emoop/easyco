@@ -10,6 +10,7 @@ use App\Filament\Resources\StaffResource\Pages\ListStaff;
 use App\Filament\Support\RoleLabel;
 use App\Rules\PasswordRule;
 use App\Rules\StaffAccountFields;
+use App\Services\Staff\StaffAdministration;
 use BackedEnum;
 use EasyCo\Staff\Enums\Permission;
 use EasyCo\Staff\Persistence\Eloquent\StaffModel;
@@ -119,14 +120,23 @@ class StaffResource extends Resource
                 // STAFF-fix-1: the shared PasswordPolicy, staff audience (12+ characters). Not run on an empty value, so an
                 // empty field on edit still means «unchanged»; existing hashes are never re-checked.
                 ->rule(fn (Get $get): PasswordRule => PasswordRule::staff((string) $get('email')))
+                ->disabled(fn (?StaffModel $record): bool => $record !== null && ! app(StaffAdministration::class)->mayChange((string) $record->id))
                 ->helperText(fn (string $operation): ?string => $operation === 'edit' ? __('staff.fields.password_help_edit') : null),
             Select::make('role_id')
                 ->label(__('staff.fields.role'))
-                // STAFF-fix-1.1: system roles by their Bulgarian label, the merchant's roles as typed
-                ->options(fn (): array => RoleLabel::options())
+                // STAFF-fix-1.1: system roles by their Bulgarian label, the merchant's roles as typed.
+                // SEC-5c: only the roles the acting staff member could give (and, on edit, the one the member has now); StaffAdministration checks again
+                ->options(function (?StaffModel $record): array {
+                    $offered = array_flip([...app(StaffAdministration::class)->assignableRoleIds(), ...($record !== null ? [(string) $record->role_id] : [])]);
+
+                    return array_intersect_key(RoleLabel::options(), $offered);
+                })
+                // one's own role does not change, and a member with rights the acting staff member lacks is not changed (the writer refuses both)
+                ->disabled(fn (?StaffModel $record): bool => $record !== null && (app(StaffAdministration::class)->isSelf((string) $record->id) || ! app(StaffAdministration::class)->mayChange((string) $record->id)))
                 ->required(),
             Toggle::make('is_active')
                 ->label(__('staff.fields.is_active'))
+                ->disabled(fn (?StaffModel $record): bool => $record !== null && (app(StaffAdministration::class)->isSelf((string) $record->id) || ! app(StaffAdministration::class)->mayChange((string) $record->id)))
                 // Staff::create() always starts active — a toggle that
                 // can only ever be "on" at creation time is confusing,
                 // not useful. Shown only on the Edit form.

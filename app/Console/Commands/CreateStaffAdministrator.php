@@ -4,11 +4,11 @@ namespace App\Console\Commands;
 
 use App\Rules\PasswordRule;
 use App\Rules\StaffAccountFields;
-use EasyCo\Staff\Contracts\PasswordHasher;
+use App\Services\Staff\StaffAdministration;
+use App\Services\Staff\StaffAdministrationRefused;
 use EasyCo\Staff\Contracts\RoleRepository;
 use EasyCo\Staff\Contracts\StaffRepository;
 use EasyCo\Staff\Seeders\StaffSystemRolesSeeder;
-use EasyCo\Staff\Staff;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Validator;
 
@@ -37,6 +37,10 @@ use Illuminate\Support\Facades\Validator;
  * (App\Rules\StaffAccountFields) right after they are asked; an empty or
  * invalid one prints the validation message and exits 1 before the
  * password is even asked, so nothing reaches Staff::create().
+ *
+ * SEC-5c: the write is StaffAdministration::createAdministratorAsSystem() (the system actor: no panel user, so no rights check). An email that
+ * is already registered (compared case-insensitively, as Staff stores it) is refused with its message and exit code 1, before the password is
+ * asked and again at the write; nothing is written.
  */
 class CreateStaffAdministrator extends Command
 {
@@ -44,7 +48,7 @@ class CreateStaffAdministrator extends Command
 
     protected $description = 'Create the first Staff (Administrator role) — see staff-access-domain-design.md §8';
 
-    public function handle(StaffRepository $staffRepository, RoleRepository $roleRepository, PasswordHasher $passwordHasher): int
+    public function handle(StaffRepository $staffRepository, RoleRepository $roleRepository, StaffAdministration $administration): int
     {
         if ($staffRepository->any() && ! $this->option('force')) {
             $this->error('A Staff member already exists. Pass --force to create another anyway.');
@@ -84,6 +88,12 @@ class CreateStaffAdministrator extends Command
             return self::FAILURE;
         }
 
+        if ($administration->emailIsTaken((string) $email)) {
+            $this->error(__('staff.refused.email_taken'));
+
+            return self::FAILURE;
+        }
+
         $password = (string) $this->secret('Password');
 
         $problem = $password === '' ? __('staff.password.required') : PasswordRule::staff($email)->message($password);
@@ -94,9 +104,13 @@ class CreateStaffAdministrator extends Command
             return self::FAILURE;
         }
 
-        $passwordHash = $passwordHasher->hash($password);
-        $staff = Staff::create($email, $passwordHash, $name, $administratorRole);
-        $staffRepository->save($staff);
+        try {
+            $staff = $administration->createAdministratorAsSystem((string) $email, (string) $name, $password);
+        } catch (StaffAdministrationRefused $refusal) {
+            $this->error($refusal->getMessage());
+
+            return self::FAILURE;
+        }
 
         $this->info("Administrator created: {$staff->email()}");
 

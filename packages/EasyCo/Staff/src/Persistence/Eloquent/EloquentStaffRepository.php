@@ -58,6 +58,25 @@ final class EloquentStaffRepository implements StaffRepository
         return $model !== null ? $this->toDomainStaff($model) : null;
     }
 
+    public function lockActiveWithRole(string $roleId): array
+    {
+        return StaffModel::query()
+            ->where('role_id', $roleId)
+            ->where('is_active', true)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->pluck('id')
+            ->map(static fn ($id): string => (string) $id)
+            ->all();
+    }
+
+    public function findByIdForUpdate(string $id): ?Staff
+    {
+        $model = StaffModel::query()->whereKey($id)->lockForUpdate()->first();
+
+        return $model !== null ? $this->toDomainStaff($model) : null;
+    }
+
     public function any(): bool
     {
         return StaffModel::withTrashed()->exists();

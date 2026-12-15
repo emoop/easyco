@@ -2,74 +2,37 @@
 
 namespace App\Filament\Resources\StaffResource\Pages;
 
+use App\Filament\Concerns\ShowsStaffAdministrationRefusals;
 use App\Filament\Resources\StaffResource;
-use EasyCo\Staff\Contracts\PasswordHasher;
-use EasyCo\Staff\Contracts\RoleRepository;
-use EasyCo\Staff\Contracts\StaffRepository;
+use App\Services\Staff\StaffAdministration;
+use App\Services\Staff\StaffAdministrationRefused;
 use EasyCo\Staff\Persistence\Eloquent\StaffModel;
-use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
-use RuntimeException;
 
 /**
- * Write-interception per admin-panel-design.md §5, plus this page's own
- * decision resolving staff-access-domain-design.md §12.2's explicitly
- * deferred question: nothing prevents deactivate() from being called on
- * the last remaining active staff member at the domain layer, so the
- * guard is enforced here instead, where StaffRepository::countActive()
- * gives the cross-Staff visibility a single Staff aggregate cannot have.
+ * Write-interception per admin-panel-design.md §5. The write is StaffAdministration's (SEC-5c): it checks the actor's rights, keeps at least one
+ * active administrator (under a lock; this page used to count all active staff, without one) and refuses a change of one's own role or active flag.
  */
 class EditStaff extends EditRecord
 {
+    use ShowsStaffAdministrationRefusals;
+
     protected static string $resource = StaffResource::class;
 
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
-        $staff = app(StaffRepository::class)->findById((string) $record->id);
-
-        if ($staff === null) {
-            throw new RuntimeException("Staff \"{$record->id}\" could not be reloaded from the domain layer.");
+        try {
+            app(StaffAdministration::class)->updateStaff(
+                (string) $record->id,
+                roleId: isset($data['role_id']) ? (string) $data['role_id'] : null,
+                password: filled($data['password'] ?? null) ? (string) $data['password'] : null,
+                isActive: array_key_exists('is_active', $data) ? (bool) $data['is_active'] : null,
+            );
+        } catch (StaffAdministrationRefused $refusal) {
+            $this->showRefusal($refusal);
         }
 
-        $wasActive = $staff->isActive();
-        $willBeActive = (bool) ($data['is_active'] ?? $staff->isActive());
-
-        if ($wasActive && ! $willBeActive) {
-            $activeCount = app(StaffRepository::class)->countActive();
-
-            if ($activeCount <= 1) {
-                Notification::make()
-                    ->title(__('staff.notifications.cannot_deactivate_last_active'))
-                    ->danger()
-                    ->send();
-
-                $this->halt();
-            }
-        }
-
-        if ($willBeActive && ! $wasActive) {
-            $staff->reactivate();
-        } elseif (! $willBeActive && $wasActive) {
-            $staff->deactivate();
-        }
-
-        if (filled($data['password'] ?? null)) {
-            $staff->changePasswordHash(app(PasswordHasher::class)->hash($data['password']));
-        }
-
-        $selectedRole = app(RoleRepository::class)->findById((string) $data['role_id']);
-
-        if ($selectedRole === null) {
-            throw new RuntimeException("Role \"{$data['role_id']}\" could not be found.");
-        }
-
-        if ($selectedRole->id() !== $staff->role()->id()) {
-            $staff->changeRole($selectedRole);
-        }
-
-        app(StaffRepository::class)->save($staff);
-
-        return StaffModel::find($staff->id());
+        return StaffModel::find($record->id);
     }
 }
