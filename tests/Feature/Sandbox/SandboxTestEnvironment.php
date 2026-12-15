@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Sandbox;
 
+use Tests\Support\EnvironmentRestore;
 use Tests\Support\TestDatabase;
 
 /**
@@ -107,18 +108,16 @@ final class SandboxTestEnvironment
         self::set('APP_ENV', 'testing');
     }
 
-    /** @param array{putenv: array<string, string>, env: array<mixed>, server: array<mixed>} $saved */
+    /**
+     * TEST-WIN: only what the test CHANGED is touched in the process environment (see Tests\Support\EnvironmentRestore), and an entry
+     * Windows or PHP rejects (empty name, a name with "=" or only digits, a NUL in the value) is never written back: one such entry
+     * makes every later proc_open of the worker fail with «CreateProcess failed, error code: 87».
+     *
+     * @param  array{putenv: array<string, string>, env: array<mixed>, server: array<mixed>}  $saved
+     */
     private static function putBack(array $saved): void
     {
-        foreach (array_keys(array_diff_key(getenv(), $saved['putenv'])) as $name) {
-            putenv((string) $name);
-        }
-
-        foreach ($saved['putenv'] as $name => $value) {
-            if (getenv((string) $name) !== $value) {
-                putenv($name.'='.$value);
-            }
-        }
+        EnvironmentRestore::apply(EnvironmentRestore::plan($saved['putenv'], getenv()));
 
         $_ENV = $saved['env'];
         $_SERVER = $saved['server'];

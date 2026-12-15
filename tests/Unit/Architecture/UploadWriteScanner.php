@@ -7,7 +7,7 @@ namespace Tests\Unit\Architecture;
  *
  * A source is «in scope» when it names the Storage facade, an uploaded file, a file field or a Livewire upload (a `->put(` on a cache or a session in a file that has none of these is not a file
  * write). Comments and the text of strings are blanked first, so a word in a comment or a message is never a hit. A hit is a call of `put`, `putFile`, `putFileAs`, `store`, `storeAs`,
- * `storePublicly`, `storePubliclyAs`, `writeStream`, `append`, `prepend`, `move`, `save`, `toFile` or `extractTo` on an object (`->`) or on the Storage facade, or of the functions
+ * `storePublicly`, `storePubliclyAs`, `writeStream`, `append`, `prepend`, `move`, `save`, `toFile` or `extractTo` on an object (`->`) or on the Storage facade, or of the functions, with or without ONE leading backslash (`\copy(` is the global function; `Foo\copy(` is not),
  * `file_put_contents`, `move_uploaded_file`, `copy`, `rename`, `fwrite`, `fputs` and `symlink`. (A static call on another class, `Cache::put(`, `HelpLink::append(`, a date's `->copy()` and a method
  * that is merely named `copy`, a repository's `->save($aggregate)` and a model's argument-less `->save()` are not file writes.) A source is also in scope when it names an injected filesystem (`Filesystem`, `FilesystemAdapter`, `FilesystemManager`).
  */
@@ -15,7 +15,7 @@ final class UploadWriteScanner
 {
     private const SCOPE = '/Storage::|\bUploadedFile\b|->file\(|\bFileUpload\b|\bWithFileUploads\b|->getRealPath\(|\bFilesystem\b|\bFilesystemAdapter\b|\bFilesystemManager\b/';
 
-    private const WRITE = '/(?:->|\bStorage::)(put|putFile|putFileAs|store|storeAs|storePublicly|storePubliclyAs|writeStream|append|prepend|move|save|toFile|extractTo)\s*\(|(?<![\w>:$\\\\])(?<!function )(file_put_contents|move_uploaded_file|copy|rename|fwrite|fputs|symlink)\s*\(/';
+    private const WRITE = '/(?:->|\bStorage::)(put|putFile|putFileAs|store|storeAs|storePublicly|storePubliclyAs|writeStream|append|prepend|move|save|toFile|extractTo)\s*\(|(?<![\w>:$\\\\])(?<!function )\\\\?(file_put_contents|move_uploaded_file|copy|rename|fwrite|fputs|symlink)\s*\(/';
 
     /** A repository's `->save($aggregate)` and a model's `->save()` without an argument store a database row, not a file (a file save always names where). */
     private const NOT_A_FILE = '/(?:Repository::class\)|\$repository|\$repo)\s*->save\s*\(|->save\(\s*\)/';
