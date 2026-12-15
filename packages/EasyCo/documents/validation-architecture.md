@@ -162,13 +162,15 @@ Architecture tests in `tests/Unit/Architecture/` scan `app/` and `packages/EasyC
 | date pickers | a store date-time picker (`DateTimePicker`) not pinned with `StoreDateTime::pickerTimezone()` | planned, VAL-4 |
 | courier and module boundary | courier-code literals; unescaped module HTML; unvalidated hook returns | VAL-2 |
 | phone and email | `IdentityKeys::phone(`; hand-made phone or email normalisation | VAL-3 |
-| raw writes | `DB::table('orders' / 'stock_levels' / 'promotion_redemptions')` writes outside a whitelist | VAL-4 |
+| raw writes | frozen by `RawTableWriteTest` (ARCH-1); their removal is VAL-4 / VAL-2 / SEC-5e, as pinned there | in force (ARCH-1) |
 | views | `number_format(` with `/ 100` | VAL-4 |
 | text fields | an order text field without PlainText and a maximum length | VAL-4 |
 | `PasswordFieldsUsePolicyTest` | a Filament password field (staff or customer) without `PasswordRule` of its audience, or with its own length/pattern rule; every password field is pinned and classified | in force (STAFF-fix-1) |
 | `MailProviderDoorTest` | a mail provider's API host outside its transport; a second HTTP client factory; `Mail::extend` outside `MailTransportsServiceProvider`; `verify()` called around `MailSetupCheck` | in force (MAIL-1) |
 | `MailLogSendDoorTest` | `new SendMailJob(` outside `MailDispatcher` | in force (MAIL-1.1) |
 | `UploadedFileDoorTest` | a file write to a disk outside the pinned call sites (with a scanner that is itself tested); a caller of `MediaStorageAdapter::store()` / `storeAt()` that is not pinned; the client's extension read anywhere; the list of types named outside `UploadedFileType`; a `FileUpload` that stores on its own; `/storage` rules in nginx or `.htaccess` that differ from the door's extensions | in force (SEC-MEDIA) |
+| `RawTableWriteTest` | a direct write (`DB::table()->update/insert/delete…`, raw SQL, a static or instance write on a model) to a table a package migration creates, outside that package's `src/Persistence/`; the derived tables are counted and every current site is pinned with its reason | in force (ARCH-1) |
+| `PackageBoundaryTest` | in `packages/EasyCo/*/src`: a reference to `App\`; a reference to another package outside the pinned pairs, or a composer `require` that differs from them; Illuminate, Filament, Livewire or a Laravel helper outside Persistence/, Providers/, Seeders/, Jobs/, Database/ and `Laravel*` files, except the pinned files | in force (ARCH-1) |
 
 Every architecture test also pins the list of allowed call sites. A new call site fails the test until someone looks at it and adds it on purpose.
 
