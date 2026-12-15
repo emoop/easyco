@@ -360,6 +360,44 @@ PHP;
         $this->assertSame([], UploadWriteScanner::writes($source), 'a date copy, a method named copy, a declaration, a static call, a model save and a repository save are not file writes');
     }
 
+    /** TEST-WIN: a fully-qualified call of a global function is a write like the plain call. */
+    public function test_the_scanner_sees_a_global_function_called_with_a_leading_backslash(): void
+    {
+        $head = "<?php\nuse Illuminate\\Contracts\\Filesystem\\Filesystem;\n";
+
+        foreach (['file_put_contents', 'move_uploaded_file', 'copy', 'rename', 'fwrite', 'fputs', 'symlink'] as $function) {
+            foreach (["\\{$function}(\$a, \$b);", "\\{$function} (\$a, \$b);", "\$x = \\{$function}(\$a, \$b);", "if (! \\{$function}(\$a, \$b)) {}", "return \\{$function}(\$a);", "foo(\\{$function}(\$a));"] as $code) {
+                $this->assertSame([$function], array_column(UploadWriteScanner::writes($head.$code."\n"), 'call'), $code);
+            }
+        }
+
+        $this->assertSame([['line' => 4, 'call' => 'copy']], UploadWriteScanner::writes($head."\n\\copy(\$a, \$b);\n"), 'the line number is that of the call');
+    }
+
+    /** TEST-WIN: what the leading-backslash rule must still NOT match. */
+    public function test_the_scanner_still_ignores_a_namespaced_function_a_method_a_static_call_and_a_declaration(): void
+    {
+        $head = "<?php\nuse Illuminate\\Contracts\\Filesystem\\Filesystem;\n";
+
+        foreach ([
+            'Foo\\copy($a, $b);' => 'a namespaced function',
+            '\\Foo\\copy($a, $b);' => 'a fully-qualified namespaced function',
+            '\\Foo\\Bar\\file_put_contents($a, $b);' => 'a deeper namespace',
+            '$x->copy($a);' => 'a method',
+            '$x?->rename($a);' => 'a nullsafe method',
+            'X::copy($a);' => 'a static call',
+            '\\X::copy($a);' => 'a static call on a fully-qualified class',
+            'function copy($a) {}' => 'a declaration',
+            'public function rename($a) {}' => 'a method declaration',
+            'function \\copy($a) {}' => 'a declaration with a backslash',
+            '$copy($a);' => 'a variable function',
+            'my_copy($a);' => 'a longer name',
+            'use function Foo\\copy;' => 'an import',
+        ] as $code => $why) {
+            $this->assertSame([], UploadWriteScanner::writes($head.$code."\n"), $why);
+        }
+    }
+
     public function test_the_scanner_counts_every_call_on_a_line_and_keeps_line_numbers(): void
     {
         $source = "<?php\n// one\n\n\$d = Storage::disk('public'); \$d->put('a', 1); \$d->put('b', 2);\n\$d->append('c', 'x');\n";
