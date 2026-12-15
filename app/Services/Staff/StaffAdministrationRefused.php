@@ -36,8 +36,20 @@ final class StaffAdministrationRefused extends RuntimeException
 
     public const SYSTEM_ROLE = 'system_role';
 
-    public function __construct(public readonly string $reason, public readonly ?string $field = null)
+    // STAFF-2: the own-password change
+    public const NO_ACTOR = 'no_actor';
+
+    public const WRONG_CURRENT_PASSWORD = 'wrong_current_password';
+
+    public const TOO_MANY_ATTEMPTS = 'too_many_attempts';
+
+    public const PASSWORD_UNCHANGED = 'password_unchanged';
+
+    public const PASSWORD_POLICY = 'password_policy';
+
+    /** @param  string|null  $detail  a sentence of its own (the password policy's), shown instead of the reason's */
+    public function __construct(public readonly string $reason, public readonly ?string $field = null, ?string $detail = null)
     {
-        parent::__construct((string) __('staff.refused.'.$reason));
+        parent::__construct($detail ?? (string) __('staff.refused.'.$reason));
     }
 }

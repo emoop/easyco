@@ -21,6 +21,8 @@ class PasswordFieldsUsePolicyTest extends TestCase
 {
     /** file => [the field's make() argument, as written => staff | customer | other] */
     private const KNOWN_FIELDS = [
+        // STAFF-2 «Моят профил»: the new password is the staff password and uses the rule; the current password is only CHECKED against the stored one and the repeat only compared with the new one
+        'app/Filament/Pages/MyProfile.php' => ["'current_password'" => 'other', "'new_password'" => 'staff', "'new_password_confirmation'" => 'other'],
         'app/Filament/Pages/Settings/CouriersSettings.php' => ['$path' => 'other'],       // a courier API secret
         'app/Filament/Pages/Settings/MailSettings.php' => ['$field->name' => 'other'],    // the SMTP password
         'app/Filament/Resources/StaffResource.php' => ["'password'" => 'staff'],

@@ -21,9 +21,10 @@ class StaffWriteDoorTest extends TestCase
     private const KNOWN_SITES = [
         // THE door
         'app/Services/Staff/StaffAdministration.php' => [
-            'Role::create', 'Role::rename', 'Role::updatePermissions', 'RoleRepository::save', 'RoleRepository::save', 'Staff::changePasswordHash', 'Staff::changeRole', 'Staff::create',
-            'Staff::deactivate', 'Staff::reactivate', 'StaffRepository::save', 'StaffRepository::save',
+            'Role::create', 'Role::rename', 'Role::updatePermissions', 'RoleRepository::save', 'RoleRepository::save', 'Staff::changePasswordHash', 'Staff::changePasswordHash', 'Staff::changeRole', 'Staff::create',
+            'Staff::deactivate', 'Staff::reactivate', 'StaffRepository::save', 'StaffRepository::save', 'StaffRepository::save',
         ],
+        // (changePasswordHash and one save twice: updateStaff() sets a password on a member's row, changeOwnPassword() on the actor's own, STAFF-2)
         // the seeder of the system roles (it runs when the application is installed or updated, with no panel user)
         'packages/EasyCo/Staff/src/Seeders/StaffSystemRolesSeeder.php' => ['Role::createSystemRole', 'RoleRepository::save'],
     ];

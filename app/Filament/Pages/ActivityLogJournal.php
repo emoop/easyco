@@ -8,6 +8,8 @@ use App\Models\ActivityLogModel;
 use App\Settings\Contracts\SiteSettingsRepository;
 use BackedEnum;
 use EasyCo\Staff\Enums\Permission;
+use EasyCo\Staff\Persistence\Eloquent\RoleModel;
+use EasyCo\Staff\Persistence\Eloquent\StaffModel;
 use Filament\Forms\Components\DatePicker;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\EmbeddedTable;
@@ -139,14 +141,17 @@ class ActivityLogJournal extends Page implements HasTable
                     ->formatStateUsing(fn (string $state): string => static::entityLabel($state)),
                 TextColumn::make('entity_id')
                     ->label(__('journal.columns.entity_id'))
+                    ->formatStateUsing(fn (ActivityLogModel $record): string => static::entityReference($record))
                     ->searchable(),
                 TextColumn::make('action')
                     ->label(__('journal.columns.action'))
                     ->formatStateUsing(fn (ActivityLogModel $record): string => static::actionLabel($record)),
                 TextColumn::make('old_value')
-                    ->label(__('journal.columns.old_value')),
+                    ->label(__('journal.columns.old_value'))
+                    ->formatStateUsing(fn (?string $state): ?string => static::valueLabel($state)),
                 TextColumn::make('new_value')
-                    ->label(__('journal.columns.new_value')),
+                    ->label(__('journal.columns.new_value'))
+                    ->formatStateUsing(fn (?string $state): ?string => static::valueLabel($state)),
                 TextColumn::make('staff_name')
                     ->label(__('journal.columns.staff_name'))
                     ->formatStateUsing(fn (?string $state): string => $state ?? __('journal.system_actor')),
@@ -215,6 +220,41 @@ class ActivityLogJournal extends Page implements HasTable
             return __('journal.action_created');
         }
 
-        return (string) $record->field;
+        // STAFF-2: a readable name for the fields of the staff and role entries (`journal.fields.<type>.<field>`); any other field is shown as stored
+        $key = 'journal.fields.'.$record->entity_type.'.'.$record->field;
+        $label = __($key);
+
+        return $label === $key ? (string) $record->field : $label;
+    }
+
+    /**
+     * STAFF-2: a staff member or a role is shown by its name, not by its id (the id when the row is gone); every other entity shows the id as stored.
+     */
+    protected static function entityReference(ActivityLogModel $record): string
+    {
+        if ($record->entity_type === 'staff') {
+            $staff = StaffModel::query()->find($record->entity_id);
+
+            return $staff !== null ? $staff->name.' ('.$staff->email.')' : (string) $record->entity_id;
+        }
+
+        if ($record->entity_type === 'role') {
+            return RoleModel::query()->find($record->entity_id)?->name ?? (string) $record->entity_id;
+        }
+
+        return (string) $record->entity_id;
+    }
+
+    /** STAFF-2: the few fixed values of the staff entries (`journal.values.<value>`: «зададена от друг служител»); any other value is shown as stored. */
+    protected static function valueLabel(?string $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        $key = 'journal.values.'.$value;
+        $label = __($key);
+
+        return $label === $key ? $value : $label;
     }
 }

@@ -11,6 +11,30 @@ return [
     'entities' => [
         'promotion' => 'Promo code',
         'price_list' => 'Price list',
+        'staff' => 'Staff member',
+        'role' => 'Role',
+    ],
+
+    // STAFF-2: the field names and values of the staff and role entries
+    'fields' => [
+        'staff' => [
+            'role' => 'Role',
+            'password' => 'Password',
+            'state' => 'State',
+        ],
+        'role' => [
+            'name' => 'Name',
+            'permissions' => 'Permissions',
+            'permissions_added' => 'Permissions added',
+            'permissions_removed' => 'Permissions removed',
+        ],
+    ],
+
+    'values' => [
+        'changed_by_self' => 'changed by the staff member',
+        'changed_by_other' => 'set by another staff member',
+        'active' => 'active',
+        'inactive' => 'inactive',
     ],
 
     'columns' => [

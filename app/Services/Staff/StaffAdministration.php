@@ -2,6 +2,9 @@
 
 namespace App\Services\Staff;
 
+use App\Rules\PasswordRule;
+use App\Security\Lockout\OwnPasswordLockout;
+use App\Services\ActivityLogger;
 use App\Services\PanelStaffActor;
 use App\Services\StaffPermissionPolicy;
 use EasyCo\Staff\Contracts\PasswordHasher;
@@ -14,6 +17,7 @@ use EasyCo\Staff\Persistence\Eloquent\RoleModel;
 use EasyCo\Staff\Role;
 use EasyCo\Staff\Seeders\StaffSystemRolesSeeder;
 use EasyCo\Staff\Staff;
+use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -31,6 +35,14 @@ use Illuminate\Support\Facades\DB;
  *     (RepeatableRead::transaction is not needed): what has to be kept apart are updates of rows that exist, and a row lock holds those; a new
  *     administrator being inserted can only raise the count.
  *
+ * STAFF-2: every active staff member may change their OWN password (changeOwnPassword(): no STAFF_MANAGE needed; the current password is checked, the
+ * wrong ones are counted by OwnPasswordLockout). A password set on a staff member's row, by themself or by another person, ends every other session of
+ * that member: the panel's AuthenticateSession compares the password hash kept in each session with the stored one, so a session that holds the old hash
+ * is logged out on its next request; the acting session keeps the new hash and gets a new session id.
+ *
+ * Every successful change is written to the activity log (ActivityLogger, entity types `staff` and `role`, no password and no hash in any entry). A
+ * refused change writes nothing.
+ *
  * The console command creates the first administrator as the SYSTEM actor (createAdministratorAsSystem()): no rights check, because there is no
  * panel user; the email rules still apply. Name and email of an existing staff member have no mutator in the domain, so they are not changed here.
  * Nothing is deleted: Staff and Role have no delete operation.
@@ -43,6 +55,8 @@ final class StaffAdministration
         private readonly PasswordHasher $hasher,
         private readonly PanelStaffActor $panelActor,
         private readonly StaffPermissionPolicy $policy,
+        private readonly ActivityLogger $journal,
+        private readonly OwnPasswordLockout $ownPasswordLockout,
     ) {
     }
 
@@ -135,6 +149,7 @@ final class StaffAdministration
             $administrators = $administrator !== null ? $this->staff->lockActiveWithRole((string) $administrator->id()) : [];
             $target = $this->staff->findByIdForUpdate($staffId) ?? throw new StaffAdministrationRefused(StaffAdministrationRefused::STAFF_NOT_FOUND);
             $self = $actor->id() === $target->id();
+            $oldRoleName = $target->role()->name();
             $actorPermissions = $actor->role()->permissions();
             $password = $password === '' ? null : $password;
 
@@ -190,8 +205,89 @@ final class StaffAdministration
 
             $this->staff->save($target);
 
+            $id = (string) $target->id();
+
+            if ($newRole !== null) {
+                $this->journal->logFieldChanged('staff', $id, 'role', $oldRoleName, $newRole->name());
+            }
+
+            if ($password !== null) {
+                $this->journal->logFieldChanged('staff', $id, 'password', null, $self ? 'changed_by_self' : 'changed_by_other');
+
+                if ($self) {
+                    $this->keepCurrentSession($target->passwordHash());
+                }
+            }
+
+            if ($deactivating || $reactivating) {
+                $this->journal->logFieldChanged('staff', $id, 'state', $deactivating ? 'active' : 'inactive', $deactivating ? 'inactive' : 'active');
+            }
+
             return $target;
         });
+    }
+
+    /**
+     * STAFF-2: the signed-in staff member changes their OWN password. No STAFF_MANAGE is needed: every active staff member may. A wrong current password
+     * is a field error on `current_password` and is counted (OwnPasswordLockout: 5 wrong ones start a lock of 5 min, 30 min, then 24 h; while locked the
+     * password is not even looked at). The new password must pass the staff password policy (PasswordRule::staff()) and differ from the current one.
+     * Afterwards the other sessions of this member end (see the class docblock) and the current session gets a new id.
+     *
+     * @throws StaffAdministrationRefused
+     */
+    public function changeOwnPassword(#[\SensitiveParameter] string $current, #[\SensitiveParameter] string $new): void
+    {
+        $model = $this->panelActor->current();
+        $actor = $model !== null ? $this->staff->findById((string) $model->getAuthIdentifier()) : null;
+
+        if ($actor === null || ! $actor->isActive()) {
+            throw new StaffAdministrationRefused(StaffAdministrationRefused::NO_ACTOR);
+        }
+
+        $id = (string) $actor->id();
+
+        if ($this->ownPasswordLockout->lockedFor($id, OwnPasswordLockout::ANY_ADDRESS) > 0) {
+            throw new StaffAdministrationRefused(StaffAdministrationRefused::TOO_MANY_ATTEMPTS, 'current_password');
+        }
+
+        // counted here, outside the transaction below: a cache that lives in the database would lose the count with a rolled-back write
+        if (! $this->hasher->verify($current, $actor->passwordHash())) {
+            $this->ownPasswordLockout->recordFailure($id, OwnPasswordLockout::ANY_ADDRESS);
+
+            throw new StaffAdministrationRefused(StaffAdministrationRefused::WRONG_CURRENT_PASSWORD, 'current_password');
+        }
+
+        $problem = PasswordRule::staff($actor->email())->message($new);
+
+        if ($problem !== null) {
+            throw new StaffAdministrationRefused(StaffAdministrationRefused::PASSWORD_POLICY, 'new_password', $problem);
+        }
+
+        if ($this->hasher->verify($new, $actor->passwordHash())) {
+            throw new StaffAdministrationRefused(StaffAdministrationRefused::PASSWORD_UNCHANGED, 'new_password');
+        }
+
+        $newHash = DB::transaction(function () use ($id, $current, $new): string {
+            $locked = $this->staff->findByIdForUpdate($id);
+
+            if ($locked === null || ! $locked->isActive()) {
+                throw new StaffAdministrationRefused(StaffAdministrationRefused::NO_ACTOR);
+            }
+
+            // the row may have changed since the first read: the current password is checked against what is stored now
+            if (! $this->hasher->verify($current, $locked->passwordHash())) {
+                throw new StaffAdministrationRefused(StaffAdministrationRefused::WRONG_CURRENT_PASSWORD, 'current_password');
+            }
+
+            $locked->changePasswordHash($this->hasher->hash($new));
+            $this->staff->save($locked);
+            $this->journal->logFieldChanged('staff', $id, 'password', null, 'changed_by_self');
+
+            return $locked->passwordHash();
+        });
+
+        $this->ownPasswordLockout->recordSuccess($id, OwnPasswordLockout::ANY_ADDRESS);
+        $this->keepCurrentSession($newHash);
     }
 
     // ---- roles ---------------------------------------------------------------------------------------------------------------------------
@@ -212,6 +308,8 @@ final class StaffAdministration
 
         $role = Role::create($name, $granted);
         $this->roles->save($role);
+
+        $this->journal->logCreatedWith('role', (string) $role->id(), 'permissions', $this->permissionList($granted));
 
         return $role;
     }
@@ -239,6 +337,9 @@ final class StaffAdministration
             throw new StaffAdministrationRefused(StaffAdministrationRefused::PERMISSION_TOO_STRONG, 'permissions');
         }
 
+        $oldName = $role->name();
+        $oldPermissions = array_map(static fn (Permission $permission): string => $permission->value, $role->permissions());
+
         try {
             $role->rename($name);
             $role->updatePermissions($granted);
@@ -247,6 +348,23 @@ final class StaffAdministration
         }
 
         $this->roles->save($role);
+
+        $id = (string) $role->id();
+        $newPermissions = array_map(static fn (Permission $permission): string => $permission->value, $granted);
+        $added = array_values(array_diff($newPermissions, $oldPermissions));
+        $removed = array_values(array_diff($oldPermissions, $newPermissions));
+
+        if ($role->name() !== $oldName) {
+            $this->journal->logFieldChanged('role', $id, 'name', $oldName, $role->name());
+        }
+
+        if ($added !== []) {
+            $this->journal->logFieldChanged('role', $id, 'permissions_added', null, implode(', ', $this->sorted($added)));
+        }
+
+        if ($removed !== []) {
+            $this->journal->logFieldChanged('role', $id, 'permissions_removed', implode(', ', $this->sorted($removed)), null);
+        }
 
         return $role;
     }
@@ -287,7 +405,38 @@ final class StaffAdministration
             throw new StaffAdministrationRefused(StaffAdministrationRefused::EMAIL_TAKEN, 'email');
         }
 
+        $this->journal->logCreatedWith('staff', (string) $staff->id(), 'role', $role->name());
+
         return $staff;
+    }
+
+    /**
+     * The acting session after the acting staff member's own password changed. AuthenticateSession compares the password hash it keeps in the session with
+     * the stored one and logs a session out when they differ, so every OTHER session (they hold the old hash) ends on its next request; this one must
+     * hold the new hash, in the session AND in the guard's user model (AuthenticateSession writes the model's hash back at the end of the request), and
+     * gets a new session id.
+     */
+    private function keepCurrentSession(string $newHash): void
+    {
+        $model = $this->panelActor->current();
+
+        if ($model !== null) {
+            $model->setAttribute('password', $newHash);
+            $model->syncOriginalAttribute('password');
+        }
+
+        // The session of the request: the store the container holds (StartSession starts that one). It keeps a password hash for this guard once a staff member
+        // is signed in through a browser (AuthenticateSession puts it there at the end of every request); a console or queue caller has none: nothing to keep.
+        $session = app('session.store');
+        $key = 'password_hash_'.Filament::getAuthGuard();
+        $guard = Filament::auth();
+
+        if (! $session->has($key) || ! method_exists($guard, 'hashPasswordForCookie')) {
+            return;
+        }
+
+        $session->put($key, $guard->hashPasswordForCookie($newHash));
+        $session->regenerate();
     }
 
     /**
@@ -302,6 +451,23 @@ final class StaffAdministration
             static fn (string $value): Permission => Permission::tryFrom($value) ?? throw new StaffAdministrationRefused(StaffAdministrationRefused::PERMISSION_UNKNOWN, 'permissions'),
             array_values(array_unique($values)),
         );
+    }
+
+    /** @param  list<Permission>  $permissions */
+    private function permissionList(array $permissions): string
+    {
+        return implode(', ', $this->sorted(array_map(static fn (Permission $permission): string => $permission->value, $permissions)));
+    }
+
+    /**
+     * @param  list<string>  $values
+     * @return list<string>
+     */
+    private function sorted(array $values): array
+    {
+        sort($values);
+
+        return $values;
     }
 
     /**

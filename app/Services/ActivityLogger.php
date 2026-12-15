@@ -74,6 +74,15 @@ final class ActivityLogger
         $this->write($entityType, $entityId, 'created', 'copied_from', null, $sourceId);
     }
 
+    /**
+     * STAFF-2: an ordinary `created` entry that also says one thing about the new record (`field` / `new_value`): a staff member's role, a role's
+     * permissions. The same shape as logCopied(), which says where a copy came from. Never a secret.
+     */
+    public function logCreatedWith(string $entityType, string $entityId, string $field, ?string $newValue): void
+    {
+        $this->write($entityType, $entityId, 'created', $field, null, $newValue);
+    }
+
     public function logFieldChanged(string $entityType, string $entityId, string $field, ?string $oldValue, ?string $newValue): void
     {
         $this->write($entityType, $entityId, 'updated', $field, $oldValue, $newValue);
