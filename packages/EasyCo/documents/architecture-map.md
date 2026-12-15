@@ -1,0 +1,196 @@
+# EasyCo architecture map
+
+> **Checked against the code at `15b57ff0` (2026-12-15).**
+> - **Scope:** a map, not a registry. The binding rules are in [validation-architecture.md](validation-architecture.md) (rules and doors), the module surface in [module-api.md](module-api.md), the page cache in [storefront-cache-contract.md](storefront-cache-contract.md), the deployment in [deploy-docker.md](deploy-docker.md), the CI in [ci.md](ci.md). Where this map and one of them differ, that document is right.
+> - **Upkeep:** when a door, a package or a layer rule changes, this map changes in the same commit.
+
+---
+
+## 1. The layers
+
+```
+ Entry points                Boundary                    Doors                      Domain packages             Database
+ ─────────────               ────────                    ─────                      ───────────────             ────────
+ Storefront (Blade)   ─┐     validation rules            writers / adjusters        packages/EasyCo/*           MySQL 8.4
+ /api (JSON)          ─┤     (app/Rules: PlainText,      policies                   aggregates + repository     (each package owns
+ Admin (Filament,      ├──▶   ValidPhone, PasswordRule,  ──▶ (app/Services, app/   ──▶ contracts                ──▶ its tables; the app
+   Livewire)          ─┤     KnownCountryCode …)          Mail, app/Media,          Persistence/Eloquent         owns site_settings,
+ Console + scheduler  ─┤     value objects (Money,        app/Content …)            implements them              mail_log, order_events…)
+ Queue jobs           ─┤     StoreDateTime, MoneyInput)
+ Modules (providers,  ─┘
+   module points)
+```
+
+**Rules of the arrows:**
+- **An entry point does not write the database itself.** It validates at the boundary and calls a door. Admin forms over package models override Filament's own save with a door.
+- **A door is the only writer of its state** (`validation-architecture.md` §3.3). It holds the locks, the audit line, the hooks and the cache purge.
+- **A package never imports `App\`.** It imports another package only when the package is a value object (Pricing's `Money`) or one of the explicitly allowed pairs (§3).
+- **Reads may go straight to Eloquent** (Filament tables, storefront read models). Writes go through a door.
+
+---
+
+## 2. The domain packages
+
+| Package | Owns | Main contracts / classes | Tables |
+|---|---|---|---|
+| Pricing | money, price lists, product costs, price resolution | `Money`, `Currency`, `PriceResolver`, `PriceRangeResolver`, `PriceQuote`, `RestrictedPriceWriteGuard`, `CostPriceProvider` | `pricing_price_lists`, `pricing_price_list_scopes`, `pricing_price_list_items`, `pricing_product_costs` |
+| Catalog | products, variations, attributes and axes, brands, categories, tags, seasons, collections, groups, templates, measurements | `ProductRepository`, `VariationRepository`, … (20 contracts) | `catalog_*` (24) |
+| Media | media assets, product and variation media, the upload type check, processing jobs | `MediaAssetRepository`, `MediaStorageAdapter`, `UploadedFileType`, `ProcessMediaAssetJob` | `catalog_media`, `catalog_product_media`, `catalog_variation_media` |
+| Inventory | one stock quantity per variation | `StockLevelRepository` (`increase`, `decrease`, `setIfQuantityIs`) | `stock_levels` |
+| Cart | carts and lines, the checkout claim | `CartRepository` | `carts`, `cart_lines` |
+| Promotions | discount codes, scopes, redemptions | `PromotionRepository`, `PromotionScopeRepository`, `PromotionRedemptionRepository` | `promotions`, `promotion_scopes`, `promotion_redemptions` |
+| Order | the web order envelope, identity keys | `OrderRepository`, `Order`, `IdentityKeys` | `orders`, `order_placement_snapshots` |
+| OperationalSales | the sale ledger | `TransactionRepository`, `SaleLineRepository`, `ClientRepository`, `InstallmentPlanRepository` | `operational_sales_*` (4) |
+| Payment | payments, refunds, receipts, adapters | `PaymentRepository`, `PaymentRefundRepository`, `PaymentReceiptRepository`, `PaymentMethodAdapter` | `payments`, `payment_refunds`, `payment_refund_lines`, `payment_receipts` |
+| Account | customer accounts and their tokens; password policy | `AccountRepository`, `PasswordPolicy`, `PasswordAudience` | `accounts`, `account_password_reset_tokens`, `account_email_changes` |
+| Address | delivery addresses (street or pick-up point) | `AddressRepository` | `addresses` |
+| Staff | staff, roles, permissions | `StaffRepository`, `RoleRepository`, `Enums\Permission` | `staff`, `staff_roles` |
+| Shipping | zones, classes, methods, rates, pick-up points, settlements; the carrier contracts | `ShippingRateProvider`, `ShipmentVoucherGateway`, `PickupPointCatalogue`, `CourierHttp`, `TrackingLink`, `Carrier\*` | `shipping_classes`, `shipping_zones`, `shipping_methods`, `shipping_method_class_rates`, `shipping_pickup_points`, `shipping_settlements` |
+| Shipments | waybills: shipment, parcels, events | `ShipmentRepository`, `Shipment`, `ShipmentSpec` | `shipments`, `shipment_parcels`, `shipment_events` |
+| CourierBoxNow / CourierEcont / CourierSpeedy | one courier adapter each | the descriptors and gateways, registered through `CarrierRegistration` | none |
+| Extensibility | hooks (actions and filters) | `HookRegistry`, `Hook` | none |
+| Modules | module manifest, registry, gate, licence, module points | `ModuleRegistry`, `ModuleGate`, `ModulePoints`, `ModuleSettings` | none |
+
+The package tables are exactly the tables a migration under `packages/EasyCo/*/database/migrations` creates (62 today; `RawTableWriteTest` derives and counts them).
+
+**App-owned tables** (no package):
+- **Settings and operations:** `site_settings`, `mail_log`, `activity_log`, `courier_sync_runs`.
+- **Order context:** `order_events`, `order_blocks`, `order_attributions`, `order_invoice_details`, `order_attach_requests`, `order_pickup_points`.
+- **Content:** `pages`, `page_revisions`, `html_blocks`, `menus`, `menu_items`, `product_section_texts`.
+- **Privacy and customers:** `privacy_requests`, `privacy_suppressions`, `customer_notes`.
+- **Framework:** `users`, `sessions`, `cache`, `jobs`, `failed_jobs`, …
+
+---
+
+## 3. Allowed package dependencies
+
+| From | To | What |
+|---|---|---|
+| OperationalSales, Order, Payment, Promotions | Pricing | `Money`, `Currency`, `DefaultCurrency` (value objects and the default-currency door; rules 8 and 9) |
+| CourierBoxNow, CourierEcont, CourierSpeedy | Shipping | they implement Shipping's carrier contracts |
+| Cart | Inventory | `Contracts\StockLevelRepository` |
+
+Every other pair is forbidden, and no package imports `App\`. A package's `composer.json` `require` of other `easyco/*` packages equals these pairs. All of it is pinned by `PackageBoundaryTest`.
+
+**Laravel inside a package:** only in `Persistence/`, `Providers/`, `Seeders/`, `Jobs/`, `Database/` and files named `Laravel*`, plus the files `PackageBoundaryTest` pins by name.
+
+---
+
+## 4. The app layer
+
+| Area | Holds |
+|---|---|
+| `app/Services` | the doors and orchestrators: checkout, order editing, status changes, refunds, payments, price / promotion / shipping writers, stock adjuster, staff administration (`app/Services/Staff`), deletion, delivery change |
+| `app/Filament` | the admin: resources, settings pages, the «Дизайн» screen (`app/Filament/Design`) |
+| `app/Storefront` | the storefront read layer, appearance compilers, menus, the page cache |
+| `app/Http` | storefront and `/api` controllers, middleware |
+| `app/Mail` | transactional mail: dispatcher, jobs, transports, setup check |
+| `app/Media` | upload front door, alt text, bulk delete |
+| `app/Content` | pages, HTML blocks, menus (writers and sanitisers) |
+| `app/Privacy` | GDPR export, erase, retention anonymisation |
+| `app/Couriers`, `app/Shipments` | courier glue and the shipment service |
+| `app/Settings` | the settings store and typed settings readers |
+| `app/Security` | lockouts, alarm, bot challenge |
+| `app/Hooks`, `app/Modules` | hook context and after-commit firing; module access |
+| `app/Support`, `app/Rules` | `StoreDateTime`, `RepeatableRead`; the shared validation rules |
+| `app/Console`, `app/Jobs`, `app/Listeners` | commands, scheduled tasks, jobs, listeners |
+
+---
+
+## 5. The doors, by topic
+
+A door is the one place that changes its state. The last column names the architecture test (in `tests/Unit/Architecture/` unless a folder is given) that pins it.
+
+| Topic | Door | Pinned by |
+|---|---|---|
+| Price: resolve | `PriceListResolutionEngine` behind `PriceResolver`; `CartPricing`, `CheckoutLinePricer`, `OrderAddLinePricer` call it | — |
+| Price: write | `ProductPricingAndStock` + `RestrictedPriceWriteGuard`; `PriceListWriter` | — |
+| Stock | SET `StockAdjuster`; ± `StockLevelRepository::increase/decrease` | `StockWriteCallersTest` |
+| Promotion | `PromotionValidator` (soft), `PromotionRedeemer::redeemAtomically` (final), `PromotionWriter` (writes) | locks: `RepeatableReadCallersTest` |
+| Order | the `Order` aggregate + `OrderRepository` | `RawTableWriteTest` (raw writes to `orders`) |
+| Payment / refund | `OrderRefunder`, `RefundStatusChanger`, `PaymentReceiptRecorder`, `OrderPaymentConfirmer`; `RefundPermissionPolicy`, `PaymentReconcilePolicy` | — |
+| Customer / login | `Account` + `AccountRepository`; `PasswordPolicy` via `PasswordRule`; `LoginLockout` | passwords: `PasswordFieldsUsePolicyTest` |
+| Staff and roles | `App\Services\Staff\StaffAdministration` (create, edit, role change, password, deactivate / reactivate; role create / edit); the actor's rights are checked inside it by `StaffPermissionPolicy` | `StaffWriteDoorTest` |
+| Staff / route rights | `AuthorizesViaStaffPermission`, `EnsureStaffHasPermission` (`staff.can:*`), `StaffPermissionPolicy` | routes: `tests/Feature/MerchantRoutesRequirePermissionTest.php` |
+| Mail | `MailDispatcher` + `SendMailJob`; `AccountMails` + `SendAccountMailJob`; `MailConfigurator`; `MailSetupCheck` | `MailLogSendDoorTest`, `MailProviderDoorTest` |
+| Media / upload | `UploadedFileType` via `MediaStorageAdapter::store()` | `UploadedFileDoorTest` |
+| Page cache | `CachePurgeCollector` ← `CachePurgeListeners`; `StorefrontCacheHeaders`; `CacheVersion` | — |
+| Settings | `SiteSettingsRepository`; `ModuleSettings` for module flags | — |
+| Hooks / modules | `HookRegistry`, `AfterCommit`, `HookEventContext`; `ModuleRegistry`, `ModulePoints`, `ModuleGate` | `tests/Feature/Modules/ModuleApiListTest.php` (the listed surface) |
+| Couriers / shipments | `CourierDirectory::canonicalCode`; `ShipmentService`; `OrderTrackingRecorder`; `CarrierCallGuard` | — |
+| Dates | `StoreDateTime::parse / pickerTimezone / toStoreText` | parsing: `StoreDateTimeParsingTest` |
+| Isolation | `RepeatableRead::transaction` | `RepeatableReadCallersTest` |
+| Tables of a package | the package's own `src/Persistence/` | `RawTableWriteTest` |
+| Package boundaries | the pairs of §3 | `PackageBoundaryTest` |
+| Admin labels | a lang key on every Filament component | `AdminLabelsTest` |
+
+The rules each door enforces are in `validation-architecture.md` §3; the full list of tests is its §6.
+
+---
+
+## 6. How the main flows run
+
+1. **Storefront page.**
+   - Route → controller (`app/Http/Controllers/Storefront`) → read layer (`app/Storefront/Reader`, `StorefrontVisibility`) → Blade.
+   - `StorefrontCacheHeaders` marks it cacheable with `xkey` keys, and Varnish stores it.
+   - A later write fires model events → `CachePurgeCollector` → soft purge at the end of the request or job.
+2. **Cart and checkout.**
+   - `/api/cart` (`CartController`) → `CartPricing` (prices live).
+   - `/api/checkout` (`CheckoutController`) → `CheckoutOrchestrator`.
+   - **Phase 1, one transaction:** re-price, validate the promotion, resolve the address and shipping, decrement stock atomically, write the sale lines, the order and the payment, claim the cart, redeem the promotion under a lock.
+   - **Phase 2, after commit:** the payment adapter, then the `order.placed` hook → the confirmation mail through `MailDispatcher` (`SendOrderConfirmation`).
+3. **Admin edit.**
+   - Filament page → `canAccess()` / `staff.can` → the page's save override → the writer (`PromotionWriter`, `ProductPricingAndStock`, `StockAdjuster`, `StaffAdministration` …) → repository → events, hooks and cache purge.
+4. **Order operations.**
+   - The order page actions → `OrderEditor`, `OrderStatusChanger`, `OrderRefunder`, `ShipmentService`, `OrderDeliveryChanger` → aggregates and repositories → `order_events`.
+5. **Queue and scheduler.**
+   - The `queue` container serves `mail-transactional,default,mail-marketing`; the `scheduler` container runs `routes/console.php`.
+   - Each queued job flushes the cache collector once.
+   - Heartbeats are files in `storage/framework`.
+6. **Modules.**
+   - `ModuleRegistry` boots each enabled module's provider.
+   - The module talks to the core only through `module-api.md` (the listed surface is checked by `ModuleApiListTest`) and its module points (`ASSEMBLER`, `PANEL`, `ADDRESS_ORDERS`).
+
+---
+
+## 7. Caching at a glance
+
+| Layer | What | Invalidated by |
+|---|---|---|
+| Varnish | the routes in `StorefrontCacheHeaders::ROUTES`, 7 d, `xkey` keys | `VarnishPurger` (`xkey-softpurge`) from `CachePurgeCollector` |
+| App cache: storefront | appearance, filter catalogue, free-shipping threshold, sitemaps, 404 fragment | `StorefrontAppearance::refresh()`, `FilterCatalog::forget()`, `FreeShippingThreshold::refresh()`, `CacheVersion::bump()` |
+| App cache: operations | courier tokens and responses, carrier quotes, quote handles, upload details, locks | TTL / the owning class |
+| Framework | config, route, view, event cache | a deploy |
+
+Details: `storefront-cache-contract.md`.
+
+---
+
+## 8. How the map is enforced
+
+The doors and the package boundaries are pinned by the tokenizer tests in `tests/Unit/Architecture/`. Each test pins its allow-list of call sites, with file and call, and has a test of its own scanner. They are:
+
+| Test | Pins |
+|---|---|
+| `RawTableWriteTest` | direct writes to package tables outside a package's `Persistence/` |
+| `PackageBoundaryTest` | the dependency pairs of §3 and Laravel inside a package |
+| `StaffWriteDoorTest` | staff and role writes only through `StaffAdministration` |
+| `StockWriteCallersTest`, `RepeatableReadCallersTest`, `StoreDateTimeParsingTest` | stock, locks, store date-times |
+| `MailLogSendDoorTest`, `MailProviderDoorTest` | mail sending and providers |
+| `UploadedFileDoorTest` | file type and stored name of an upload |
+| `PasswordFieldsUsePolicyTest`, `AdminLabelsTest` | password fields, admin labels |
+
+`validation-architecture.md` §6 is the registry of these tests; a new test is added there in the same change.
+
+---
+
+## 9. Where to read next
+
+| Question | Doc |
+|---|---|
+| What rule owns this value or state change? | [validation-architecture.md](validation-architecture.md) |
+| What may a module call? | [module-api.md](module-api.md) |
+| How does the page cache work? | [storefront-cache-contract.md](storefront-cache-contract.md) |
+| How is it deployed? | [deploy-docker.md](deploy-docker.md) |
+| How does CI run? | [ci.md](ci.md) |
+| A domain in depth | the `*-domain-design.md` of that package (check its status line first) |

@@ -1,125 +1,160 @@
 [![Tests](https://github.com/emoop/easyco/actions/workflows/tests.yml/badge.svg)](https://github.com/emoop/easyco/actions/workflows/tests.yml)
 
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
-
 # EasyCo
 
-EasyCo is a modular Laravel commerce platform. Rather than one monolithic application, each business domain — Catalog, Pricing, Account, Address, Inventory, Cart, Promotions, Payment, Order — lives in its own independently developed, independently testable package under `packages/EasyCo/`, communicating through small, explicit contracts rather than shared internal state. Cross-domain references are plain ids: no package depends on another package's classes.
+## What it is
 
-Checkout itself is deliberately **not** a domain package. It is an orchestration layer in `app/Services/`, since it owns no aggregate of its own and exists only to coordinate the packages that do — see [checkout-domain-design.md](packages/EasyCo/documents/checkout-domain-design.md) §1.
+EasyCo is a modular Laravel commerce platform for a single shop. Each business domain (pricing, catalog, cart, order, payment, shipping, …) is its own composer package under `packages/EasyCo/`, with its own tests and migrations, and talks to the others through small contracts and plain ids. The Laravel application in `app/` holds the pieces that join them: the admin panel, the storefront, the HTTP API, checkout, mail, and the console commands.
 
-## Not deployable yet
+The project was rebuilt on a plain Laravel install after an earlier attempt on top of [Bagisto](https://bagisto.com/): wiring well-isolated domain packages into Bagisto would have meant changing its core or copying its admin views.
 
-Every merchant-facing endpoint is now protected — `routes/api.php` sits
-entirely behind the `staff` auth guard plus a declared `staff.can:*`
-permission per route (see
-[staff-access-domain-design.md](packages/EasyCo/documents/staff-access-domain-design.md)),
-audited by a test that scans the real route table so a future
-unprotected route fails the suite rather than shipping. What's still
-missing before a real deployment:
+## Status: what runs today
 
-- **No staff login/logout HTTP endpoint yet.** The
-  `staff:create-administrator` artisan command bootstraps the first
-  administrator directly on the server, and the guard itself is fully
-  functional — but there's no browser-session login endpoint yet for
-  staff, only for the customer-facing `Account` guard.
-- **No admin UI or storefront UI yet.** See
-  [production-requirements.md](packages/EasyCo/documents/production-requirements.md)
-  for what a server needs to actually run EasyCo once those exist, and
-  `performance-and-channel-strategy.md` for the planned direction
-  (Filament/Livewire for admin, server-rendered Blade+Alpine for the
-  storefront).
+- **Storefront:** server-rendered Blade pages (home, categories, brands, seasons, collections, product pages, search (opt-in, `STOREFRONT_SEARCH`), cart, checkout, customer account, content pages), behind an optional Varnish page cache.
+- **Admin:** a Filament panel at `/admin` with its own `staff` login: catalog, prices and promotions, stock, orders, payments and refunds, shipments, customers, content, design, settings, staff and roles.
+- **Checkout and orders:** guest and account checkout, discount codes, shipping methods, offline payment methods (cash on delivery, bank transfer), order editing, refunds, order history.
+- **Shipping:** zones, classes and methods, pick-up points, and courier adapters for BoxNow, Econt and Speedy.
+- **Mail:** transactional mail queued on its own queues, with the transport chosen in the admin.
+- **Privacy:** data export, erasure and retention anonymisation for customers and orders.
+- **Modules:** optional paid modules installed as composer packages through a documented API.
+- **Deployment:** a Docker stack (nginx, php-fpm, queue and scheduler containers, MySQL, Redis, Varnish).
 
-The customer-facing surfaces (cart, checkout, account) are, and always
-have been, correctly scoped by session token or the `customer` guard.
+## Requirements
 
-## Architecture note
+For local work without Docker:
 
-This project was originally scaffolded on top of [Bagisto](https://bagisto.com/). It was rebuilt from a clean Laravel installation instead: integrating our domain packages deeply enough into Bagisto would have required either modifying Bagisto's core directly or duplicating large portions of its admin Blade views into our own packages. Both options work against this project's core philosophy — well-isolated, independently testable domain packages with a small, explicit public surface — so the Bagisto scaffold was set aside in favor of building that architecture directly on a plain Laravel app.
+- **PHP `^8.3`** with the extensions `intl`, `mbstring`, `gd`, `exif` and `bcmath` (plus `pdo_mysql`, `zip`, `fileinfo`, `curl`, `sodium` as in the CI image). Source: `composer.json` (`php`, `ext-intl`, `ext-mbstring`), `.github/workflows/tests.yml` (PHP 8.3 and the extension list), `Dockerfile` (`PHP_VERSION=8.3`).
+- **MySQL 8.4.** The app and the test suite rely on row locks and DB constraints, so SQLite is not supported. Source: `.github/workflows/tests.yml` (`mysql:8.4`), `docker-compose.yml`.
+- **Node 24** and npm, for the Vite build. Source: `.github/workflows/tests.yml` (`node-version: '24'`).
+- **Composer 2.**
+- **Docker** (Compose v2) only for the server stack or to try it locally.
 
-## Packages
-
-| Package | Description | Design doc |
-|---|---|---|
-| [`packages/EasyCo/Pricing`](packages/EasyCo/Pricing) | Currency-aware, tax-aware `Money`/`Price` value objects and price resolution across scoped, prioritised price lists. Also owns `ProductCost`/`CostPriceProvider` — internal-only cost data, deliberately never bound to any storefront-facing service. | [pricing-domain-design.md](packages/EasyCo/documents/pricing-domain-design.md), [pricing-persistence-domain-design.md](packages/EasyCo/documents/pricing-persistence-domain-design.md) |
-| [`packages/EasyCo/Catalog`](packages/EasyCo/Catalog) | The Product/Variation aggregate — attributes, variation axes, media and size-guide references — shared across Web, POS, Social, and AI channels. Also owns Brand/Category/Tag (categories nest via `parent_id`), a Product's brand assignment, and the Product↔Category/Product↔Tag pivot associations — all with full HTTP create/list/attach/detach surfaces. | [catalog-domain-design.md](packages/EasyCo/documents/catalog-domain-design.md) |
-| [`packages/EasyCo/Extensibility`](packages/EasyCo/Extensibility) | A WordPress-style hooks system (actions/filters). Foundational and framework-agnostic — no dependency on Catalog, Pricing, or Laravel in its core logic; consumed only by the `app/` layer, never by domain packages directly. `order.placed` is the first hook fired by real production code. | [extensibility-design-and-hooks.md](packages/EasyCo/documents/extensibility-design-and-hooks.md) |
-| [`packages/EasyCo/OperationalSales`](packages/EasyCo/OperationalSales) | The record-keeping side of a sale — `Client`, `Transaction`, immutable `SaleLine`, `InstallmentPlan` — shared identically by POS and Web. A `Client` may link to an `Account` (`account_id`), set once at first checkout and never re-synced afterwards. | [operational-sales-domain-design.md](packages/EasyCo/documents/operational-sales-domain-design.md) |
-| [`packages/EasyCo/Account`](packages/EasyCo/Account) | Customer registration, login (rate-limited), logout, and session — a separate `customer` auth guard from Laravel's default. | [account-domain-design.md](packages/EasyCo/documents/account-domain-design.md) |
-| [`packages/EasyCo/Staff`](packages/EasyCo/Staff) | Merchant-surface identities (`Staff`) and role-based permissions (`Role`, the `Permission` vocabulary) — structurally separate from `Account`, backed by its own `staff` auth guard. Three shipped roles (Administrator, Manager, Product Entry) ship via an idempotent seeder; `php artisan staff:create-administrator` bootstraps the first one. Every existing merchant route in `routes/api.php` is enforced by `staff.can:*` middleware, audited by a route-table test. | [staff-access-domain-design.md](packages/EasyCo/documents/staff-access-domain-design.md) |
-| [`packages/EasyCo/Address`](packages/EasyCo/Address) | Delivery addresses in two mutually exclusive shapes — a street address, or a courier pickup point (`carrierCode`/`pickupPointReference`/`settlement`, deliberately carrier-agnostic). Belongs to an Account or to nobody (a guest's one-off address). | [address-domain-design.md](packages/EasyCo/documents/address-domain-design.md) |
-| [`packages/EasyCo/Inventory`](packages/EasyCo/Inventory) | A single stock quantity per Variation, atomic increase/decrease at the repository layer, and a soft availability check only — no reservation, by deliberate decision. Stock is committed hard at checkout finalization. | [inventory-domain-design.md](packages/EasyCo/documents/inventory-domain-design.md) |
-| [`packages/EasyCo/Cart`](packages/EasyCo/Cart) | Guest and logged-in shopping carts (session-token vs. `account_id`), pricing resolved live on every read (never snapshotted), a soft stock check at add-time, merge-on-login, and expiry with a `cart:prune` command. Also carries `order_id`, the atomic claim that makes checkout idempotent. | [cart-domain-design.md](packages/EasyCo/documents/cart-domain-design.md) |
-| [`packages/EasyCo/Media`](packages/EasyCo/Media) | `MediaAsset` (image/video) with a queued image-processing pipeline (thumbnail/medium/large/admin_grid WebP variants), plus the full HTTP surface for upload and attach/list/reorder/detach on both Product and Variation media. | [media-domain-design.md](packages/EasyCo/documents/media-domain-design.md) |
-| [`packages/EasyCo/Promotions`](packages/EasyCo/Promotions) | Customer-entered discount codes (percentage or fixed-amount) with extensible eligibility scoping (brand/category/tag/attribute/product/account, include or exclude), validity windows and usage limits. `PromotionRedemption` records which order consumed a code, enforcing the total/per-customer limits. Fully wired end to end: a customer can apply a code to a cart and have it honoured — or rejected with a reason — at checkout. | [promotions-domain-design.md](packages/EasyCo/documents/promotions-domain-design.md) |
-| [`packages/EasyCo/Payment`](packages/EasyCo/Payment) | A payment attempt against an order, with two offline V1 adapters (cash on delivery, bank transfer) behind one contract a real online provider can later implement unchanged. Double-capture prevention is DB-enforced, not an application-level check. `PaymentRefund` is modelled as a new record referencing the original, never an in-place rewrite. | [payment-domain-design.md](packages/EasyCo/documents/payment-domain-design.md) |
-| [`packages/EasyCo/Order`](packages/EasyCo/Order) | A thin order envelope wrapping `OperationalSales.Transaction` — it does **not** own line items; the Transaction/SaleLine ledger remains the record of what was sold. Order carries what fulfilling a web order needs: an immutable address snapshot, contact email, snapshotted totals, and status. | [checkout-domain-design.md](packages/EasyCo/documents/checkout-domain-design.md) |
-
-## Checkout
-
-Order placement runs as one transaction plus a deliberate second phase:
-
-**Phase 1, inside a single DB transaction** — load the cart, re-price every line live, re-validate any applied promotion, resolve the Address and Client, decrement stock atomically, write the Transaction/SaleLines and the Order, write a `PENDING` Payment row, claim the cart, and record the promotion redemption under a row lock.
-
-**Phase 2, after commit** — call the payment adapter, record its answer onto the Payment row already written, and fire the `order.placed` hook. A database transaction is never held open across a call to an external system, even though V1's adapters are offline: the shape has to be correct the day a real provider replaces them.
-
-Idempotency is two-layered: a cheap pre-transaction check for the common double-submitted form, plus an atomic `carts.order_id` claim as the real race guard. A replayed checkout returns the original order and never charges twice.
-
-Two decisions worth knowing before reading the code: an invalid promotion code **aborts** the order rather than being silently dropped, because a customer must never click "Pay" seeing one total and be charged another; and `Order.total` is exactly subtotal minus discount, with **no shipping component** — delivery destinations are modelled, delivery pricing isn't.
-
-## Other documents
-
-Beyond the per-package design docs above, `packages/EasyCo/documents/` holds the project's decision record: [ai-collaboration-protocol.md](packages/EasyCo/documents/ai-collaboration-protocol.md) (how changes are proposed, reviewed and verified), [channel-native-commerce-vision.md](packages/EasyCo/documents/channel-native-commerce-vision.md), [performance-and-channel-strategy.md](packages/EasyCo/documents/performance-and-channel-strategy.md), [production-requirements.md](packages/EasyCo/documents/production-requirements.md) (what a real server needs beyond local dev — required and recommended, host-agnostic), and a set of `*-note.md` files acting as the deferred-work queue.
-
-**Site Settings** — a generic, admin-editable key-value store — lives in `app/Settings/` rather than under `packages/EasyCo/`, since it's app-level infrastructure rather than its own business domain. See [site-settings-design.md](packages/EasyCo/documents/site-settings-design.md). It's infrastructure only right now: nothing in the app actually reads or writes through it yet.
-
-## Setup
-
-MySQL/MariaDB is required. Create an empty database on your server first; `migrate` creates the tables, not the database itself.
+## Quick start without Docker
 
 ```bash
 composer install
-
 cp .env.example .env
 php artisan key:generate
-# .env.example defaults to DB_CONNECTION=sqlite — change it to mysql and fill in
-# DB_HOST/DB_PORT/DB_DATABASE/DB_USERNAME/DB_PASSWORD
-
-php artisan migrate
-
-php artisan storage:link
-# required for uploaded media URLs to actually resolve — see
-# ai-installation-assistant.md if this is skipped, an upload still
-# looks like it succeeded but the returned URL 404s
-
-# A queue worker is also needed for image variant processing to
-# actually run (or set QUEUE_CONNECTION=sync in .env for local
-# trying-out without one). Full platform-specific setup — NSSM on
-# Windows, Supervisor on Linux — is in
-# packages/EasyCo/documents/ai-installation-assistant.md.
-
-npm install && npm run build
-# compiles frontend assets — required for the default homepage to load (uses Vite)
 ```
 
-## Production deployment
+Edit `.env`: `.env.example` defaults to `DB_CONNECTION=sqlite`, so set `DB_CONNECTION=mysql` and `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` for an empty MySQL database you created first (`migrate` creates the tables, not the database). `composer setup` runs the same steps (install, `.env`, key, migrate, `npm install`, `npm run build`) in one go once the database settings are in `.env`.
 
-The steps above get EasyCo running for local development. Actually
-serving real traffic needs more — a persistent queue worker as a
-system service, Redis, and a full-page cache layer, none of which are
-optional for anything beyond a first local try-out. None of this ties
-EasyCo to a specific hosting provider — see
-[production-requirements.md](packages/EasyCo/documents/production-requirements.md)
-for the full, host-agnostic checklist.
+```bash
+php artisan migrate
+php artisan storage:link
+
+# the data a fresh database needs (the same three seeders docker/install.sh runs)
+php artisan db:seed --class='EasyCo\Pricing\Seeders\PricingSystemListsSeeder'
+php artisan db:seed --class='EasyCo\Staff\Seeders\StaffSystemRolesSeeder'
+php artisan db:seed --class='Database\Seeders\ContentDraftsSeeder'
+
+php artisan staff:create-administrator      # asks for name, email and password
+
+npm install && npm run build
+php artisan serve                           # or the web server of your choice (Laragon, …)
+```
+
+Sign in at `/admin/login`.
+
+**Queue worker.** Image processing and all mail run on the queue. Start a worker that serves the mail queues too:
+
+```bash
+php artisan queue:work --queue=mail-transactional,default,mail-marketing --tries=3
+```
+
+`composer dev` (`php artisan dev`) starts the dev server, a queue listener on the `default` queue only, and Vite; add the worker above when you want mail to be sent. Scheduled tasks run with `php artisan schedule:work`. How to run the worker as a service (NSSM on Windows, Supervisor on Linux) is in [ai-installation-assistant.md](packages/EasyCo/documents/ai-installation-assistant.md) and [production-requirements.md](packages/EasyCo/documents/production-requirements.md).
+
+`php artisan db:seed` (the full `DatabaseSeeder`) also creates a demo `test@example.com` user and is meant for local use only.
+
+## Quick start with Docker
+
+The full guide (server preparation, Coolify, backups, first install) is [deploy-docker.md](packages/EasyCo/documents/deploy-docker.md). To run the stack on one machine:
+
+```bash
+cp .env.docker.example .env.docker          # edit: APP_URL, DB_PASSWORD, DB_ROOT_PASSWORD, PRIVACY_HASH_KEY
+docker compose --env-file .env.docker --profile staging up -d --build
+docker compose --env-file .env.docker exec app easyco-install     # first install, once
+```
+
+- The **`staging`** profile adds **Mailpit**, which catches mail; its web UI is bound to `127.0.0.1:8025`. There is no separate "local" profile.
+- `EASYCO_MAIL_SANDBOX=true` (set in `.env.docker.example`) sends every outgoing mail to Mailpit, whatever transport the admin chose.
+- `varnish` publishes no port; to open the site without a proxy, add a `docker-compose.override.yml` with `ports: ["8080:80"]` for it.
+- Never commit `.env.docker`.
+
+## Project layout
+
+**Packages** (`packages/EasyCo/`), one line each:
+
+| Package | What it owns |
+|---|---|
+| `Pricing` | `Money`, `Currency`, `Price`; price lists and resolution; product costs; the default currency |
+| `Catalog` | products and variations; attributes; brands, categories, tags, seasons, collections; templates and measurements |
+| `Media` | images and videos, the processing pipeline, the upload type check |
+| `Inventory` | one stock quantity per variation |
+| `Cart` | guest and account carts, expiry, the checkout claim |
+| `Promotions` | discount codes, eligibility scopes, redemptions |
+| `Order` | the web order envelope and its address snapshot |
+| `OperationalSales` | the sale ledger: transactions, immutable sale lines, clients, instalment plans |
+| `Payment` | payments, refunds, receipts, payment adapters |
+| `Account` | customer accounts, password policy, reset and email-change tokens |
+| `Address` | delivery addresses (street or pick-up point) |
+| `Staff` | staff, roles and the permission vocabulary |
+| `Shipping` | zones, classes, methods, rates, pick-up points, settlements, the carrier contracts |
+| `Shipments` | waybills: shipments, parcels, events |
+| `CourierBoxNow`, `CourierEcont`, `CourierSpeedy` | one courier adapter each, built on `Shipping` |
+| `Extensibility` | hooks (actions and filters) |
+| `Modules` | the module manifest, registry, gate and licence check |
+
+**Application** (`app/`): `Services` (checkout, writers and other doors), `Filament` (the admin), `Storefront` (read layer and page cache), `Http` (storefront and `/api` controllers), `Mail`, `Media`, `Content`, `Privacy`, `Couriers` and `Shipments`, `Settings`, `Security`, `Hooks` and `Modules`, `Console`, `Jobs`. The map [architecture-map.md](packages/EasyCo/documents/architecture-map.md) describes each area.
+
+**Modules** are optional composer packages of type `easyco-module` that plug in through the manifest and the API in [module-api.md](packages/EasyCo/documents/module-api.md). They are installed locally or through the Docker build as described in [deploy-docker.md](packages/EasyCo/documents/deploy-docker.md), "Installing a module".
+
+Other folders: `docker/` (nginx, php, varnish, entrypoint and install scripts), `tests/`, `lang/` (Bulgarian and English), `scripts/`.
+
+## Architecture rules
+
+- Hard rules and working agreements: [CLAUDE.md](CLAUDE.md).
+- Rules, owners and doors for every value and state change: [validation-architecture.md](packages/EasyCo/documents/validation-architecture.md).
+- The layers, packages, doors and flows on one page: [architecture-map.md](packages/EasyCo/documents/architecture-map.md).
+- What a module may call: [module-api.md](packages/EasyCo/documents/module-api.md).
+- Each domain's design: the `*-domain-design.md` files in [packages/EasyCo/documents](packages/EasyCo/documents).
+
+## How a request flows
+
+An entry point (storefront page, `/api` call, admin form, console command, queue job) validates its input at the boundary and calls a door in `app/Services` (or another named writer), which holds the locks, writes through the package's repository, records the audit line, fires hooks and queues the cache purge. Reads may go straight to the read layer. Checkout runs as one database transaction followed by an after-commit phase (payment adapter, the `order.placed` hook, the confirmation mail). The flows are drawn step by step in [architecture-map.md](packages/EasyCo/documents/architecture-map.md), section 6.
+
+## Caching
+
+Storefront pages are cacheable behind Varnish with `xkey` keys; a write purges the keys it touched through `CachePurgeCollector`. Application caches (appearance, filters, sitemaps, courier tokens) have their own owners. See [storefront-cache-contract.md](packages/EasyCo/documents/storefront-cache-contract.md) and the page-cache appendix of [deploy-docker.md](packages/EasyCo/documents/deploy-docker.md).
 
 ## Tests
 
-The Feature suite runs against a **real MySQL database**, not an in-memory one — deliberately, since much of what it verifies is database-level behaviour: foreign key delete rules, unique constraints, atomic conditional updates, and row locks. SQLite would silently not exercise any of it.
+The suite runs against a real MySQL database. Copy [`.env.testing.example`](.env.testing.example) to `.env.testing`, give it its own throwaway database name and create that database once; `RefreshDatabase` drops and recreates its tables, so never point it at a database you use.
 
 ```bash
-php artisan test
+# a file or folder (shows PHPUnit warnings too)
+PAO_DISABLE=1 php artisan test tests/Unit/Architecture --display-warnings
+
+# the whole suite, in parallel (two processes, about half an hour)
+PAO_DISABLE=1 php artisan test --parallel --processes=2 --display-warnings
+
+# the whole suite, one process: clears the config cache first
+composer test
 ```
 
-Point your test database at a throwaway schema before running it — `RefreshDatabase` will drop and recreate every table. Copy [`.env.testing.example`](.env.testing.example) to `.env.testing`, give it its own throwaway database name (e.g. `easyco_testing_sandbox`) and create that database once — the file's own comments explain why the name is per-worktree and why `php artisan config:clear` must run first (`composer test` does it).
+- `PAO_DISABLE=1` keeps the full PHPUnit output; do not run two test runs at once, they share the test database.
+- **CI** runs the whole suite on every push to `main` and every pull request, split into 8 shards, plus a Varnish VCL job and a weekly dependency audit: see [ci.md](packages/EasyCo/documents/ci.md).
+- **Architecture tests** are in [tests/Unit/Architecture](tests/Unit/Architecture); they pin the doors and the package boundaries. The registry is `validation-architecture.md`, section 6.
+- Each package also has its own tests under `packages/EasyCo/*/tests/`.
 
-The domain packages also carry their own pure PHPUnit suites (no database, no Laravel) under `packages/EasyCo/*/tests/`, runnable independently.
+## Deployment
+
+The server stack, Coolify setup, first install, backups and the page cache are in [deploy-docker.md](packages/EasyCo/documents/deploy-docker.md). What any server needs, host-agnostic: [production-requirements.md](packages/EasyCo/documents/production-requirements.md).
+
+## Documentation map
+
+[packages/EasyCo/documents/architecture-map.md](packages/EasyCo/documents/architecture-map.md) is the entry point: it links the binding documents and says which one answers which question.
+
+## Licences
+
+EasyCo is released under the MIT licence ([LICENSE](LICENSE)). Notes on third-party licences that need a word beyond "MIT / BSD / Apache" are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md); the full lists are `composer.lock` and `package-lock.json`.
