@@ -1,6 +1,6 @@
 <?php
 
-namespace Tests\Unit\Architecture;
+namespace App\Support\Scan;
 
 use PhpToken;
 
@@ -58,9 +58,21 @@ final class PackageSourceScanner
     /** @return list<string> sorted: every table a migration of a package creates (`Schema::create('x'` or `Schema::create(self::TABLE`, the constant read from the same file) */
     public static function tables(string $root): array
     {
+        return self::createdTables(glob($root.'/packages/EasyCo/*/database/migrations/*.php') ?: []);
+    }
+
+    /** VAL-2e @return list<string> sorted: every table a migration of the APP itself creates (`database/migrations`), the same way */
+    public static function appTables(string $root): array
+    {
+        return self::createdTables(glob($root.'/database/migrations/*.php') ?: []);
+    }
+
+    /** @param list<string> $files @return list<string> */
+    private static function createdTables(array $files): array
+    {
         $tables = [];
 
-        foreach (glob($root.'/packages/EasyCo/*/database/migrations/*.php') ?: [] as $file) {
+        foreach ($files as $file) {
             $tokens = self::significant((string) file_get_contents($file));
             $constants = self::constants($tokens);
 
@@ -669,7 +681,7 @@ final class PackageSourceScanner
     }
 
     /** @param list<PhpToken> $t @param array<string, string> $constants the literal that starts at `$at`: `'x'`, `self::X`, `static::X` (the constant read from the file) */
-    private static function literal(array $t, int $at, array $constants): ?string
+    public static function literal(array $t, int $at, array $constants): ?string
     {
         if (($t[$at] ?? null)?->is(T_CONSTANT_ENCAPSED_STRING)) {
             return substr($t[$at]->text, 1, -1);
@@ -683,7 +695,7 @@ final class PackageSourceScanner
     }
 
     /** @param list<PhpToken> $t the index of the bracket that closes the one at `$open` */
-    private static function matching(array $t, int $open): ?int
+    public static function matching(array $t, int $open): ?int
     {
         $depth = 0;
 

@@ -1,0 +1,12 @@
+{
+    "name": "fixture/second-module",
+    "description": "Test fixture (VAL-2e): a second module that wants the same courier seats as the fake module. Not a real package, never installed.",
+    "type": "easyco-module",
+    "license": "MIT",
+    "extra": {
+        "easyco-module": {
+            "code": "second-module",
+            "manifest": "Tests\\Fixtures\\Modules\\SecondModule\\Manifest"
+        }
+    }
+}

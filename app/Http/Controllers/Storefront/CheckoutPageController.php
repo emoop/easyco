@@ -100,7 +100,7 @@ final class CheckoutPageController extends Controller
                     'termsHtml' => $termsUrl === null ? null : $this->sentenceWithLink('storefront.checkout_terms_sentence', 'storefront.checkout_terms_link', $termsUrl, $locale),
                 ],
                 // An extension fills the express-checkout slot (one-click wallets) with partial names; nothing is rendered when it is empty.
-                'expressPartials' => array_values(array_filter((array) Hook::apply('storefront.checkout.express', []), static fn ($name): bool => is_string($name) && $name !== '' && view()->exists($name))),
+                'expressPartials' => array_values(array_filter((array) Hook::apply('storefront.checkout.express', []), static fn ($name): bool => \App\Hooks\HookReturnGuards::isViewName($name) && view()->exists($name))),
                 'regionPolicy' => $regions->all(),
                 // COUR-2b: only WHETHER a courier map exists; no courier address is in the page (it is asked when the button is pressed)
                 'courierMaps' => $maps->origins() !== [],

@@ -1,0 +1,17 @@
+{
+    "name": "fixture/check-clean",
+    "description": "Test fixture (VAL-2e): a module that passes easyco:check-module. Never installed.",
+    "type": "easyco-module",
+    "license": "MIT",
+    "autoload": {
+        "psr-4": {
+            "Tests\\Fixtures\\CheckModule\\Clean\\src\\": "src/"
+        }
+    },
+    "extra": {
+        "easyco-module": {
+            "code": "check-clean",
+            "manifest": "Tests\\Fixtures\\CheckModule\\Clean\\src\\Manifest"
+        }
+    }
+}

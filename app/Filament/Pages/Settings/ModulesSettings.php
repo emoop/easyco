@@ -4,6 +4,7 @@ namespace App\Filament\Pages\Settings;
 
 use App\Filament\Concerns\AuthorizesViaStaffPermission;
 use App\Filament\NavigationGroup;
+use App\Modules\ModuleConflictLines;
 use App\Modules\ModuleHints;
 use App\Services\ActivityLogger;
 use BackedEnum;
@@ -101,8 +102,9 @@ class ModulesSettings extends Page
         $registry = app(ModuleRegistry::class);
         $settings = app(ModuleSettings::class);
         $checker = app(LicenceChecker::class);
+        $conflicts = app(ModuleConflictLines::class);
 
-        return array_map(function (ModuleInfo $info) use ($registry, $settings, $checker): array {
+        return array_map(function (ModuleInfo $info) use ($registry, $settings, $checker, $conflicts): array {
             $usable = $info->manifest !== null && $info->state !== ModuleState::INVALID;
             $licence = $usable ? $checker->check($info) : null;
             $api = $info->state === ModuleState::INCOMPATIBLE
@@ -120,6 +122,7 @@ class ModulesSettings extends Page
                 'api' => $usable ? $api : null,
                 'refusal' => $usable ? null : ($info->reasons[0]->detail ?? ''),
                 'enabled' => $info->isCompatible() && $settings->isEnabled($info->code),
+                'conflicts' => $conflicts->of($info->code),
                 'licence' => $licence === null || ! $info->isCompatible() ? null : [
                     'sentence' => $this->sentence($licence, $info),
                     'ok' => $licence->isLicensed(),

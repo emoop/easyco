@@ -118,6 +118,8 @@ final class ModuleRegistry
 
         if ($module->state === ModuleState::ACTIVE) {
             $app->register($manifest->provider());
+            // VAL-2e: one module per point: what this module's boot left bound under a seat another module holds is undone
+            $app->make(ModulePoints::class)->settle($module->code);
         }
     }
 

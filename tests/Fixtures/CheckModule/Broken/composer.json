@@ -1,0 +1,17 @@
+{
+    "name": "fixture/check-broken",
+    "description": "Test fixture (VAL-2e): a module with one finding for each rule of easyco:check-module. Never installed.",
+    "type": "library",
+    "license": "MIT",
+    "autoload": {
+        "psr-4": {
+            "Tests\\Fixtures\\CheckModule\\Broken\\src\\": "src/"
+        }
+    },
+    "extra": {
+        "easyco-module": {
+            "code": "check-broken",
+            "manifest": "Tests\\Fixtures\\CheckModule\\Broken\\src\\Manifest"
+        }
+    }
+}

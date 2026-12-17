@@ -23,6 +23,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        // VAL-2e: what the core accepts of what a filter listener returns (set once, on the one registry every caller shares)
+        $this->app->resolving(\EasyCo\Extensibility\HookRegistry::class, static function (\EasyCo\Extensibility\HookRegistry $hooks): void {
+            \App\Hooks\HookReturnGuards::register($hooks);
+        });
+
         // P8b: the page-cache purger (`null` by default: nothing is queued; `varnish` from P8c).
         $this->app->singleton(\App\Storefront\Cache\CachePurger::class, static fn (): \App\Storefront\Cache\CachePurger => config('cache_purge.purger') === 'varnish'
             ? new \App\Storefront\Cache\VarnishPurger((string) config('cache_purge.url'), (int) config('cache_purge.timeout', 3))
@@ -122,6 +127,12 @@ class AppServiceProvider extends ServiceProvider
         // SEC-5d: the permission names a module manifest may use for its pages are the Staff domain's own
         $this->app->bind(\EasyCo\Modules\PermissionVocabulary::class, \App\Modules\StaffPermissionVocabulary::class);
         $this->app->bind(\EasyCo\Modules\LicenceStore::class, \App\Modules\SiteLicenceStore::class);
+
+        // VAL-2e: one module per point. The container keys a courier's seat owns, so that a module refused a seat cannot leave its binding over the keeper's (ModulePoints::settle)
+        $this->app->resolving(\EasyCo\Modules\ModulePoints::class, static function (\EasyCo\Modules\ModulePoints $points): void {
+            $points->ownsContainerKeys(\EasyCo\Modules\ModulePoints::ASSEMBLER, static fn (string $courier): array => [\EasyCo\Shipping\Carrier\CarrierRegistration::assemblerKey($courier)]);
+            $points->ownsContainerKeys(\EasyCo\Modules\ModulePoints::PANEL, static fn (string $courier): array => [\EasyCo\Shipping\Carrier\CarrierRegistration::panelKey($courier), \EasyCo\Shipping\Carrier\CarrierRegistration::panelDefaultsKey($courier)]);
+        });
         // COUR-3a.3: the encrypted token cache and the small cache of non-secret courier reads (the gateway itself is wired in 3a.4)
         $this->app->bind(\EasyCo\Shipping\Contracts\TokenStore::class, \App\Couriers\EncryptedTokenStore::class);
         $this->app->bind(\EasyCo\Shipping\Contracts\CourierCache::class, \App\Couriers\LaravelCourierCache::class);

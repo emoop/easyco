@@ -22,6 +22,10 @@
                 @endif
             </dl>
 
+            @foreach ($card['conflicts'] as $conflict)
+                <p class="mt-3 text-sm text-warning-600" data-module-conflict>{{ $conflict }}</p>
+            @endforeach
+
             @if (! $card['usable'])
                 <p class="mt-3 text-sm text-danger-600">{{ __('modules.card.refused', ['reason' => $card['refusal']]) }}</p>
             @elseif (! $card['compatible'])

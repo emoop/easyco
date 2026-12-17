@@ -1,6 +1,6 @@
 <?php
 
-namespace Tests\Unit\Architecture;
+namespace App\Support\Scan;
 
 use PhpToken;
 
@@ -241,7 +241,8 @@ final class ScannedSource
         }
     }
 
-    private function qualifyName(string $name): string
+    /** The fully qualified name of a name as written in this file (through its `use` imports and namespace). */
+    public function qualifyName(string $name): string
     {
         $first = strstr($name, '\\', true);
         $head = $first === false ? $name : $first;

@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Architecture;
 
+use App\Support\Scan\PackageSourceScanner;
 use PHPUnit\Framework\TestCase;
 use PhpToken;
 

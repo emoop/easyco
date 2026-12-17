@@ -50,6 +50,16 @@ return [
         'boxnow' => 'BOX NOW',
     ],
 
+    // VAL-2e: един модул на точка. Първият запазва мястото; вторият е отказан и се показва в картата му в «Модули» (App\Modules\ModuleConflictLines).
+    'module_conflict' => [
+        'line' => 'Conflict (:point, :courier): the seat is already taken by the module “:holder”. This module is not registered for it and will not be used there.',
+        'points' => [
+            'assembler' => 'waybill assembly',
+            'panel' => 'waybill panel',
+            'address_orders' => 'waybills to an address',
+        ],
+    ],
+
     // MOD-4 (X6): the one neutral line where a feature is only in a module. Plain text; shown by App\Modules\ModuleHintLines, never on the storefront.
     'module_hint' => [
         'waybill' => 'One-click waybill — the Courier Pro module',
