@@ -90,6 +90,7 @@ return [
     ],
 
     'notify' => [
+        'field' => 'Check the field “:field”.',
         'created' => 'The voucher was created',
         'cancelled' => 'The voucher was cancelled',
         'cancel_pending' => ':courier did not confirm the cancellation. Try again in a moment.',

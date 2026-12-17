@@ -35,6 +35,7 @@ use EasyCo\Promotions\Promotion;
 use EasyCo\Shipping\Carrier\CarrierCapability;
 use EasyCo\Shipping\Carrier\CarrierRegistration;
 use EasyCo\Shipping\Carrier\CarrierRegistry;
+use EasyCo\Shipping\Carrier\ShippingQuote;
 use EasyCo\Shipping\Contracts\ShippingClassRepository;
 use EasyCo\Shipping\Contracts\ShippingMethodRepository;
 use EasyCo\Shipping\Contracts\ShippingZoneRepository;
@@ -45,6 +46,7 @@ use EasyCo\Shipping\ShippingZone;
 use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
@@ -63,6 +65,14 @@ use Tests\TestCase;
 class ShippingQuoteServiceTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function tearDown(): void
+    {
+        // a frozen clock never outlives its test, not even when an assertion failed before the test could release it
+        Carbon::setTestNow();
+
+        parent::tearDown();
+    }
 
     private static int $counter = 0;
 
@@ -374,7 +384,7 @@ class ShippingQuoteServiceTest extends TestCase
     public function test_a_carrier_method_answers_through_the_provider_with_its_cheapest_quote(): void
     {
         $a = $this->variation('10.00', weight: 500);
-        $provider = new FakeRateProvider(fn ($context) => [Fakes::quote(600), new \EasyCo\Shipping\Carrier\ShippingQuote('address', 'To address', 450, 'EUR')]);
+        $provider = new FakeRateProvider(fn ($context) => [Fakes::quote(600), new ShippingQuote('address', 'To address', 450, 'EUR')]);
         $this->carrier('acme', $provider);
         $this->method(ShippingMethodKind::CARRIER, 'Acme', 0, carrier: 'acme');
 
@@ -523,6 +533,8 @@ class ShippingQuoteServiceTest extends TestCase
 
     public function test_an_unavailable_result_is_cached_briefly_and_an_answer_for_ten_minutes(): void
     {
+        // Same reason as the handle test: every lifetime below is counted from the moment the entry is stored, so the clock is frozen before the first quote.
+        Carbon::setTestNow(Carbon::parse('2030-01-01 12:00:00'));
         $a = $this->variation('10.00');
         $calls = 0;
         $fail = true;
@@ -549,7 +561,6 @@ class ShippingQuoteServiceTest extends TestCase
         Carbon::setTestNow(Carbon::now()->addSeconds(10));
         $this->service()->quote($cart, null, $this->bg());
         $this->assertSame(3, $calls, 'and expired after');
-        Carbon::setTestNow();
     }
 
     public function test_a_broken_cache_never_takes_the_quote_down(): void
@@ -561,7 +572,7 @@ class ShippingQuoteServiceTest extends TestCase
         app('cache')->forgetDriver();
 
         try {
-            \Illuminate\Support\Facades\Cache::get('probe');
+            Cache::get('probe');
             $this->fail('the fixture must really break the cache');
         } catch (\InvalidArgumentException) {
             $this->addToAssertionCount(1);
@@ -693,15 +704,18 @@ class ShippingQuoteServiceTest extends TestCase
 
     public function test_verify_refuses_an_expired_handle(): void
     {
+        // The handle stores `expires_at` as a whole-second timestamp read from the clock when it is issued: with the real clock, a second boundary crossed
+        // between the issue and the first check moved "one second before the end" onto the end (flaky in CI). The clock is frozen BEFORE the quote is made.
+        $issuedAt = Carbon::parse('2030-01-01 12:00:00');
+        Carbon::setTestNow($issuedAt);
         [, $result, $cart, $methodId] = $this->quotedFlat();
         $store = app(QuoteHandleStore::class);
 
-        Carbon::setTestNow(Carbon::now()->addSeconds(QuoteCachePolicy::HANDLE_TTL - 1));
+        Carbon::setTestNow($issuedAt->copy()->addSeconds(QuoteCachePolicy::HANDLE_TTL - 1));
         $this->assertTrue($store->verify($result->methods[0]->handle, (string) $cart->id(), $methodId, 500, 'EUR', $result->pricingHash, null), 'still valid just before the lifetime ends');
 
-        Carbon::setTestNow(Carbon::now()->addSeconds(2));
+        Carbon::setTestNow($issuedAt->copy()->addSeconds(QuoteCachePolicy::HANDLE_TTL + 1));
         $this->assertFalse($store->verify($result->methods[0]->handle, (string) $cart->id(), $methodId, 500, 'EUR', $result->pricingHash, null));
-        Carbon::setTestNow();
     }
 
     public function test_verify_refuses_another_cart_another_method_a_changed_hash_a_changed_amount_a_changed_currency_and_an_unknown_handle(): void

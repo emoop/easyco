@@ -34,6 +34,16 @@ final class PointsProvider extends ServiceProvider
 
     public static string $tamperValue = '';
 
+    /** VAL-2d: with `$assemblerMode = 'refuse_field'`: the field and the label the refusal names (bad_input). */
+    public static string $refusalField = 'weight';
+
+    public static string $refusalLabel = 'Weight (grams)';
+
+    /** VAL-2d: declare `CarrierRegistration::panelDefaultsKey()` (at install) with what `$panelDefaults` holds when the key is asked (a Closure is called; a Throwable thrown). */
+    public static bool $declareDefaults = false;
+
+    public static mixed $panelDefaults = null;
+
     public static int $assembled = 0;
 
     /** @var array<string, mixed> */
@@ -50,6 +60,10 @@ final class PointsProvider extends ServiceProvider
         self::$addressOrders = false;
         self::$tamper = 'order';
         self::$tamperValue = '';
+        self::$refusalField = 'weight';
+        self::$refusalLabel = 'Weight (grams)';
+        self::$declareDefaults = false;
+        self::$panelDefaults = null;
     }
 
     public function register(): void
@@ -60,6 +74,10 @@ final class PointsProvider extends ServiceProvider
 
         $this->app->bind(CarrierRegistration::assemblerKey(self::$courier), FakeAssembler::class);          // X2
         $this->app->bind(CarrierRegistration::panelKey(self::$courier), static fn (): string => self::$panelView); // X3
+
+        if (self::$declareDefaults) {
+            $this->app->bind(CarrierRegistration::panelDefaultsKey(self::$courier), static fn (): mixed => self::$panelDefaults instanceof \Closure ? (self::$panelDefaults)() : self::$panelDefaults); // VAL-2d
+        }
 
         $points = $this->app->make(ModulePoints::class);
         $points->provide('fake-module', ModulePoints::ASSEMBLER, self::$courier, 'things.make');

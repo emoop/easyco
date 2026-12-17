@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\OrderResource\Pages;
 
 use App\Filament\Resources\OrderResource;
+use App\Shipments\RefusedField;
 use App\Shipments\SenderProfile;
 use App\Shipments\ShipmentResult;
 use App\Shipments\ShipmentService;
@@ -19,6 +20,7 @@ use Filament\Resources\Pages\ViewRecord;
 use Filament\Support\Facades\FilamentView;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\HtmlString;
 
 /**
@@ -84,8 +86,11 @@ class ViewOrder extends ViewRecord
     /** X3: the values of a courier's own panel (a module's), as the form holds them; handed to that courier's assembler. Empty for BOX NOW. */
     public array $voucherInput = [];
 
-    /** @var array{applies: bool, block: array<string, mixed>, panelHtml: ?string}|null the block's data and a module panel's HTML, built once per render by render() */
+    /** @var array{applies: bool, block: array<string, mixed>, panelHtml: ?string, defaults: array<string, string|int|bool>}|null the block's data and a module panel's HTML, built once per render by render() */
     protected ?array $voucherPrepared = null;
+
+    /** VAL-2d: the field of the module's panel the last refusal named (and the panel binds), marked `aria-invalid` in this request's render. Not kept between requests. */
+    protected ?RefusedField $voucherInvalidField = null;
 
     /**
      * A module's panel is drawn HERE, before the page's own view starts to render, never from inside it: a panel view that throws then cannot leave the page's
@@ -94,7 +99,7 @@ class ViewOrder extends ViewRecord
     public function render(): View
     {
         $this->voucherPrepared = null;
-        $this->voucherBlockData();
+        $this->seedVoucherInput($this->voucherBlockData()['defaults']);
 
         return parent::render();
     }
@@ -103,7 +108,7 @@ class ViewOrder extends ViewRecord
      * `applies`: whether the block is shown for this order at all (asked ONCE per render, by the page's section too); the data and the panel are built only then, so
      * an order without a block costs no extra query.
      *
-     * @return array{applies: bool, block: array<string, mixed>, panelHtml: ?string}
+     * @return array{applies: bool, block: array<string, mixed>, panelHtml: ?string, defaults: array<string, string|int|bool>}
      */
     public function voucherBlockData(): array
     {
@@ -115,8 +120,41 @@ class ViewOrder extends ViewRecord
         $id = (string) $this->record->id;
 
         return $this->voucherPrepared = $blocks->appliesTo($this->record->carrier_code, $this->record->delivery_type, $id)
-            ? ['applies' => true] + $blocks->forOrderWithPanel($id, $this->record->carrier_code, (string) $this->record->status)
-            : ['applies' => false, 'block' => [], 'panelHtml' => null];
+            ? ['applies' => true] + $blocks->forOrderWithPanel($id, $this->record->carrier_code, (string) $this->record->status, $this->voucherInvalidField)
+            : ['applies' => false, 'block' => [], 'panelHtml' => null, 'defaults' => []];
+    }
+
+    /**
+     * VAL-2d: the defaults a module declared for its panel fields (already checked by PanelDefaults) go into `voucherInput` for the keys that are STILL UNSET: a value the
+     * person chose (even an empty one) is never overwritten, on a re-render or after a refused create. The core seeds, it does not vouch: the assembler validates all.
+     *
+     * @param  array<string, string|int|bool>  $defaults
+     */
+    private function seedVoucherInput(array $defaults): void
+    {
+        foreach ($defaults as $key => $value) {
+            if (! array_key_exists($key, $this->voucherInput)) {
+                $this->voucherInput[$key] = $value;
+            }
+        }
+    }
+
+    /**
+     * VAL-2d: a refusal's named field stays only when the panel the page drew really binds that key; otherwise the refusal is shown as its code says (logged by reason).
+     */
+    private function boundRefusal(ShipmentResult $result): ShipmentResult
+    {
+        if (! $result->isRefused() || $result->field === null) {
+            return $result;
+        }
+
+        if ($result->field->isBoundIn($this->voucherBlockData()['panelHtml'])) {
+            return $result;
+        }
+
+        Log::warning('Shipment refusal field ignored.', ['reason' => 'key_not_bound']);
+
+        return $result->withField(null);
     }
 
     private function authorizeVoucher(): void
@@ -201,7 +239,10 @@ class ViewOrder extends ViewRecord
             return;
         }
 
+        $this->voucherInvalidField = null;
         $result = app(ShipmentService::class)->create((string) $this->record->id, $courier, $hasPanel ? '' : (string) $this->voucherSize, $sender['originRef'], $sender['sender'], $this->staffId(), $hasPanel ? $this->voucherInput : []);
+        $result = $this->boundRefusal($result);
+        $this->voucherInvalidField = $result->isRefused() ? $result->field : null;
 
         $this->afterVoucherCall();
 

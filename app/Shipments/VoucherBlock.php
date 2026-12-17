@@ -4,15 +4,16 @@ namespace App\Shipments;
 
 use App\Couriers\CourierDirectory;
 use App\Couriers\TrackingLinks;
+use App\Filament\Support\OrderPageDate;
 use App\Modules\ModulePanelSanitizer;
 use App\Services\OrderStatusChanger;
 use App\Services\PhoneNumbers;
 use App\Settings\StoreTimezone;
 use DateTimeImmutable;
+use EasyCo\Modules\ModulePoints;
 use EasyCo\Order\Contracts\OrderRepository;
 use EasyCo\Order\Enums\OrderDeliveryType;
 use EasyCo\Order\Enums\OrderStatus;
-use EasyCo\Modules\ModulePoints;
 use EasyCo\Shipments\Contracts\ShipmentRepository;
 use EasyCo\Shipments\Enums\ShipmentState;
 use EasyCo\Shipments\Shipment;
@@ -20,6 +21,7 @@ use EasyCo\Shipping\Carrier\CarrierRegistration;
 use EasyCo\Shipping\Carrier\CourierOption;
 use EasyCo\Shipping\Contracts\ParcelSizes;
 use Illuminate\Contracts\Container\Container;
+use Illuminate\Support\Facades\Log;
 
 /**
  * What the admin order page's block «Товарителница / ваучер» shows (COUR-3a.5), as plain data. It READS the shipments aggregate and the settings; it decides
@@ -228,15 +230,43 @@ final class VoucherBlock
      * The block's data and, when a module's panel applies, its HTML: both built in ONE place, to be called BEFORE the page that shows them starts rendering
      * (ViewOrder::render()). `block` is [] when the block does not apply.
      *
-     * @return array{block: array<string, mixed>, panelHtml: ?string}
+     * VAL-2d: `defaults` are the checked default values the courier's module declared for its panel fields (PanelDefaults), only while the panel is really drawn;
+     * `$invalidField` is the `voucherInput` key a refusal has just named: its fields in the panel carry `aria-invalid="true"`.
+     *
+     * @return array{block: array<string, mixed>, panelHtml: ?string, defaults: array<string, string|int|bool>}
      */
-    public function forOrderWithPanel(string $orderId, ?string $storedCourier, string $orderStatus): array
+    public function forOrderWithPanel(string $orderId, ?string $storedCourier, string $orderStatus, ?RefusedField $invalidField = null): array
     {
         $block = $this->forOrder($orderId, $storedCourier, $orderStatus) ?? [];
         $view = $block['panel'] ?? null;
 
         // VAL-2a: a panel is drawn only where the create form is (an order that may not get a waybill has no panel; the page would not print it, so the module's view is not run for it either)
-        return ['block' => $block, 'panelHtml' => is_string($view) && ($block['showForm'] ?? false) === true ? $this->renderPanel($view, ['block' => $this->panelData($block), 'courier' => $block['courier']]) : null];
+        $html = is_string($view) && ($block['showForm'] ?? false) === true ? $this->renderPanel($view, ['block' => $this->panelData($block), 'courier' => $block['courier']]) : null;
+
+        return [
+            'block' => $block,
+            'panelHtml' => $html !== null && $invalidField !== null ? $invalidField->markIn($html) : $html,
+            'defaults' => $html === null ? [] : $this->panelDefaults((string) $block['courier']),
+        ];
+    }
+
+    /**
+     * VAL-2d: what the courier's module declared as defaults for its panel fields, after PanelDefaults checked them. A declaration that throws is no declaration (logged
+     * by class); the panel and the page go on.
+     *
+     * @return array<string, string|int|bool>
+     */
+    public function panelDefaults(string $code): array
+    {
+        try {
+            $key = CarrierRegistration::panelDefaultsKey($code);
+
+            return $this->container->bound($key) ? PanelDefaults::from($this->container->make($key)) : [];
+        } catch (\Throwable $e) {
+            Log::warning('Panel defaults ignored.', ['reason' => 'declaration_threw', 'exception' => $e::class]);
+
+            return [];
+        }
     }
 
     /**
@@ -340,7 +370,7 @@ final class VoucherBlock
             foreach ($shipment->recordedEvents() as $event) {
                 $rows[] = [
                     'at' => $event->occurredAt,
-                    'when' => $event->occurredAt->setTimezone($zone)->format(\App\Filament\Support\OrderPageDate::DATE_TIME),
+                    'when' => $event->occurredAt->setTimezone($zone)->format(OrderPageDate::DATE_TIME),
                     'event' => $event->transition->value,
                     'source' => $event->source->value,
                     'attempt' => $shipment->attempt(),

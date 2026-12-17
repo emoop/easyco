@@ -155,7 +155,8 @@ final class ShipmentService
                 throw ! self::statusAllowsVoucher(OrderStatus::tryFrom((string) $status)) ? new ShipmentRefusedException(ShipmentResult::REFUSAL_ORDER_NOT_CONFIRMED) : $refusal;
             }
         } catch (ShipmentRefusedException $e) {
-            return ShipmentResult::refused($e->reason);
+            // VAL-2d: a module's refusal may name ONE field of its panel; the core keeps it only when key and label pass (RefusedField)
+            return ShipmentResult::refused($e->reason, null, RefusedField::from($e->field, $e->fieldLabel));
         } catch (InvalidCarrierDataException) {
             return ShipmentResult::refused(ShipmentResult::REFUSAL_ORDER_INCOMPLETE);
         }

@@ -89,6 +89,17 @@
     resize: vertical;
 }
 
+/* VAL-2d: the field a refusal has just named (the core adds aria-invalid="true" to it; a module cannot: the sanitiser drops the attribute) */
+.ec-panel [aria-invalid="true"] {
+    border-color: var(--danger-600, #dc2626);
+    box-shadow: 0 0 0 1px var(--danger-600, #dc2626);
+}
+
+.dark .ec-panel [aria-invalid="true"] {
+    border-color: var(--danger-400, #f87171);
+    box-shadow: 0 0 0 1px var(--danger-400, #f87171);
+}
+
 .ec-panel .ec-field::placeholder {
     color: var(--gray-400);
 }
