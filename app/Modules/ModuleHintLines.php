@@ -19,7 +19,7 @@ use Illuminate\Support\HtmlString;
 final class ModuleHintLines
 {
     /** The couriers whose one-click waybill is sold as a module. A courier that is not here never gets the line. */
-    public const WAYBILL_COURIERS = ['econt', 'speedy'];
+    public const WAYBILL_COURIERS = [CourierDirectory::ECONT, CourierDirectory::SPEEDY];
 
     public function __construct(
         private readonly ModuleHints $hints,

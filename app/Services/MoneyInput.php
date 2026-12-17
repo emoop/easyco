@@ -29,6 +29,21 @@ final class MoneyInput
      */
     public const MAX_INTEGER_DIGITS = 9;
 
+    /**
+     * VAL-2c: the largest amount in minor units that parse() can ever return for this currency (MAX_INTEGER_DIGITS of integer digits, the currency's own
+     * decimals). THE one upper bound for an amount that comes from a module, a courier or a hook: a rate above it is not offered.
+     */
+    public static function maxMinor(Currency|string $currency): int
+    {
+        return 10 ** (self::MAX_INTEGER_DIGITS + Currency::from($currency)->decimalPlaces()) - 1;
+    }
+
+    /** Is this amount, in minor units, one that parse() could have produced (0 up to maxMinor())? */
+    public static function withinBound(int $minor, Currency|string $currency): bool
+    {
+        return $minor >= 0 && $minor <= self::maxMinor($currency);
+    }
+
     public static function parse(?string $input, Currency|string $currency): ?Money
     {
         $currency = Currency::from($currency);

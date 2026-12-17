@@ -2,6 +2,7 @@
 
 namespace App\Couriers\Settlements;
 
+use App\Couriers\CourierDirectory;
 use App\Support\BgPostcodes;
 use App\Support\BgRegions;
 use EasyCo\Shipping\Carrier\CourierSettlement;
@@ -33,9 +34,9 @@ final class SettlementBuilder
     public const COUNTRY = 'BG';
 
     /** carrier code => the id column of shipping_settlements */
-    public const COLUMNS = ['speedy' => 'speedy_site_id', 'econt' => 'econt_city_id'];
+    public const COLUMNS = [CourierDirectory::SPEEDY => 'speedy_site_id', CourierDirectory::ECONT => 'econt_city_id'];
 
-    private const PREFIX = ['speedy' => 's', 'econt' => 'e'];
+    private const PREFIX = [CourierDirectory::SPEEDY => 's', CourierDirectory::ECONT => 'e'];
 
     /** Names the couriers use for the capital's oblast, as {@see BgPostcodes::normaliseRegion()} sees them. */
     private const SOFIA_CITY = ['sofiagrad', 'sofiastolitsa', 'sofiastolichna', 'sofiacity', 'sofiacapital', 'sofiacitycapital'];

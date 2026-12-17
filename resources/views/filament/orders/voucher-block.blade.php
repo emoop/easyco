@@ -130,7 +130,7 @@
                 @endif
                 {{-- module_api 1.3: the SMS line is BOX NOW's own: another courier's block does not say it --}}
                 <p class="vb-muted">
-                    @if ($courier === 'boxnow')
+                    @if ($courier === \App\Couriers\CourierDirectory::BOXNOW)
                         {{ __('shipments.block.sms') }}
                     @endif
                     {!! InfoHint::make((string) __('shipments.block.phone_hint'), 'voucher_phone') !!}

@@ -4,11 +4,13 @@ namespace App\Services;
 
 use App\Services\Exceptions\AddressIncompleteForCheckoutException;
 use App\Services\Exceptions\AddressNotFoundForCheckoutException;
-use App\Services\Exceptions\ShippingQuoteRefusedException;
 use App\Services\Exceptions\ShippingQuoteFilterException;
+use App\Services\Exceptions\ShippingQuoteRefusedException;
+use EasyCo\Address\Enums\AddressDeliveryType;
 use EasyCo\Cart\Cart;
 use EasyCo\Catalog\Contracts\VariationRepository;
 use EasyCo\Extensibility\Hook;
+use EasyCo\OperationalSales\SaleLine;
 use EasyCo\Order\Order;
 use EasyCo\Pricing\DefaultCurrency;
 use EasyCo\Shipping\Carrier\CallBudget;
@@ -16,7 +18,6 @@ use EasyCo\Shipping\Carrier\ShippingContext;
 use EasyCo\Shipping\Carrier\ShippingQuote;
 use EasyCo\Shipping\Contracts\ShippingMethodRepository;
 use EasyCo\Shipping\Contracts\ShippingZoneRepository;
-use EasyCo\Address\Enums\AddressDeliveryType;
 use EasyCo\Shipping\Enums\ShippingDeliveryType;
 use EasyCo\Shipping\Enums\ShippingMethodKind;
 use EasyCo\Shipping\Matching\PostcodeNormalizer;
@@ -27,6 +28,7 @@ use EasyCo\Shipping\Rating\RateLine;
 use EasyCo\Shipping\Rating\RateRequest;
 use EasyCo\Shipping\Rating\ShippingRateCalculator;
 use EasyCo\Shipping\ShippingMethod;
+use Illuminate\Support\Facades\Log;
 
 /**
  * The shipping quote (shipping-domain-design.md §6.7, stage 3d part 1): for a cart
@@ -67,11 +69,10 @@ final class ShippingQuoteService
         private readonly QuoteHandleStore $handles,
         private readonly AddressResolver $addressResolver,
         private readonly FreeShippingHintReader $freeShippingHint,
-    ) {
-    }
+    ) {}
 
     /**
-     * @param string|null $accountId the customer (for the promotion's per-customer rules); null for a guest
+     * @param  string|null  $accountId  the customer (for the promotion's per-customer rules); null for a guest
      *
      * @throws ShippingQuoteRefusedException
      */
@@ -87,7 +88,7 @@ final class ShippingQuoteService
      * A filter may REMOVE a method or CHANGE ITS AMOUNT (never below 0). It cannot add a method that is not
      * an active method of the matched zone, rename one, change its kind, service or currency, or turn an
      * unavailable method into a priced one (or the reverse): everything else in its output is refused, by name,
-     * with ShippingQuoteFilterException. The original order is kept (the first is preselected), whatever order
+     * with ShippingQuoteFilterException (an amount above MoneyInput::maxMinor() is the one exception: that method is left out and logged, VAL-2c). The original order is kept (the first is preselected), whatever order
      * the filter returned. With no listener, the list passes through untouched. The free-shipping hint is
      * recomputed from the final list (it carries no amount, so an amount change does not move it).
      *
@@ -184,6 +185,14 @@ final class ShippingQuoteService
                 throw ShippingQuoteFilterException::because(ShippingQuoteFilterException::NEGATIVE_AMOUNT, $item->methodId);
             }
 
+            // VAL-2c: an amount above the ONE upper bound (MoneyInput::maxMinor) is not a price the checkout can add up: THAT method is not offered in this
+            // quote (logged by method id and reason, no amount), the rest of the filter's answer stands.
+            if ($item->amountMinor !== null && ! MoneyInput::withinBound($item->amountMinor, $before->currency)) {
+                Log::warning('Shipping quote filter result refused.', ['method_id' => $item->methodId, 'reason' => 'amount_out_of_range']);
+
+                continue;
+            }
+
             // The scope is the method row's: a filter that rebuilt the quote the pre-6b way carries none (null = not stated, restored
             // below), but one that STATES another scope is refused like any other changed field.
             if ($item->name !== $before->name || $item->kind !== $before->kind || $item->requiresPickupPoint !== $before->requiresPickupPoint
@@ -231,7 +240,7 @@ final class ShippingQuoteService
      * calculator, carrier path and `shipping.quotes` filter, without a cart, handles or a pricing hash. Goods after discount are the order's
      * stored subtotal - discount (products are not re-priced); classes are read live from the variations; the weight is the lines' snapshot.
      *
-     * @param  array<int, \EasyCo\OperationalSales\SaleLine>  $currentLines  OrderCurrentLinesResolver::resolve()
+     * @param  array<int, SaleLine>  $currentLines  OrderCurrentLinesResolver::resolve()
      *
      * @throws ShippingQuoteRefusedException no_zone_for_destination
      * @throws ShippingQuoteFilterException
@@ -328,7 +337,7 @@ final class ShippingQuoteService
      * Step 3-4a: the zone of this destination and that zone's ACTIVE methods, or null when no zone covers it. $zoneMethods is a
      * per-request memo (zone id => methods) so a zone two buckets share is read ONCE.
      *
-     * @param array<string, list<ShippingMethod>> $zoneMethods
+     * @param  array<string, list<ShippingMethod>>  $zoneMethods
      */
     public function bucketFor(QuoteContext $context, QuoteDestination $destination, array &$zoneMethods = []): ?QuoteBucket
     {

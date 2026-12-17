@@ -39,8 +39,7 @@ final class PlainText implements ValidationRule
 {
     public function __construct(
         private readonly string $messageKey = 'validation.plain_text',
-    ) {
-    }
+    ) {}
 
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
@@ -49,11 +48,18 @@ final class PlainText implements ValidationRule
             return;
         }
 
-        // !== 0 deliberately: preg_match() returns 1 for a match, 0 for none,
-        // and false when the subject is not valid UTF-8 — the last two cases
-        // are "not a match" and "not examinable", and both must fail.
-        if (preg_match('/[\x00-\x1F\x7F-\x9F\x{202A}-\x{202E}\x{2066}-\x{2069}]/u', $value) !== 0) {
+        if (! self::passes($value)) {
             $fail(__($this->messageKey));
         }
+    }
+
+    /**
+     * The rule as a yes / no, for code that is not a form (a courier's list of points, VAL-2c): the SAME test validate() runs, so there is one
+     * definition of "plain text". !== 0 deliberately: preg_match() returns 1 for a match, 0 for none, and false when the subject is not valid UTF-8 —
+     * the last two cases are "not a match" and "not examinable", and both must fail.
+     */
+    public static function passes(string $value): bool
+    {
+        return preg_match('/[\x00-\x1F\x7F-\x9F\x{202A}-\x{202E}\x{2066}-\x{2069}]/u', $value) === 0;
     }
 }

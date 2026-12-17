@@ -74,7 +74,7 @@ final class FakeVoucherGateway implements ShipmentVoucherGateway
     {
         return static fn (ShipmentRequest $request): ShipmentOutcome => ShipmentOutcome::ok(
             200,
-            new CreatedShipment('boxnow', $request->idempotencyReference, $requestId, $parcelIds[0], $parcelIds),
+            new CreatedShipment($request->carrierCode, $request->idempotencyReference, $requestId, $parcelIds[0], $parcelIds),
             $parcelIds,
             null,
             ['reference' => $request->idempotencyReference],

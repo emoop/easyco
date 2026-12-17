@@ -120,7 +120,8 @@ A door is the one place that changes its state. The last column names the archit
 | Hooks / modules | `HookRegistry`, `AfterCommit`, `HookEventContext`; `ModuleRegistry`, `ModulePoints`, `ModuleGate` | `tests/Feature/Modules/ModuleApiListTest.php` (the listed surface) |
 | Module pages | `ModulePageGate` around every page a manifest lists: `MODULES_MANAGE` or the manifest's `ModulePagePermission`; the page's `canAccess()` only narrows (SEC-5d) | `tests/Feature/Modules/ModulePageGateTest.php` |
 | Module panel (order page) | `VoucherBlock::PANEL_KEYS` (what the panel gets: ids, state, the amount, the destination place and, from 1.7, the parcel weight in grams) and `ModulePanelSanitizer` (what of its HTML is printed; its classes are `ModulePanelSanitizer::CLASSES`, the styling kit of `public/css/admin/module-panel.css`, module-api.md §9) (SEC-5d, VAL-2a) | `ModuleBoundaryDoorsTest`, `tests/Feature/Modules/ModulePanelOutputTest.php`, `ModulePanelKitTest.php` |
-| Couriers / shipments | `CourierDirectory::canonicalCode`; `ShipmentService`; `CarrierCallGuard` | — |
+| Couriers / shipments | `CourierDirectory::canonicalCode` and its constants `BOXNOW` / `ECONT` / `SPEEDY`; `ShipmentService`; `CarrierCallGuard` | `CourierCodeLiteralTest` (VAL-2c: no courier-code literal elsewhere) |
+| What a module or courier hands back (VAL-2c) | rates: `CarrierCallGuard` and the `shipping.quotes` filter check the amount against `MoneyInput::maxMinor`; pickup points: `PickupPointSyncer` checks each point before insert; checkout map: `CheckoutMaps` checks the origin and url; tracking link: `CourierDirectory::trackingHosts`; create answer: `ShipmentService` compares `CreatedShipment::carrierCode` with the courier asked | `ShippingQuoteEndpointTest`, `PickupPointSyncTest`, `CourierCheckoutMapTest`, `TrackingLinksTest`, `TrackingNumberRuleTest` (in `tests/Feature/`) |
 | A waybill on an order that may not ship | `ShipmentService::statusAllowsVoucher()` + `OrderStatusChanger::assertPaymentAllowsShipping()` (`paymentAllowsShipping()` = the same as a yes / no); `VoucherBlock` asks the same two rules for the create form (VAL-2a, VAL-2a.1) | `tests/Feature/Shipments/OrderVoucherBlockTest.php`, `ShipmentServiceTest.php` |
 | A shipment from a module's draft | `ShipmentDraftVerifier`, run by `ShipmentService` on every draft before any lock, row or call (order, courier, cash on delivery, phone) (SEC-5d) | `ModuleBoundaryDoorsTest`, `tests/Feature/Shipments/ShipmentDraftVerifierTest.php` |
 | Tracking number | the rule: `Shipping\Carrier\TrackingNumber`; the order's number: `OrderTrackingRecorder`, which checks `ORDER_MANAGE` of the acting staff member (SEC-5d) | `ModuleBoundaryDoorsTest`, `tests/Feature/Shipments/TrackingNumberRuleTest.php` |
@@ -185,6 +186,7 @@ The doors and the package boundaries are pinned by the tokenizer tests in `tests
 | `MailLogSendDoorTest`, `MailProviderDoorTest` | mail sending and providers |
 | `UploadedFileDoorTest` | file type and stored name of an upload |
 | `PasswordFieldsUsePolicyTest`, `AdminLabelsTest` | password fields, admin labels |
+| `CourierCodeLiteralTest` | a courier code written as a literal outside `CourierDirectory` and the courier packages (VAL-2c) |
 | `ModuleBoundaryDoorsTest` | the draft verifier before any write or call, the tracking-number rule's single home, the settings repository out of module code, the panel's sanitiser and data (SEC-5d) |
 
 `validation-architecture.md` §6 is the registry of these tests; a new test is added there in the same change.

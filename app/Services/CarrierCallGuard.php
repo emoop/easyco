@@ -54,7 +54,15 @@ final class CarrierCallGuard
                 }
             }
 
-            return $quotes;
+            // VAL-2c: a rate above the ONE upper bound of an amount (MoneyInput::maxMinor) is refused for that one rate: it is logged (carrier and reason only)
+            // and left out, the other rates of the answer stand. An answer with nothing left is "no quote", like a carrier that will not carry the parcel.
+            $usable = array_values(array_filter($quotes, static fn (ShippingQuote $quote): bool => MoneyInput::withinBound($quote->amountMinor, $context->currency)));
+
+            if (count($usable) !== count($quotes)) {
+                Log::warning('Shipping carrier rate refused.', ['carrier' => $carrierCode, 'capability' => CarrierCapability::RATE->value, 'reason' => 'amount_out_of_range', 'refused' => count($quotes) - count($usable)]);
+            }
+
+            return $usable;
         });
     }
 

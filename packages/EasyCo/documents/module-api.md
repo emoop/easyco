@@ -594,3 +594,18 @@ A **minor** addition. A module's panel (X3) could not show the order's weight, s
 ### 10.1 Compatibility of 1.7
 
 A module that asks for `^1.0`–`^1.6` still loads on 1.7 and does not see a difference: a view that does not read the key is unaffected. A module whose panel reads `parcelWeightGrams` asks for `^1.7`; on an older core the key is absent, so read it as `$block['parcelWeightGrams'] ?? null`.
+
+## 11. What the core checks of what a module or a courier hands back (VAL-2c: no change of the API)
+
+Nothing in the list changed, so `module_api` stays **1.7**: these are rules the core now enforces on values that already had a documented shape. In each case the bad value is refused **for that one item**, logged (class, code and reason only: never an amount, a text or personal data), and the rest goes on. A module is never the cause of a failed page.
+
+| Point | What the core checks | What the customer or staff see |
+|---|---|---|
+| A rate provider's quote (`ShippingRateProvider::quote()`) | the currency, and an amount from `0` up to `MoneyInput::maxMinor(currency)` (nine integer digits and the currency's decimals: 999 999 999.99 for the euro). A quote above it is left out of the answer; if none is left the method has «no quote» (its fallback price, if the merchant set one) | the method is not offered in that quote; the others are |
+| The `shipping.quotes` filter | as before, and an amount above the same bound: that method is not offered in this quote | the method is missing from the list |
+| A pickup catalogue's points (`PickupPointCatalogue::allPoints()`) | for each point: no control or bidirectional character in any text, and every text within its column (`PickupPointRepository::MAX_*`: reference 64, external id 64, courier type 16, name 255, settlement 120, address 255). A **postcode** that is not a Bulgarian one (four digits) or is wider than its column (12) is the exception: it is dropped and the point is kept with no postcode | a point that fails a check is skipped and counted in the run (`partial`); a bad postcode only removes the postcode (counted in the log); the rest of the list is stored |
+| A courier's checkout map (`CheckoutMap::origin()` / `url()`) | `origin()` is `https://host[:port]` and does not throw; `url()` is https on that origin with no user and no whitespace | no map for that courier: the list is shown |
+| A courier's tracking page (`TrackingLink::trackingUrl()`) | https, no user, port 443, and a host the courier declares: a host of its descriptor's `hosts()`, the parent domain of one, or `www.` on that parent. A page on any other host is not printed | the number is shown as plain text |
+| A gateway's create answer (`CreatedShipment::$carrierCode`) | equals the courier that was asked | the attempt is recorded as failed (`carrier_code_mismatch`), nothing is created or live, and staff may try again; check the courier's own page for a voucher first |
+
+The three courier codes are written once in the core (`CourierDirectory::BOXNOW`, `ECONT`, `SPEEDY`); a module uses its own code from its own descriptor.

@@ -23,8 +23,16 @@ final class CspSources
     /** @var list<string> */
     public const EXTENDABLE = ['script-src', 'style-src', 'img-src', 'font-src', 'connect-src', 'frame-src', 'media-src'];
 
+    /** The ONE shape of a source this registry accepts: `https://host[:port]`, nothing else (VAL-2c: also asked by CheckoutMaps, so a bad origin never reaches allow()). */
+    public const ORIGIN_PATTERN = '~^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$~';
+
     /** @var array<string, array<string, true>> */
     private array $extra = [];
+
+    public static function isOrigin(string $origin): bool
+    {
+        return preg_match(self::ORIGIN_PATTERN, $origin) === 1;
+    }
 
     public function allow(string $directive, string $origin): void
     {
@@ -32,7 +40,7 @@ final class CspSources
             throw new InvalidArgumentException("CSP directive «{$directive}» cannot be extended.");
         }
 
-        if (preg_match('~^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$~', $origin) !== 1) {
+        if (! self::isOrigin($origin)) {
             throw new InvalidArgumentException("CSP source «{$origin}» is not an https origin.");
         }
 

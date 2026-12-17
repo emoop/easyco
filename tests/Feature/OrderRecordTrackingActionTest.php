@@ -6,7 +6,6 @@ use App\Filament\Resources\OrderResource\Pages\ViewOrder;
 use App\Filament\StaffPanelUser;
 use App\Services\OrderTrackingRecorder;
 use DateTimeImmutable;
-use Filament\Actions\Testing\TestAction;
 use EasyCo\Order\Enums\OrderStatus;
 use EasyCo\Shipping\Carrier\CarrierRegistration;
 use EasyCo\Shipping\Contracts\TrackingLink;
@@ -17,6 +16,7 @@ use EasyCo\Staff\Enums\Permission;
 use EasyCo\Staff\Role;
 use EasyCo\Staff\Seeders\StaffSystemRolesSeeder;
 use EasyCo\Staff\Staff;
+use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -92,7 +92,8 @@ class OrderRecordTrackingActionTest extends TestCase
     /** Overrides BOX NOW's tracking page with a fake one (or one that answers null), so the tests do not depend on the real patterns. */
     private function bindTrackingPage(?string $pattern): void
     {
-        $this->app->bind(CarrierRegistration::trackingKey('boxnow'), static fn (): TrackingLink => new class($pattern) implements TrackingLink {
+        $this->app->bind(CarrierRegistration::trackingKey('boxnow'), static fn (): TrackingLink => new class($pattern) implements TrackingLink
+        {
             public function __construct(private readonly ?string $pattern) {}
 
             public function trackingUrl(string $number): ?string
@@ -229,11 +230,11 @@ class OrderRecordTrackingActionTest extends TestCase
         $this->actingAsAdministratorPanel();
         $orderId = $this->orderIn(OrderStatus::SHIPPED);
         DB::table('orders')->where('id', $orderId)->update(['carrier_code' => 'boxnow', 'tracking_number' => 'ABC-1234']);
-        $this->bindTrackingPage('https://track.example.test/t?n={n}&lang=bg');
+        $this->bindTrackingPage('https://boxnow.bg/t?n={n}&lang=bg');
 
         $html = Livewire::test(ViewOrder::class, ['record' => $orderId])->html();
 
-        $this->assertSame(1, preg_match('#<a\b[^>]*href="https://track\.example\.test/t\?n=ABC-1234&amp;lang=bg"[^>]*>#', $html, $m), 'a link with the escaped address');
+        $this->assertSame(1, preg_match('#<a\b[^>]*href="https://boxnow\.bg/t\?n=ABC-1234&amp;lang=bg"[^>]*>#', $html, $m), 'a link with the escaped address');
         $this->assertStringContainsString('target="_blank"', $m[0]);
         $this->assertStringContainsString('rel="noopener noreferrer"', $m[0]);
         $this->assertStringNotContainsString('&lang=bg"', $html, 'the ampersand is escaped');
@@ -258,12 +259,12 @@ class OrderRecordTrackingActionTest extends TestCase
         $orderId = $this->orderIn(OrderStatus::SHIPPED);
         DB::table('orders')->where('id', $orderId)->update(['carrier_code' => 'boxnow', 'tracking_number' => 'ABC-1234']);
 
-        foreach (['http://track.example.test/{n}', 'javascript:alert({n})', '//track.example.test/{n}', 'https://x.example.test/{n}"onmouseover="x'] as $pattern) {
+        foreach (['http://boxnow.bg/{n}', 'javascript:alert({n})', '//boxnow.bg/{n}', 'https://boxnow.bg/{n}"onmouseover="x'] as $pattern) {
             $this->bindTrackingPage($pattern);
 
             $html = Livewire::test(ViewOrder::class, ['record' => $orderId])->html();
 
-            $this->assertStringNotContainsString('track.example.test', $html, $pattern);
+            $this->assertStringNotContainsString('boxnow.bg/ABC-1234', $html, $pattern);
             $this->assertStringNotContainsString('javascript:', $html, $pattern);
             $this->assertStringNotContainsString('onmouseover', $html, $pattern);
         }

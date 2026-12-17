@@ -2,9 +2,10 @@
 
 namespace App\Couriers;
 
-use EasyCo\Shipping\Carrier\CarrierRegistration;
 use EasyCo\Shipping\Carrier\CarrierCapability;
+use EasyCo\Shipping\Carrier\CarrierRegistration;
 use EasyCo\Shipping\Carrier\CarrierRegistry;
+use EasyCo\Shipping\Carrier\CourierEnvironment;
 use EasyCo\Shipping\Carrier\CourierOption;
 use EasyCo\Shipping\Contracts\CourierDescriptor;
 use EasyCo\Shipping\Contracts\CourierOptions;
@@ -20,6 +21,20 @@ use Illuminate\Contracts\Container\Container;
  */
 final class CourierDirectory
 {
+    /**
+     * VAL-2c: THE names of the three integrated couriers' codes for code that has to say one (validation-architecture.md §3.1, «Courier code»). A string literal
+     * `'boxnow'` / `'econt'` / `'speedy'` anywhere else in `app/`, `config/`, `routes/` or a view is refused by `CourierCodeLiteralTest`; a test pins each to its
+     * descriptor's own CODE. Anything that has to GUESS a code from stored text asks canonicalCode() instead.
+     */
+    public const BOXNOW = 'boxnow';
+
+    public const ECONT = 'econt';
+
+    public const SPEEDY = 'speedy';
+
+    /** @var array<string, list<string>> trackingHosts() per courier: a page lists many tracking links, the settings are read once */
+    private array $trackingHostsMemo = [];
+
     public function __construct(
         private readonly CarrierRegistry $registry,
         private readonly Container $container,
@@ -106,8 +121,55 @@ final class CourierDirectory
         $link = $this->container->make($key);
         $url = $link instanceof TrackingLink ? $link->trackingUrl($number) : null;
 
-        // A courier's pattern is trusted for its host, not for its scheme: only an absolute https address is ever printed as a link.
-        return is_string($url) && preg_match("~^https://[^\\s\"'<>]+$~D", $url) === 1 ? $url : null;
+        // VAL-2c: only an absolute https address on a host the courier itself declares is ever printed as a link (see trackingHosts()).
+        return is_string($url) && preg_match("~^https://[^\\s\"'<>]+$~D", $url) === 1 && $this->isTrackingHost($code, $url) ? $url : null;
+    }
+
+    /**
+     * The hosts a courier's tracking page may be on: what its descriptor declares in hosts() (both environments, so a number kept from the other world still
+     * links; NOT only while the courier is on, as an old order's number is shown whatever the switch says), and for each declared host its parent domain and
+     * `www.` on it. A courier declares the host of its API (`api.speedy.bg`, `ee.econt.com`), while its public page is on the same site's front (`www.speedy.bg`,
+     * `www.econt.com`, `boxnow.bg`): the front is the parent of the declared host, which a courier may not state otherwise without widening the hosts it is called on.
+     * Exact hosts only: no wildcard, no look-alike.
+     *
+     * @return list<string>
+     */
+    public function trackingHosts(string $code): array
+    {
+        if (isset($this->trackingHostsMemo[$code])) {
+            return $this->trackingHostsMemo[$code];
+        }
+
+        $descriptor = $this->descriptor($code);
+
+        if ($descriptor === null) {
+            return [];
+        }
+
+        $hosts = [];
+
+        foreach (CourierEnvironment::cases() as $environment) {
+            foreach ($descriptor->hosts($environment, $this->settings->plainValues($descriptor, $environment)) as $declared) {
+                $declared = strtolower($declared);
+                $labels = explode('.', $declared);
+                $parent = count($labels) > 2 ? implode('.', array_slice($labels, 1)) : $declared;
+
+                array_push($hosts, $declared, $parent, 'www.'.$parent);
+            }
+        }
+
+        return $this->trackingHostsMemo[$code] = array_values(array_unique($hosts));
+    }
+
+    private function isTrackingHost(string $code, string $url): bool
+    {
+        $parts = parse_url($url);
+
+        if (! is_array($parts) || isset($parts['user']) || isset($parts['pass']) || ($parts['port'] ?? 443) !== 443) {
+            return false;
+        }
+
+        return in_array(strtolower((string) ($parts['host'] ?? '')), $this->trackingHosts($code), true);
     }
 
     /** @return list<CourierDescriptor> the installed couriers, in registration order */
