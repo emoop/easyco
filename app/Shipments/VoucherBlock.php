@@ -5,6 +5,7 @@ namespace App\Shipments;
 use App\Couriers\CourierDirectory;
 use App\Couriers\TrackingLinks;
 use App\Modules\ModulePanelSanitizer;
+use App\Services\OrderStatusChanger;
 use App\Services\PhoneNumbers;
 use App\Settings\StoreTimezone;
 use DateTimeImmutable;
@@ -22,7 +23,7 @@ use Illuminate\Contracts\Container\Container;
 
 /**
  * What the admin order page's block «Товарителница / ваучер» shows (COUR-3a.5), as plain data. It READS the shipments aggregate and the settings; it decides
- * nothing the service decides: the state is the aggregate's `state()`, «може ли да се създаде» is only «поръчката е потвърдена и няма жив ваучер» (the service
+ * nothing the service decides: the state is the aggregate's `state()`, «може ли да се създаде» is the service's own status rule (ShipmentService::statusAllowsVoucher: confirmed) and «няма жив ваучер» (the service
  * still refuses everything else), and the amount to collect is the assembler's own `codMinor()`. No page, no Livewire, no HTML here.
  *
  * NO PERSONAL DATA ENDS UP IN THE HISTORY: a row is a time, a closed event name and a closed source. The recipient's name and phone are returned for the
@@ -102,15 +103,18 @@ final class VoucherBlock
         $all = $this->shipments->findByOrderId($orderId);
         $latest = $all === [] ? null : $all[array_key_last($all)];
         $state = $this->stateOf($latest);
-        $confirmed = $orderStatus === OrderStatus::CONFIRMED->value;
+        $confirmed = ShipmentService::statusAllowsVoucher(OrderStatus::tryFrom($orderStatus)); // the service's own rule (VAL-2a), not a copy of it
         $senderData = $this->sender->for($code);
         $isFree = $latest === null || ! $latest->isLive();
 
-        // The create form is for an order that may get a voucher: confirmed, and nothing live. Everything else says why not.
+        // The create form is for an order that may get a voucher: confirmed, its payment allows shipping, and nothing live. Everything else says why not.
         $why = null;
 
         if ($isFree && ! $confirmed) {
             $why = $orderStatus === OrderStatus::SHIPPED->value ? 'status_shipped' : 'status_other';
+        } elseif ($isFree && ! $this->container->make(OrderStatusChanger::class)->paymentAllowsShipping($orderId)) {
+            // VAL-2a.1: the service's own payment rule (R9: an unpaid bank transfer gets no voucher), asked as a yes / no; the service still refuses it too
+            $why = ShipmentResult::REFUSAL_BANK_TRANSFER_UNPAID;
         } elseif ($isFree && $senderData['missing'] !== []) {
             $why = 'sender_missing';
         }
@@ -226,7 +230,8 @@ final class VoucherBlock
         $block = $this->forOrder($orderId, $storedCourier, $orderStatus) ?? [];
         $view = $block['panel'] ?? null;
 
-        return ['block' => $block, 'panelHtml' => is_string($view) ? $this->renderPanel($view, ['block' => $this->panelData($block), 'courier' => $block['courier']]) : null];
+        // VAL-2a: a panel is drawn only where the create form is (an order that may not get a waybill has no panel; the page would not print it, so the module's view is not run for it either)
+        return ['block' => $block, 'panelHtml' => is_string($view) && ($block['showForm'] ?? false) === true ? $this->renderPanel($view, ['block' => $this->panelData($block), 'courier' => $block['courier']]) : null];
     }
 
     /**

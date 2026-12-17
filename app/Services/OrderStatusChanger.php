@@ -848,6 +848,21 @@ final class OrderStatusChanger
     }
 
     /**
+     * VAL-2a.1: the same question as a yes / no, for the order page (VoucherBlock decides whether to OFFER the create form). It IS assertPaymentAllowsShipping(), not a
+     * second copy of it: false exactly when that refuses. No such order still throws InvalidArgumentException.
+     */
+    public function paymentAllowsShipping(string $orderId): bool
+    {
+        try {
+            $this->assertPaymentAllowsShipping($orderId);
+
+            return true;
+        } catch (OrderTransitionRefusedException) {
+            return false;
+        }
+    }
+
+    /**
      * R10's pre-check (§4.3, §4.5's table): confirms the order's payment
      * only when EXACTLY ONE of its payments is PENDING, has an answered
      * attempt, and is not already confirmed — never by calling

@@ -4,8 +4,12 @@ namespace Tests\Feature\Modules;
 
 use App\Filament\Resources\OrderResource\Pages\ViewOrder;
 use App\Shipments\VoucherBlock;
+use DateTimeImmutable;
 use EasyCo\Order\Contracts\OrderRepository;
+use EasyCo\Order\Enums\OrderStatus;
+use EasyCo\Payment\Contracts\PaymentRepository;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\View;
 use Livewire\Livewire;
 use Tests\Concerns\BuildsRefundableOrders;
@@ -122,6 +126,57 @@ class ModulePanelOutputTest extends TestCase
         $this->assertSame(['kind' => 'address', 'name' => null, 'code' => null, 'address' => null], $seen['block']['destination']);
         $this->assertStringNotContainsString('Test 5', (string) json_encode($seen));
         $this->assertStringNotContainsString('Plovdiv', (string) json_encode($seen));
+    }
+
+    /** VAL-2a: an order that may not get a waybill has no panel, and the module's view is not even run for it. */
+    public function test_a_cancelled_order_gets_no_panel_and_the_module_view_is_not_run(): void
+    {
+        $orderId = $this->lockerOrderId();
+        DB::table('orders')->where('id', $orderId)->update(['status' => OrderStatus::CANCELLED->value]);
+        $drawn = false;
+        PointsProvider::$panelView = 'fake-module::evil_panel';
+        View::composer('fake-module::evil_panel', static function () use (&$drawn): void {
+            $drawn = true;
+        });
+
+        $html = Livewire::test(ViewOrder::class, ['record' => $orderId])->assertOk()->html();
+
+        $this->assertFalse($drawn, 'the panel view was not rendered');
+        $this->assertStringNotContainsString('data-voucher-panel', $html);
+        $this->assertStringNotContainsString('data-fake-panel', $html);
+        $this->assertStringNotContainsString('data-voucher-create', $html, 'no create button');
+        $this->assertStringContainsString('data-voucher-why="status_other"', $html);
+    }
+
+    /** VAL-2a.1: the same for an unpaid bank transfer (the service's payment rule); once the payment is settled the panel is drawn again. */
+    public function test_an_unpaid_bank_transfer_gets_no_panel_and_a_settled_one_does(): void
+    {
+        $orderId = $this->lockerOrderId();
+        DB::table('payments')->where('order_id', $orderId)->update(['method' => 'bank_transfer']);
+        $drawn = false;
+        PointsProvider::$panelView = 'fake-module::evil_panel';
+        View::composer('fake-module::evil_panel', static function () use (&$drawn): void {
+            $drawn = true;
+        });
+
+        $html = Livewire::test(ViewOrder::class, ['record' => $orderId])->assertOk()->html();
+
+        $this->assertFalse($drawn, 'the panel view was not rendered');
+        $this->assertStringNotContainsString('data-voucher-panel', $html);
+        $this->assertStringNotContainsString('data-voucher-create', $html);
+        $this->assertStringContainsString('data-voucher-why="bank_transfer_unpaid"', $html);
+
+        $payments = app(PaymentRepository::class);
+
+        foreach ($payments->findByOrderId($orderId) as $payment) {
+            $payment->confirm(new DateTimeImmutable);
+            $payments->save($payment);
+        }
+
+        $html = Livewire::test(ViewOrder::class, ['record' => $orderId])->assertOk()->html();
+
+        $this->assertTrue($drawn, 'a settled bank transfer draws the panel');
+        $this->assertStringContainsString('data-voucher-panel="boxnow"', $html);
     }
 
     public function test_the_page_itself_still_shows_the_recipient_to_staff(): void

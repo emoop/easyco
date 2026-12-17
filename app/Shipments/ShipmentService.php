@@ -226,8 +226,11 @@ final class ShipmentService
         return ShipmentResult::refused(ShipmentResult::REFUSAL_ALREADY_LIVE, $this->shipments->findLiveByOrderId($orderId));
     }
 
-    /** Design Q1 (§15.5): THE one rule for which order status gets a voucher. */
-    private static function statusAllowsVoucher(?OrderStatus $status): bool
+    /**
+     * Design Q1 (§15.5): THE one rule for which order status gets a voucher: `confirmed` and nothing else (a cancelled, refunded, delivered, shipped or still placed order gets none).
+     * The order page's block asks THIS to decide whether to offer the create form (VAL-2a), and create() enforces it: the hidden button is never the only lock.
+     */
+    public static function statusAllowsVoucher(?OrderStatus $status): bool
     {
         return $status === OrderStatus::CONFIRMED;
     }

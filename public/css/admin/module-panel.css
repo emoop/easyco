@@ -1,0 +1,381 @@
+/* VAL-2a: the styling kit of a courier module's panel on the order page (module-api.md §9). Plain CSS on Filament's own variables, no build step, no inline style, no CDN.
+   Every rule is scoped under `.ec-panel`, the wrapper the CORE puts around a module's panel (a module cannot name it: the sanitiser keeps only the kit's classes, and the core's list is
+   ModulePanelSanitizer::CLASSES). Light and dark (`.dark`). 13px base, compact, one column: the panel sits in the narrow side column of the order page.
+   Colours are Filament's variables as FULL colour values (`var(--gray-300)` is `oklch(…)`, not a channel list), used exactly as public/css/admin/vouchers.css uses them.
+   The tooltip needs no JavaScript: a focusable `.ec-tip` (hover, keyboard focus, tap) shows its `.ec-tip__text`, linked by aria-describedby. */
+
+.ec-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-width: 0;
+    position: relative;
+    font-size: 13px;
+    line-height: 1.35;
+    color: var(--gray-800);
+}
+
+.dark .ec-panel {
+    color: var(--gray-100);
+}
+
+.ec-panel *,
+.ec-panel *::before,
+.ec-panel *::after {
+    box-sizing: border-box;
+}
+
+.ec-panel p,
+.ec-panel ul,
+.ec-panel ol {
+    margin: 0;
+}
+
+.ec-panel fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+/* ---- layout ---- */
+
+.ec-panel .ec-panel-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+.ec-panel .ec-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-width: 0;
+}
+
+/* ---- fields ---- */
+
+.ec-panel .ec-label {
+    display: inline-block;
+    padding: 0;
+    font-weight: 500;
+    color: var(--gray-700);
+}
+
+.dark .ec-panel .ec-label {
+    color: var(--gray-200);
+}
+
+.ec-panel .ec-field {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    min-height: 2rem;
+    margin: 0;
+    padding: 0.25rem 0.5rem;
+    border: 1px solid var(--gray-300);
+    border-radius: 0.375rem;
+    background-color: #fff;
+    color: var(--gray-900);
+    font: inherit;
+    line-height: 1.4;
+    appearance: auto;
+}
+
+.ec-panel textarea.ec-field {
+    min-height: 4rem;
+    resize: vertical;
+}
+
+.ec-panel .ec-field::placeholder {
+    color: var(--gray-400);
+}
+
+.ec-panel .ec-field:hover {
+    border-color: var(--gray-400);
+}
+
+.ec-panel .ec-field:focus,
+.ec-panel .ec-field:focus-visible {
+    border-color: var(--primary-600);
+    outline: 2px solid var(--primary-600);
+    outline-offset: -1px;
+}
+
+.ec-panel .ec-field:disabled,
+.ec-panel .ec-field[readonly] {
+    background-color: var(--gray-50);
+    color: var(--gray-500);
+    cursor: not-allowed;
+}
+
+.ec-panel .ec-field--short {
+    width: 7rem;
+    max-width: 100%;
+}
+
+.dark .ec-panel .ec-field {
+    border-color: var(--gray-600);
+    background-color: var(--gray-900);
+    color: var(--gray-100);
+}
+
+.dark .ec-panel .ec-field::placeholder {
+    color: var(--gray-500);
+}
+
+.dark .ec-panel .ec-field:hover {
+    border-color: var(--gray-500);
+}
+
+.dark .ec-panel .ec-field:focus,
+.dark .ec-panel .ec-field:focus-visible {
+    border-color: var(--primary-500);
+    outline-color: var(--primary-500);
+}
+
+.dark .ec-panel .ec-field:disabled,
+.dark .ec-panel .ec-field[readonly] {
+    background-color: var(--gray-800);
+    color: var(--gray-400);
+}
+
+/* ---- choices: a radio / checkbox with its label, an optional small description under the option's text ---- */
+
+.ec-panel .ec-choice-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.ec-panel .ec-choice {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    column-gap: 0.5rem;
+    row-gap: 0.05rem;
+    min-width: 0;
+    cursor: pointer;
+}
+
+.ec-panel .ec-choice > input {
+    grid-column: 1;
+    grid-row: 1;
+    width: 1rem;
+    height: 1rem;
+    margin: 0.1rem 0 0;
+    accent-color: var(--primary-600);
+}
+
+.ec-panel .ec-choice > :not(input) {
+    grid-column: 2;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.ec-panel .ec-choice__desc {
+    display: block;
+    font-size: 12px;
+    line-height: 1.3;
+    color: var(--gray-500);
+}
+
+.ec-panel .ec-choice:has(input:focus-visible) > input {
+    outline: 2px solid var(--primary-600);
+    outline-offset: 1px;
+}
+
+.dark .ec-panel .ec-choice > input {
+    accent-color: var(--primary-500);
+}
+
+.dark .ec-panel .ec-choice__desc {
+    color: var(--gray-400);
+}
+
+/* ---- text ---- */
+
+.ec-panel .ec-hint {
+    display: block;
+    font-size: 12px;
+    line-height: 1.3;
+    color: var(--gray-500);
+}
+
+.dark .ec-panel .ec-hint {
+    color: var(--gray-400);
+}
+
+.ec-panel .ec-info,
+.ec-panel .ec-warning {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    margin: 0;
+    padding: 0.4rem 0.6rem;
+    border: 1px solid var(--gray-300);
+    border-radius: 0.375rem;
+    background: var(--gray-50);
+    color: var(--gray-800);
+}
+
+.ec-panel .ec-warning {
+    border-color: var(--warning-300, #fcd34d);
+    background: var(--warning-50, #fffbeb);
+}
+
+.dark .ec-panel .ec-info {
+    border-color: var(--gray-700);
+    background: var(--gray-900);
+    color: var(--gray-100);
+}
+
+.dark .ec-panel .ec-warning {
+    border-color: var(--warning-700, #b45309);
+    background: var(--gray-900);
+    color: var(--gray-100);
+}
+
+/* ---- the tooltip: no JavaScript. The "i" is drawn by CSS (the sanitiser allows no image and no svg). The text opens under the line it is on, across the panel's width, so it never leaves
+   the narrow column or the screen. ---- */
+
+.ec-panel .ec-tip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1rem;
+    height: 1rem;
+    margin-inline-start: 0.35rem;
+    border: 1px solid currentColor;
+    border-radius: 9999px;
+    color: var(--gray-500);
+    font-size: 11px;
+    font-style: normal;
+    font-weight: 600;
+    line-height: 1;
+    vertical-align: middle;
+    cursor: help;
+    position: static;
+}
+
+.ec-panel .ec-tip::before {
+    content: 'i';
+}
+
+.ec-panel .ec-tip:hover,
+.ec-panel .ec-tip:focus {
+    color: var(--gray-700);
+}
+
+.ec-panel .ec-tip:focus-visible {
+    outline: 2px solid var(--gray-700);
+    outline-offset: 2px;
+}
+
+.ec-panel .ec-tip__text {
+    display: none;
+    position: absolute;
+    inset-inline: 0;
+    /* `top` stays auto: the box starts at the icon's own line (its static position); the margin lowers it below the 1rem icon, so it never covers the label or the field it explains */
+    margin-top: 1.4rem;
+    align-self: flex-start; /* the icon is a flex container that centres its items: without this the static position would be centred on the icon, not at its top */
+    z-index: 40;
+    padding: 8px 12px;
+    border: 1px solid var(--gray-200);
+    background: #fff;
+    color: var(--gray-700);
+    font-size: 13px;
+    font-style: normal;
+    font-weight: 400;
+    line-height: 1.4;
+    text-align: start;
+    text-transform: none;
+    white-space: normal;
+}
+
+.ec-panel .ec-tip:hover > .ec-tip__text,
+.ec-panel .ec-tip:focus > .ec-tip__text,
+.ec-panel .ec-tip:focus-within > .ec-tip__text {
+    display: block;
+}
+
+.dark .ec-panel .ec-tip {
+    color: var(--gray-400);
+}
+
+.dark .ec-panel .ec-tip:hover,
+.dark .ec-panel .ec-tip:focus {
+    color: var(--gray-200);
+}
+
+.dark .ec-panel .ec-tip:focus-visible {
+    outline-color: var(--gray-200);
+}
+
+.dark .ec-panel .ec-tip__text {
+    border-color: var(--gray-700);
+    background: var(--gray-900);
+    color: var(--gray-200);
+}
+
+/* ---- a link that looks like a button (a module's panel has no `button` element: its actions are the core's) ---- */
+
+.ec-panel .ec-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2rem;
+    padding: 0.25rem 0.75rem;
+    border: 1px solid var(--gray-300);
+    border-radius: 0.375rem;
+    background: #fff;
+    color: var(--gray-800);
+    font: inherit;
+    font-weight: 500;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.ec-panel .ec-button:hover {
+    border-color: var(--gray-400);
+    background: var(--gray-50);
+}
+
+.ec-panel .ec-button:focus-visible {
+    outline: 2px solid var(--primary-600);
+    outline-offset: 1px;
+}
+
+.ec-panel .ec-button--primary {
+    border-color: var(--primary-600);
+    background: var(--primary-600);
+    color: #fff;
+}
+
+.ec-panel .ec-button--primary:hover {
+    border-color: var(--primary-500);
+    background: var(--primary-500);
+}
+
+.dark .ec-panel .ec-button {
+    border-color: var(--gray-600);
+    background: var(--gray-900);
+    color: var(--gray-100);
+}
+
+.dark .ec-panel .ec-button:hover {
+    border-color: var(--gray-500);
+    background: var(--gray-800);
+}
+
+.dark .ec-panel .ec-button--primary {
+    border-color: var(--primary-500);
+    background: var(--primary-500);
+    color: var(--gray-950);
+}

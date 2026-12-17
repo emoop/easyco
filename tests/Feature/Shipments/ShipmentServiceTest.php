@@ -477,6 +477,10 @@ class ShipmentServiceTest extends TestCase
         return [
             'not confirmed' => [['status' => OrderStatus::PLACED], 'order_not_confirmed'],
             'already shipped' => [['status' => OrderStatus::SHIPPED], 'order_not_confirmed'],
+            // VAL-2a: a direct call is refused for every status that is not `confirmed`, whatever the page showed (nothing written, no carrier call)
+            'cancelled' => [['status' => OrderStatus::CANCELLED], 'order_not_confirmed'],
+            'refunded' => [['status' => OrderStatus::REFUNDED], 'order_not_confirmed'],
+            'delivered' => [['status' => OrderStatus::DELIVERED], 'order_not_confirmed'],
             'bank transfer not paid' => [['method' => 'bank_transfer'], 'bank_transfer_unpaid'],
             'no locker row' => [['locker' => false], 'not_a_locker_order'],
         ];
