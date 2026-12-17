@@ -96,10 +96,33 @@ class ModulePanelOutputTest extends TestCase
 
         $this->assertSame(['block', 'courier'], array_keys($seen), 'the view data is the block and the courier code, nothing else (no page, no record, no staff)');
         $this->assertSame([], array_diff(array_keys($seen['block']), VoucherBlock::PANEL_KEYS), 'only the keys the contract lists');
+        $this->assertEqualsCanonicalizing(
+            ['orderId', 'courier', 'courierName', 'state', 'attempt', 'showForm', 'sizes', 'collect', 'destination', 'parcelWeightGrams'],
+            VoucherBlock::PANEL_KEYS,
+            'the pinned list of module-api.md §8.5: a new key is a change of the API',
+        );
+        $this->assertEqualsCanonicalizing(VoucherBlock::PANEL_KEYS, array_keys($seen['block']), 'the panel gets every listed key (a value may be null) and nothing else');
         $this->assertSame($orderId, $seen['block']['orderId']);
         foreach (['recipient', 'shipment', 'senderMissing', 'history', 'panel', 'why'] as $key) {
             $this->assertArrayNotHasKey($key, $seen['block'], $key.' stays in the core');
         }
+    }
+
+    /** VAL-2b: the weight is the order's own grams (no default added), null when the order has none. */
+    public function test_the_panel_gets_the_orders_parcel_weight_or_null(): void
+    {
+        $weighed = $this->lockerOrderId();
+        DB::table('orders')->where('id', $weighed)->update(['parcel_weight_grams' => 1730]);
+        $seen = $this->drawEvilPanel($weighed)['data'];
+
+        $this->assertSame(1730, $seen['block']['parcelWeightGrams'], 'an int, the order\'s grams');
+
+        $none = $this->lockerOrderId();
+        DB::table('orders')->where('id', $none)->update(['parcel_weight_grams' => null]);
+        $seen = $this->drawEvilPanel($none)['data'];
+
+        $this->assertArrayHasKey('parcelWeightGrams', $seen['block']);
+        $this->assertNull($seen['block']['parcelWeightGrams'], 'no weight is null, not the core\'s 1000 g default');
     }
 
     public function test_no_value_of_a_person_is_anywhere_in_what_the_panel_gets(): void
