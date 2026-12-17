@@ -9,6 +9,7 @@ use App\Modules\SiteLicenceStore;
 use App\Settings\Contracts\SiteSettingsRepository;
 use EasyCo\Modules\ComposerModuleSource;
 use EasyCo\Modules\LicenceStore;
+use EasyCo\Modules\ModulePoints;
 use EasyCo\Modules\ModuleRegistry;
 use EasyCo\Modules\ModuleSource;
 use EasyCo\Staff\Contracts\PasswordHasher;
@@ -24,6 +25,7 @@ use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Tests\Feature\Mail\ActsAsMailStaff;
 use Tests\Fixtures\Modules\FakeModule\Manifest;
+use Tests\Fixtures\Modules\FakeModule\PointsProvider;
 use Tests\Support\FakeModules;
 use Tests\Support\MakesLicenceKeys;
 use Tests\TestCase;
@@ -134,6 +136,55 @@ class ModulesPageTest extends TestCase
         Manifest::$override = ['version' => 'one'];
 
         $this->page()->assertSee('fixture/fake-module')->assertSee('Модулът не може да се зареди')->assertDontSee('Лицензен ключ');
+    }
+
+    // --- VAL-2e: one module per point ---
+
+    /** Two installed modules that want the same seats of BOX NOW; the fixture module is first, so it keeps them. */
+    private function installModulesWithAConflict(): void
+    {
+        $this->installFixture('1.9');
+        Manifest::$override = ['provider' => PointsProvider::class, 'requiresModuleApi' => '^1.4'];
+        $fake = $this->fixturePath();
+        $second = dirname($fake).'/SecondModule';
+        $this->app->singleton(ModuleSource::class, fn () => new ComposerModuleSource(static fn (): array => [
+            ['name' => 'fixture/fake-module', 'path' => $fake],
+            ['name' => 'fixture/second-module', 'path' => $second],
+        ]));
+        $this->app->forgetInstance(ModuleRegistry::class);
+        $this->app->forgetInstance(ModulePoints::class);
+        $this->app->make(ModuleRegistry::class)->boot($this->app);
+    }
+
+    public function test_a_module_that_lost_a_seat_shows_the_conflict_on_its_own_card_in_bulgarian(): void
+    {
+        $this->actAsPanelAdministrator();
+        $this->installModulesWithAConflict();
+
+        $page = $this->page();
+        $cards = collect($page->instance()->cards())->keyBy('code');
+
+        $this->assertSame([], $cards['fake-module']['conflicts'], 'the keeper has no conflict');
+        $this->assertCount(2, $cards['second-module']['conflicts'], 'the assembler and the panel (the fixture does not declare address orders)');
+        $page->assertSee('Конфликт (съставяне на товарителница, BOX NOW): мястото вече е заето от модул „Fake module“. Този модул не е регистриран за него и няма да се използва там.')
+            ->assertSee('Конфликт (панел за товарителница, BOX NOW)');
+    }
+
+    public function test_the_conflict_is_shown_in_english_too(): void
+    {
+        $this->actAsPanelAdministrator();
+        $this->installModulesWithAConflict();
+        app()->setLocale('en');
+
+        $this->page()->assertSee('Conflict (waybill assembly, BOX NOW): the seat is already taken by the module “Fake module”. This module is not registered for it and will not be used there.');
+    }
+
+    public function test_with_one_module_there_is_no_conflict_line(): void
+    {
+        $this->actAsPanelAdministrator();
+        $this->installFixture('1.9');
+
+        $this->page()->assertDontSee('Конфликт (');
     }
 
     // --- the switch ---

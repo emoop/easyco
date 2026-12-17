@@ -47,11 +47,14 @@ class ModuleApiListTest extends TestCase
             return;
         }
 
-        $ok = method_exists($class, $member) || defined($class.'::'.$member);
+        $ok = method_exists($class, $member) || defined($class.'::'.$member) || property_exists($class, $member);
         $this->assertTrue($ok, $entry.' is listed in module-api.md but does not exist');
 
         if (method_exists($class, $member)) {
             $this->assertTrue((new \ReflectionMethod($class, $member))->isPublic(), $entry.' must be public');
+        } elseif (! defined($class.'::'.$member)) {
+            // VAL-2e: a line may name a public property (`GateDecision::reason`)
+            $this->assertTrue((new \ReflectionProperty($class, $member))->isPublic(), $entry.' must be public');
         }
     }
 

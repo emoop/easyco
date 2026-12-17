@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Architecture;
 
+use App\Support\Scan\PackageSourceScanner;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -56,6 +57,7 @@ class PackageBoundaryTest extends TestCase
         'packages/EasyCo/Media/src/Storage/UploadedFileType.php' => [1, 'Str: makes the stored name of an upload'],
         'packages/EasyCo/Modules/src/ContainerModuleSettings.php' => [1, 'the Container contract: the module mechanism reads module settings from the application, by design'],
         'packages/EasyCo/Modules/src/ManifestReader.php' => [1, 'ServiceProvider: the module mechanism checks a module\'s provider class, by design'],
+        'packages/EasyCo/Modules/src/ModulePoints.php' => [1, 'the Container contract: a module refused a point has the bindings it made for it put back to the keeper\'s (VAL-2e), by design'],
         'packages/EasyCo/Modules/src/ModuleRegistry.php' => [1, 'the Application contract: the module mechanism boots the enabled modules, by design'],
     ];
 

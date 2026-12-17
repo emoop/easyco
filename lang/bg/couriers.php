@@ -50,6 +50,16 @@ return [
         'boxnow' => 'BOX NOW',
     ],
 
+    // VAL-2e: един модул на точка. Първият запазва мястото; вторият е отказан и се показва в картата му в «Модули» (App\Modules\ModuleConflictLines).
+    'module_conflict' => [
+        'line' => 'Конфликт (:point, :courier): мястото вече е заето от модул „:holder“. Този модул не е регистриран за него и няма да се използва там.',
+        'points' => [
+            'assembler' => 'съставяне на товарителница',
+            'panel' => 'панел за товарителница',
+            'address_orders' => 'товарителници към адрес',
+        ],
+    ],
+
     // MOD-4 (X6): the one neutral line where a feature is only in a module. Plain text; shown by App\Modules\ModuleHintLines, never on the storefront.
     'module_hint' => [
         'waybill' => 'Товарителница с един клик — модул Куриери Про',

@@ -47,6 +47,11 @@ class ModulesServiceProvider extends ServiceProvider
         $this->app->scoped(ModuleGate::class);
 
         // MOD-4: the extension points the booted modules declare (X2, X3). One list per process; the gate is resolved only when a gated point is asked.
-        $this->app->singleton(ModulePoints::class, fn ($app): ModulePoints => new ModulePoints($app->make(ModuleRegistry::class), fn (): ModuleGate => $app->make(ModuleGate::class)));
+        $this->app->singleton(ModulePoints::class, fn ($app): ModulePoints => new ModulePoints(
+            $app->make(ModuleRegistry::class),
+            fn (): ModuleGate => $app->make(ModuleGate::class),
+            $app->bound(LoggerInterface::class) ? $app->make(LoggerInterface::class) : null,
+            $app,
+        ));
     }
 }

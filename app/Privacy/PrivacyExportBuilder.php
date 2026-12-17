@@ -251,8 +251,8 @@ final class PrivacyExportBuilder
         try {
             $result = Hook::apply(self::FILTER, $sections, $emailKey);
         } catch (Throwable $e) {
-            // never the sections or the email: they are personal data
-            Log::error('privacy.export_filter_failed', ['filter' => self::FILTER, 'exception' => $e::class, 'message' => $e->getMessage(), 'where' => basename($e->getFile()).':'.$e->getLine()]);
+            // never the sections, the email or the exception's message: a listener's message can carry what it was handling (VAL-2e)
+            Log::error('privacy.export_filter_failed', ['filter' => self::FILTER, 'exception' => $e::class, 'where' => basename($e->getFile()).':'.$e->getLine()]);
 
             return $sections;
         }

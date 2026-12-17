@@ -1,6 +1,6 @@
 # Module API
 
-*(MOD-1, extended in MOD-2 (1.1), MOD-4 (1.2), MOD-7a (1.3), MOD-7b (1.4), SEC-5d (1.5, the boundary: §8), VAL-2a (1.6, the panel styling kit: §9) VAL-2b (1.7, the parcel weight in the panel: §10) and VAL-2d (1.8, a refusal names the field, defaults for the panel fields: §12); the design is `paid-modules-design.md` §1.3, §4.4. This file is generic: it names no module.)*
+*(MOD-1, extended in MOD-2 (1.1), MOD-4 (1.2), MOD-7a (1.3), MOD-7b (1.4), SEC-5d (1.5, the boundary: §8), VAL-2a (1.6, the panel styling kit: §9) VAL-2b (1.7, the parcel weight in the panel: §10) VAL-2d (1.8, a refusal names the field, defaults for the panel fields: §12) and VAL-2e (1.9, listed members, one module per point: §13); the design is `paid-modules-design.md` §1.3, §4.4. This file is generic: it names no module.)*
 
 A **module** is a composer package of type `easyco-module` that plugs into the core through a manifest (`EasyCo\Modules\ModuleManifest`). This file lists **every class a module may rely on**. Anything not listed here is **private to the core**, whatever its visibility: it may change or disappear in any release, and a module that uses it has no claim.
 
@@ -11,7 +11,7 @@ The core states its module API version in `config/easyco.php`:
 | Key | Meaning |
 |---|---|
 | `version` | the core's own release (`1.0.0`) |
-| `module_api` | the version of **this file** (`1.8`) |
+| `module_api` | the version of **this file** (`1.9`) |
 
 A module's manifest says which range of `module_api` it works with (`requiresModuleApi()`: `^1.0`, `~1.2` or an exact `1.0`). At boot the core registers the module only when the range fits; otherwise the module is **incompatible** and nothing of it is registered (one log line; the «Модули» page, MOD-3, says why).
 
@@ -330,6 +330,19 @@ App\Shipments\ShipmentResult::REFUSAL_DRAFT_CARRIER_MISMATCH
 App\Shipments\ShipmentResult::REFUSAL_DRAFT_COD_MISMATCH
 App\Shipments\ShipmentResult::REFUSAL_DRAFT_PHONE_MISMATCH
 
+# --- 1.9 (VAL-2e): what a courier module's source already used, now stated (§13) ---
+EasyCo\CourierEcont\EcontDescriptor::CODE
+EasyCo\Shipping\Carrier\CourierCredentials::environment
+EasyCo\Shipping\Carrier\HttpCall::read
+EasyCo\Shipping\Carrier\HttpCall::write
+EasyCo\Shipping\Exceptions\CourierHttpException::closedCode
+EasyCo\Shipping\Exceptions\CourierHttpException::httpStatus
+EasyCo\Shipping\Carrier\ShipmentRequest::isPickupPoint
+EasyCo\Pricing\Currency::code
+EasyCo\Pricing\Money::minorValue
+EasyCo\Modules\GateDecision::allowed
+EasyCo\Modules\GateDecision::reason
+
 # --- Hooks ---
 EasyCo\Extensibility\HookRegistry
 EasyCo\Extensibility\HookRegistry::addAction
@@ -346,7 +359,7 @@ App\Hooks\HookEventContext::fromShipmentEvent
 
 ## 4. Notes
 
-- **What a listed class promises** is its public signature and what its docblock says it does. A listed *value object* promises its public constructor and properties; a listed *enum* its cases.
+- **What a listed class promises** is its public signature and what its docblock says it does. A listed *value object* promises its public constructor and properties; a listed *enum* its cases. A bare class line promises exactly that and no method or class constant of it (§13.1).
 - **Hook names** are not in this list: they are in the Hook Reference table of `extensibility-design-and-hooks.md`, which has its own change rule (a hook is added in the same change as its table row; removing or renaming one is a major step of `module_api` as well).
 - **Extension points (1.2, MOD-4)** are in §5. They were added as a **minor** step: nothing that a `^1.0` or `^1.1` module relies on changed.
 - **Licence (1.1).** `ModuleGate::allows($module, $feature)` / `decide()` now also checks the module's licence key, offline (`paid-modules-design.md` §3). For an installed, compatible, enabled module a feature listed in the manifest is allowed **only when the licence is `LICENSED`**; each other licence state has its own `GateReason::LICENCE_*` case. A module never reads, parses or stores a key and never compares a date: it asks the gate and nothing else. `LicenceState` is listed because the core's «Модули» page and a module's own admin text name its cases; the classes that do the checking (`LicenceVerifier`, `LicenceChecker`, `LicenceKey`) are private to the core.
@@ -663,3 +676,71 @@ $app->bind(CarrierRegistration::panelDefaultsKey('econt'), fn () => ['pay_after'
 
 A module that asks for `^1.0`–`^1.7` still loads on 1.8 and sees no difference: a refusal without a field, and a panel without a declaration, behave as in 1.7. A module that uses `forField()` or `panelDefaultsKey()` asks for `^1.8`; on an older core `forField()` does not exist (use `new ShipmentRefusedException($code)` there) and the defaults key is ignored.
 
+## 13. Additions of 1.9 (VAL-2e: the list says what modules use; one module per point; the check command)
+
+Three things, all **minor**: nothing that a `^1.0`–`^1.8` module relies on changed.
+
+### 13.1 Members the list now names
+
+Reading the source of a real courier module against this list found members it used that were never written down (they existed, they worked, they were not promised). Each is now a line of the list, so it is a promise from 1.9: it keeps its name, its type and its meaning until the next major step.
+
+| Member | What it is for |
+|---|---|
+| `EcontDescriptor::CODE` | the code of that courier, to write in the module's own descriptor and registration instead of a string |
+| `CourierCredentials::environment()` | the `CourierEnvironment` (live or test) the credentials are for |
+| `HttpCall::read()`, `HttpCall::write()` | the two ways to describe an outbound call: a read may be repeated by the client, a write never is |
+| `CourierHttpException::closedCode`, `::httpStatus` | the closed reason of a failed call and its HTTP status; a message from the other side is not in them |
+| `ShipmentRequest::isPickupPoint()` | whether the destination is a pick-up point (an office or a locker) and not a street address |
+| `Currency::code()`, `Money::minorValue()` | the currency code and the amount in minor units, to put into a request (never to compute a price: that stays the core's) |
+| `GateDecision::allowed`, `::reason` | what `ModuleGate::decide()` answered |
+
+**What a bare class line promises (made explicit).** A line with only a class name promises the class, its public constructor, its **public properties** and, for an enum, its cases. A **method** or a **class constant** needs its own `Class::member` line. A member the class does not have is promised by nobody, even on a listed class. The lines above are the methods and constants that were used without one.
+
+**Not added, on purpose.** A member that is only reachable through an internal (a repository, a persistence class, a private helper) is not listed because a module happened to call it: the module uses the listed door instead (the settings through `ModuleSettings`, the gate through `ModuleGate`, an amount through `Money`). The courier descriptors of the other two couriers have the same `CODE` constant; they are listed when a module needs one.
+
+### 13.2 One module per point
+
+A point is `(point, courier)`: the assembler, the panel and the address orders of one courier (§5). Before 1.9, when two installed modules both provided the same point for the same courier, the one booted last silently replaced the first, and its container bindings overwrote the first's, so the first module's licence would have guarded the second module's code.
+
+From 1.9 it is deterministic:
+
+- **The first registered module keeps the point.** "First" is the order the registry boots them, which is the order of the installed list.
+- **A second claim is refused.** The point is not registered for it, and the bindings it made for that point (the assembler, the panel view, the panel defaults) are put back to the keeper's when its provider has finished booting. Its other points, and every point of a different courier, are not affected.
+- **The refusal is logged by codes only**: the module code, the point, the courier and the holder's code. Never a value from either module.
+- **It is shown on «Модули»** on the second module's card, in the staff member's language: which seat, which courier, and who holds it. The module stays installed and enabled; only the point is not used.
+- **The same module claiming the same point twice is a no-op**, not a conflict.
+
+**Limits to know.** The core restores `bind()` / `singleton()` bindings of the keys it knows (the assembler, the panel and the panel defaults of a courier), after the second module's provider has finished: a module that reads the container inside its own `register()` may still see its own binding there. A value put in with `instance()` is not restored. If two modules should share a courier, one of them must not provide that point; the core does not merge.
+
+### 13.3 `php artisan easyco:check-module <path>`
+
+A static check an author runs before release. It **never loads or runs the module's code**: it reads the files (the PHP tokens of `src/` and `database/`, the Blade views, `composer.json`). `--json` prints the findings as JSON; the exit code is `0` when there is no finding, `1` when there is at least one, `2` when the path is not a folder.
+
+Each finding has a rule id, `file:line` and a sentence. The rules:
+
+| Rule | Fails when |
+|---|---|
+| `api.class` | the module uses a class of the core that this list does not name |
+| `api.member` | the module uses a method, constant, property or enum case of a core class that this list does not name (§13.1) |
+| `table.write` | a direct write (query builder, raw SQL or a model) to a table the core creates |
+| `table.schema` | a schema change (`Schema::table`, `create`, `drop`, `rename`, a DDL string) on a core table |
+| `table.read` | a direct read of a core table with the query builder (read through a listed class) |
+| `panel.style` | a `<style>` element or a `style` attribute in a panel view |
+| `panel.element` | an element the panel profile drops: `button`, `form`, `script`, `iframe`, `img`, `svg` and the others of §8.5 |
+| `panel.alpine` | an Alpine attribute: `x-*`, `@event` or `:attribute` |
+| `panel.handler` | an event handler attribute such as `onclick` |
+| `panel.class` | a class outside `ModulePanelSanitizer::CLASSES` (§9.1) |
+| `panel.wire` | a `wire:model` that is not bound to `voucherInput.<name>`, or any other `wire:` attribute |
+| `panel.view-missing` | a panel view the provider binds is not found in the module |
+| `manifest.api-range` | the manifest's `requiresModuleApi()` is not a range, does not fit this core's `module_api`, or cannot be read from the file |
+| `composer.type` | `composer.json` is missing or its `type` is not `easyco-module` |
+
+**What a pass means.** It is not a certificate. The check cannot see a name built from pieces, a call through the container by a string, a Blade expression, or what the module does at run time; a receiver whose type it cannot tell (an `object` or an untyped parameter) is matched by the member's name against the listed classes and, if nothing fits, is mentioned as a note and never as a finding. The core still checks everything a module hands back (`validation-architecture.md` §3.3a, §3.3b), and the review and the licence stay the fence for a package from outside.
+
+### 13.4 Compatibility of 1.9
+
+A module that asks for `^1.0`–`^1.8` still loads on 1.9. The newly listed members existed before; a module that uses one asks for `^1.9` so that an older core, where the list did not promise it, refuses to load it instead of surprising its author. A module that gave two modules the same point (§13.2) now loses the second one's point where it used to lose the first's: the list order decides, and «Модули» says so.
+
+### 13.5 Hook returns (no change of the API)
+
+What a filter listener **returns** is checked by the core before it goes on (`validation-architecture.md` §3.3c): a text for a column has to be plain text and fit it; the sections of a personal-data export and the media-usage providers can be added to or filled, never removed; the express-checkout partials are a list of view names (a name that is not one is skipped). A return the core refuses is discarded: the value from before that listener goes on, and one line is logged with the hook name and a closed reason (never the value). The hook signatures in the Hook Reference did not change.

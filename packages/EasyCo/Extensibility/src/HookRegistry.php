@@ -33,6 +33,23 @@ final class HookRegistry
     /** @var array<string, array<int, callable[]>> hook => priority => callbacks (insertion order within a priority) */
     private array $filters = [];
 
+    /** @var array<string, \Closure> hook => the check of what a filter listener returns (VAL-2e) */
+    private array $guards = [];
+
+    /**
+     * Sets the check of what each listener of a FILTER hook returns (VAL-2e). `$accept(mixed $returned, mixed $before): ?string` gives
+     * `null` when the return is acceptable, or a short closed reason code (letters, digits, `.` `_` `-`) when it is not. A refused
+     * return is DISCARDED: the value from before that listener goes on to the next one, and one warning is logged with the hook name,
+     * a description of the listener and the reason, NEVER the value (it can hold personal data). A check that throws counts as a refusal
+     * (`guard_failed`). A listener that throws still propagates (see applyFilters()). One check per hook; setting it again replaces it.
+     *
+     * @param  \Closure(mixed, mixed): ?string  $accept
+     */
+    public function guardFilter(string $hook, \Closure $accept): void
+    {
+        $this->guards[$hook] = $accept;
+    }
+
     public function addAction(string $hook, callable $callback, int $priority = 10): void
     {
         $this->actions[$hook][$priority][] = $callback;
@@ -78,15 +95,64 @@ final class HookRegistry
      * filters), so a failing filter must fail that write loudly and roll it back.
      * If any callback throws, the exception propagates immediately; $value is
      * never silently rolled back to what it was before the throwing callback —
-     * there is no fallback behavior here.
+     * there is no fallback behavior here. A listener that RETURNS a value the hook's guard refuses (guardFilter(), VAL-2e) is a different
+     * case: nothing is thrown, the value from before that listener is kept.
      */
     public function applyFilters(string $hook, mixed $value, mixed ...$context): mixed
     {
+        $guard = $this->guards[$hook] ?? null;
+
         foreach ($this->orderedCallbacks($this->filters, $hook) as $callback) {
-            $value = $callback($value, ...$context);
+            $returned = $callback($value, ...$context);
+
+            if ($guard !== null) {
+                $reason = $this->refusal($guard, $returned, $value);
+
+                if ($reason !== null) {
+                    $this->reportRefusal($hook, $callback, $reason);
+
+                    continue;
+                }
+            }
+
+            $value = $returned;
         }
 
         return $value;
+    }
+
+    /** The guard's verdict: null = accepted, else a closed reason code. */
+    private function refusal(\Closure $guard, mixed $returned, mixed $before): ?string
+    {
+        try {
+            $reason = $guard($returned, $before);
+        } catch (\Throwable) {
+            return 'guard_failed';
+        }
+
+        if ($reason === null) {
+            return null;
+        }
+
+        return is_string($reason) && preg_match('/^[A-Za-z0-9._-]{1,64}$/', $reason) === 1 ? $reason : 'refused';
+    }
+
+    /** Logs a refused filter return: hook, listener, reason. Never the value, never the exception message. */
+    private function reportRefusal(string $hook, callable $callback, string $reason): void
+    {
+        $context = ['hook' => $hook, 'listener' => self::describe($callback), 'kind' => 'filter', 'reason' => $reason];
+
+        try {
+            if ($this->logger !== null) {
+                $this->logger->warning('Hook filter return refused; the value from before it stands.', $context);
+
+                return;
+            }
+
+            error_log('Hook filter return refused; the value from before it stands. '.json_encode($context));
+        } catch (\Throwable) {
+            // reporting must never break the caller either
+        }
     }
 
     public function hasListeners(string $hook): bool

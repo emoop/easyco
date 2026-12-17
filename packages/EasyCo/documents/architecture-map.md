@@ -92,8 +92,8 @@ Every other pair is forbidden, and no package imports `App\`. A package's `compo
 | `app/Couriers`, `app/Shipments` | courier glue and the shipment service |
 | `app/Settings` | the settings store and typed settings readers |
 | `app/Security` | lockouts, alarm, bot challenge |
-| `app/Hooks`, `app/Modules` | hook context and after-commit firing; module access |
-| `app/Support`, `app/Rules` | `StoreDateTime`, `RepeatableRead`; the shared validation rules |
+| `app/Hooks`, `app/Modules` | hook context, after-commit firing and the filter-return guards; module access and the module check (`app/Modules/Check`) |
+| `app/Support`, `app/Rules` | `StoreDateTime`, `RepeatableRead`; the shared validation rules; `app/Support/Scan` (the tokenizer scanners of the architecture tests and of the module check) |
 | `app/Console`, `app/Jobs`, `app/Listeners` | commands, scheduled tasks, jobs, listeners |
 
 ---
@@ -118,6 +118,8 @@ A door is the one place that changes its state. The last column names the archit
 | Page cache | `CachePurgeCollector` ← `CachePurgeListeners`; `StorefrontCacheHeaders`; `CacheVersion` | — |
 | Settings | `SiteSettingsRepository` for the core; a module writes only through `ModuleSettings` (own `modules.<code>.*`, fenced by `ModuleSettingKey`) and reads through `SiteSettingsReader` (read only); the repository is not in the module API (SEC-5d) | `ModuleBoundaryDoorsTest`, `tests/Feature/Modules/ModuleSettingsFenceTest.php` |
 | Hooks / modules | `HookRegistry`, `AfterCommit`, `HookEventContext`; `ModuleRegistry`, `ModulePoints`, `ModuleGate` | `tests/Feature/Modules/ModuleApiListTest.php` (the listed surface) |
+| Filter returns (VAL-2e) | what a filter listener returns is checked before it goes on: `HookRegistry::guardFilter()` holds one guard per hook, set in `App\Hooks\HookReturnGuards` (text for a column, export sections and media providers that cannot be removed, view names); a refused return keeps the value from before the listener, logged by hook and reason only | `tests/Feature/Hooks/HookReturnGuardsTest.php` (also scans `app/` for a filter with no guard) |
+| One module per point (VAL-2e) | `ModulePoints::provide()`: the first registered module keeps a `(point, courier)`, a second claim is refused, logged by codes and shown on «Модули» (`ModuleConflictLines`); `settle()` puts the refused module's container bindings back | `tests/Feature/Modules/ModulePointClaimTest.php` |
 | Module pages | `ModulePageGate` around every page a manifest lists: `MODULES_MANAGE` or the manifest's `ModulePagePermission`; the page's `canAccess()` only narrows (SEC-5d) | `tests/Feature/Modules/ModulePageGateTest.php` |
 | Module panel (order page) | `VoucherBlock::PANEL_KEYS` (what the panel gets: ids, state, the amount, the destination place and, from 1.7, the parcel weight in grams) and `ModulePanelSanitizer` (what of its HTML is printed; its classes are `ModulePanelSanitizer::CLASSES`, the styling kit of `public/css/admin/module-panel.css`, module-api.md §9) (SEC-5d, VAL-2a) | `ModuleBoundaryDoorsTest`, `tests/Feature/Modules/ModulePanelOutputTest.php`, `ModulePanelKitTest.php` |
 | Module panel: refusal label and defaults (VAL-2d) | a module's refusal may name one field of its panel: `RefusedField` checks key and label, the page keeps it only for a key the panel binds and says it in the core's own words (`VoucherMessages::fieldNotice`); a module's panel defaults (`CarrierRegistration::panelDefaultsKey`) are checked by `PanelDefaults` and seeded by `ViewOrder` into unset `voucherInput` keys only (module-api.md §12) | `tests/Feature/Shipments/ModulePanelFieldRefusalTest.php` |
@@ -189,6 +191,7 @@ The doors and the package boundaries are pinned by the tokenizer tests in `tests
 | `PasswordFieldsUsePolicyTest`, `AdminLabelsTest` | password fields, admin labels |
 | `CourierCodeLiteralTest` | a courier code written as a literal outside `CourierDirectory` and the courier packages (VAL-2c) |
 | `ModuleBoundaryDoorsTest` | the draft verifier before any write or call, the tracking-number rule's single home, the settings repository out of module code, the panel's sanitiser and data (SEC-5d) |
+| `CheckModuleCommandTest`, `CoreUseScannerTest` | the module check `php artisan easyco:check-module <path>` (`app/Modules/Check`, VAL-2e): static, never runs the module; it shares the scanner of these tests (`app/Support/Scan`) |
 
 `validation-architecture.md` §6 is the registry of these tests; a new test is added there in the same change.
 
