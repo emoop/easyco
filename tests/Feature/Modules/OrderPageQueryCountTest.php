@@ -84,7 +84,7 @@ class OrderPageQueryCountTest extends TestCase
         foreach ([null, 'econt', 'boxnow'] as $carrier) {
             $data = Livewire::test(ViewOrder::class, ['record' => $this->order($carrier)])->call('$refresh')->instance()->voucherBlockData();
 
-            $this->assertSame(['applies' => false, 'block' => [], 'panelHtml' => null], $data, (string) $carrier.': no block data is built (boxnow here is a street-address order)');
+            $this->assertSame(['applies' => false, 'block' => [], 'panelHtml' => null, 'defaults' => []], $data, (string) $carrier.': no block data is built (boxnow here is a street-address order)');
         }
 
         $shown = Livewire::test(ViewOrder::class, ['record' => $this->pickupOrder()])->instance()->voucherBlockData();

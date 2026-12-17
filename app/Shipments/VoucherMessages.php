@@ -38,9 +38,23 @@ final class VoucherMessages
         return (string) __('shipments.reason.generic');
     }
 
+    /**
+     * «Check the field “Weight (grams)”.»: the core's wording around the module's label. The label is plain text that passed RefusedField, and it is ESCAPED here:
+     * Filament prints a notification's title as sanitised HTML, not as text, so a label with `<b>` would otherwise become markup.
+     */
+    public static function fieldNotice(RefusedField $field): string
+    {
+        return (string) __('shipments.notify.field', ['field' => e($field->label)]);
+    }
+
     /** What a result of the service says, as one sentence: the code's text, or the text of the kind when it carries no code. */
     public static function forResult(ShipmentResult $result, ?string $courier = null): string
     {
+        // VAL-2d: a refusal that names a field of the module's panel says only that: the core's sentence around the module's label
+        if ($result->isRefused() && $result->field !== null) {
+            return self::fieldNotice($result->field);
+        }
+
         return match ($result->kind) {
             ShipmentResult::CREATED => self::text('shipments.notify.created', $courier),
             ShipmentResult::CANCELLED, ShipmentResult::ALREADY_CANCELLED => self::text('shipments.notify.cancelled', $courier),
@@ -80,7 +94,8 @@ final class VoucherMessages
     /** `still_requesting` is not a mistake: the first call may still be running. Shown as a calm notice, not as an error. */
     public static function isFriendly(ShipmentResult $result): bool
     {
-        return $result->isRefused() && in_array($result->code, [ShipmentResult::REFUSAL_STILL_REQUESTING, ShipmentResult::REFUSAL_ALREADY_LIVE], true)
+        return $result->isRefused() && $result->field !== null
+            || $result->isRefused() && in_array($result->code, [ShipmentResult::REFUSAL_STILL_REQUESTING, ShipmentResult::REFUSAL_ALREADY_LIVE], true)
             || $result->kind === ShipmentResult::STILL_UNKNOWN;
     }
 }

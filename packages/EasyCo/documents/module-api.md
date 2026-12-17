@@ -1,6 +1,6 @@
 # Module API
 
-*(MOD-1, extended in MOD-2 (1.1), MOD-4 (1.2), MOD-7a (1.3), MOD-7b (1.4), SEC-5d (1.5, the boundary: §8), VAL-2a (1.6, the panel styling kit: §9) and VAL-2b (1.7, the parcel weight in the panel: §10); the design is `paid-modules-design.md` §1.3, §4.4. This file is generic: it names no module.)*
+*(MOD-1, extended in MOD-2 (1.1), MOD-4 (1.2), MOD-7a (1.3), MOD-7b (1.4), SEC-5d (1.5, the boundary: §8), VAL-2a (1.6, the panel styling kit: §9) VAL-2b (1.7, the parcel weight in the panel: §10) and VAL-2d (1.8, a refusal names the field, defaults for the panel fields: §12); the design is `paid-modules-design.md` §1.3, §4.4. This file is generic: it names no module.)*
 
 A **module** is a composer package of type `easyco-module` that plugs into the core through a manifest (`EasyCo\Modules\ModuleManifest`). This file lists **every class a module may rely on**. Anything not listed here is **private to the core**, whatever its visibility: it may change or disappear in any release, and a module that uses it has no claim.
 
@@ -11,7 +11,7 @@ The core states its module API version in `config/easyco.php`:
 | Key | Meaning |
 |---|---|
 | `version` | the core's own release (`1.0.0`) |
-| `module_api` | the version of **this file** (`1.7`) |
+| `module_api` | the version of **this file** (`1.8`) |
 
 A module's manifest says which range of `module_api` it works with (`requiresModuleApi()`: `^1.0`, `~1.2` or an exact `1.0`). At boot the core registers the module only when the range fits; otherwise the module is **incompatible** and nothing of it is registered (one log line; the «Модули» page, MOD-3, says why).
 
@@ -106,6 +106,7 @@ EasyCo\Shipping\Carrier\CarrierRegistration::mapKey
 EasyCo\Shipping\Carrier\CarrierRegistration::trackingKey
 EasyCo\Shipping\Carrier\CarrierRegistration::assemblerKey
 EasyCo\Shipping\Carrier\CarrierRegistration::panelKey
+EasyCo\Shipping\Carrier\CarrierRegistration::panelDefaultsKey
 EasyCo\Shipping\Carrier\CarrierRegistration::provides
 EasyCo\Shipping\Carrier\CarrierCapability
 EasyCo\Shipping\Carrier\CarrierCapability::RATE
@@ -282,6 +283,7 @@ App\Services\PhoneParse
 App\Shipments\CollectOnDelivery
 App\Shipments\CollectOnDelivery::minor
 App\Shipments\ShipmentRefusedException
+App\Shipments\ShipmentRefusedException::forField
 App\Shipments\ShipmentResult::REFUSAL_NOT_CONFIGURED
 App\Shipments\ShipmentResult::REFUSAL_PHONE_INVALID
 App\Shipments\ShipmentResult::REFUSAL_COD_STATE_UNCLEAR
@@ -597,7 +599,7 @@ A module that asks for `^1.0`–`^1.6` still loads on 1.7 and does not see a dif
 
 ## 11. What the core checks of what a module or a courier hands back (VAL-2c: no change of the API)
 
-Nothing in the list changed, so `module_api` stays **1.7**: these are rules the core now enforces on values that already had a documented shape. In each case the bad value is refused **for that one item**, logged (class, code and reason only: never an amount, a text or personal data), and the rest goes on. A module is never the cause of a failed page.
+Nothing in the list changed, so `module_api` stayed **1.7** in VAL-2c: these are rules the core now enforces on values that already had a documented shape. In each case the bad value is refused **for that one item**, logged (class, code and reason only: never an amount, a text or personal data), and the rest goes on. A module is never the cause of a failed page.
 
 | Point | What the core checks | What the customer or staff see |
 |---|---|---|
@@ -609,3 +611,55 @@ Nothing in the list changed, so `module_api` stays **1.7**: these are rules the 
 | A gateway's create answer (`CreatedShipment::$carrierCode`) | equals the courier that was asked | the attempt is recorded as failed (`carrier_code_mismatch`), nothing is created or live, and staff may try again; check the courier's own page for a voucher first |
 
 The three courier codes are written once in the core (`CourierDirectory::BOXNOW`, `ECONT`, `SPEEDY`); a module uses its own code from its own descriptor.
+
+## 12. Additions of 1.8 (VAL-2d: a refusal names the field; defaults for the panel fields)
+
+Two **minor** additions for a courier module's panel (X3). Nothing that a `^1.0`–`^1.7` module relies on changed.
+
+### 12.1 A refusal can name the field
+
+Until 1.7 a module's assembler could refuse a panel value only with a closed code (`bad_input`: «Невалидна стойност във формата за товарителница.»), so staff did not know **which** field to look at. Now a refusal may carry ONE field of the module's own panel and the label the panel calls it by:
+
+```php
+throw ShipmentRefusedException::forField(ShipmentResult::REFUSAL_BAD_INPUT, 'weight', 'Weight (grams)');
+// the same as: new ShipmentRefusedException(ShipmentResult::REFUSAL_BAD_INPUT, 'weight', 'Weight (grams)')
+```
+
+Staff see the core's wording around the module's label: «Проверете полето „Weight (grams)“.» / «Check the field “Weight (grams)”.» (the notice says only this; use it with `bad_input`). The module writes **no other text**: no sentence, no markup.
+
+What the core checks (`App\Shipments\RefusedField`); a refusal whose field does not pass is shown **as its code says** (as in 1.7), and only a closed reason is logged (`key_invalid`, `label_invalid`, `key_not_bound`; never the key or the label):
+
+| Part | Rule |
+|---|---|
+| `$field` | a `voucherInput` key: `[a-z][a-z0-9_]{0,31}`, and **a key the panel really binds** (`wire:model="voucherInput.<key>"` in the panel the core drew) |
+| `$label` | plain text (`PlainText`: no control or bidirectional character), not blank, at most **60** characters |
+
+The label is shown as text (escaped): `<b>` stays the characters `<b>`. After a refusal that names a valid field, the core puts `aria-invalid="true"` on the panel's inputs bound to that key and draws them with a red border (`.ec-panel [aria-invalid="true"]` in the kit's stylesheet). A module cannot set the attribute itself (the sanitiser still drops every `aria-*` it does not allow); the mark lasts for that render, until the next action.
+
+### 12.2 Default values for the panel fields
+
+A module may declare the values its panel's fields start with, in a container key beside the panel's own:
+
+```php
+$app->bind(CarrierRegistration::panelKey('econt'), fn () => 'courier-pro::panel');                 // X3, as before
+$app->bind(CarrierRegistration::panelDefaultsKey('econt'), fn () => ['pay_after' => 'none', 'insure' => true, 'copies' => 1]);   // 1.8
+```
+
+**Why there.** The panel point has the shape `ModulePoints::provide($module, PANEL, $code, $feature)`; a fifth argument would change a listed signature and the manifest would put a courier's UI facts far from the view they belong to. A container key beside `panelKey()` is how X3 already says «this is my panel», needs no manifest change, is read only while the panel is usable and drawn (module active, licence for creating a waybill, the view really drawn), and costs nothing for a module that declares none.
+
+**What the core does.** When the create form is shown it puts a default into `voucherInput` for each key that is **still unset**. A value staff chose is never overwritten, not on a re-render, not after a refused create, not when staff cleared the field (an empty value is a value). After a voucher is created `voucherInput` is emptied as before, and a later form is seeded again.
+
+**What the core checks** (`App\Shipments\PanelDefaults`), per key; what fails is **ignored** (the rest stands) and logged by closed reason only (`key_invalid`, `value_invalid`, `too_many_keys`, `not_an_array`, `declaration_threw`; never a key or a value):
+
+| Part | Rule |
+|---|---|
+| the declaration | an array, at most **20** keys (the rest are ignored) |
+| key | `[a-z][a-z0-9_]{0,31}` |
+| value | an `int`, a `bool`, or a plain-text string (`PlainText`) of at most **100** characters. A float, an array, an object, `null` or a longer or non-plain string is ignored |
+
+**The module still validates everything.** The core seeds; it does not vouch. `voucherInput` is still untrusted browser input (X3): the assembler checks every value it receives, defaults included.
+
+### 12.3 Compatibility of 1.8
+
+A module that asks for `^1.0`–`^1.7` still loads on 1.8 and sees no difference: a refusal without a field, and a panel without a declaration, behave as in 1.7. A module that uses `forField()` or `panelDefaultsKey()` asks for `^1.8`; on an older core `forField()` does not exist (use `new ShipmentRefusedException($code)` there) and the defaults key is ignored.
+

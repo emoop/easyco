@@ -92,6 +92,16 @@ final class CarrierRegistration
         return 'shipping.carrier.'.$code.'.panel';
     }
 
+    /**
+     * VAL-2d (module_api 1.8): the named container key of the DEFAULT VALUES of the courier's panel fields: bound to an array `voucherInput key => value`
+     * (`['pay_after' => 'none']`; a key `[a-z][a-z0-9_]{0,31}`, a value an int, a bool or plain text up to 100 characters, at most 20 keys). Optional. The order
+     * page seeds a key that is still unset when the create form is shown; a value staff chose is never overwritten.
+     */
+    public static function panelDefaultsKey(string $code): string
+    {
+        return 'shipping.carrier.'.$code.'.panel_defaults';
+    }
+
     public function provides(CarrierCapability $capability): bool
     {
         return in_array($capability, $this->capabilities, true);

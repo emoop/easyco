@@ -101,11 +101,19 @@ final class ShipmentResult
         /** After a created shipment: did the order take the tracking number? null = not applicable. */
         public readonly ?bool $trackingRecorded = null,
         public readonly ?LabelDocument $label = null,
+        /** VAL-2d: the one field of the module's panel a refusal names (already checked by RefusedField), or null. */
+        public readonly ?RefusedField $field = null,
     ) {}
 
-    public static function refused(string $reason, ?Shipment $shipment = null): self
+    public static function refused(string $reason, ?Shipment $shipment = null, ?RefusedField $field = null): self
     {
-        return new self(self::REFUSED, $reason, $shipment);
+        return new self(self::REFUSED, $reason, $shipment, null, null, $field);
+    }
+
+    /** The same refusal without or with another field (the order page keeps only a key its panel binds). */
+    public function withField(?RefusedField $field): self
+    {
+        return new self($this->kind, $this->code, $this->shipment, $this->trackingRecorded, $this->label, $field);
     }
 
     public static function created(Shipment $shipment, ?bool $trackingRecorded): self
