@@ -151,7 +151,7 @@
             {{-- $panelHtml was drawn by ViewOrder::render() BEFORE this page started to render (MOD-5 / A4); null = no panel or it failed (logged). --}}
             @php $panelHtml = $panelHtml ?? null; @endphp
             @if ($panelHtml !== null)
-                <div class="vb-panel" data-voucher-panel="{{ $courier }}">{!! $panelHtml !!}</div>
+                <div class="vb-panel ec-panel" data-voucher-panel="{{ $courier }}">{!! $panelHtml !!}</div>
             @else
                 <fieldset class="vb-sizes" role="radiogroup" aria-label="{{ __('shipments.block.size_label') }}">
                     <legend>{{ __('shipments.block.size_label') }}</legend>

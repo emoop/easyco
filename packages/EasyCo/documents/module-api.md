@@ -1,6 +1,6 @@
 # Module API
 
-*(MOD-1, extended in MOD-2 (1.1), MOD-4 (1.2), MOD-7a (1.3), MOD-7b (1.4) and SEC-5d (1.5, the boundary: §8); the design is `paid-modules-design.md` §1.3, §4.4. This file is generic: it names no module.)*
+*(MOD-1, extended in MOD-2 (1.1), MOD-4 (1.2), MOD-7a (1.3), MOD-7b (1.4), SEC-5d (1.5, the boundary: §8) and VAL-2a (1.6, the panel styling kit: §9); the design is `paid-modules-design.md` §1.3, §4.4. This file is generic: it names no module.)*
 
 A **module** is a composer package of type `easyco-module` that plugs into the core through a manifest (`EasyCo\Modules\ModuleManifest`). This file lists **every class a module may rely on**. Anything not listed here is **private to the core**, whatever its visibility: it may change or disappear in any release, and a module that uses it has no claim.
 
@@ -11,7 +11,7 @@ The core states its module API version in `config/easyco.php`:
 | Key | Meaning |
 |---|---|
 | `version` | the core's own release (`1.0.0`) |
-| `module_api` | the version of **this file** (`1.5`) |
+| `module_api` | the version of **this file** (`1.6`) |
 
 A module's manifest says which range of `module_api` it works with (`requiresModuleApi()`: `^1.0`, `~1.2` or an exact `1.0`). At boot the core registers the module only when the range fits; otherwise the module is **incompatible** and nothing of it is registered (one log line; the «Модули» page, MOD-3, says why).
 
@@ -481,7 +481,7 @@ The view gets `$block` and `$courier`, and `$block` has **only** these keys (an 
 
 **Not** in it any more: the recipient's name and phone, the sender's profile, the shipment, its history, the reasons and the address of a person. A panel that needs a value of the order reads nothing of the person: it shows the destination and the amount; the core's own part of the block (printed beside the panel) shows the recipient to staff.
 
-The panel's HTML is **sanitised, not escaped**: a panel is a form, so its markup has to survive. `VoucherBlock::renderPanel()` runs it through the **panel profile** of the core's HTML sanitiser (`ModulePanelSanitizer`, a profile of `DescriptionSanitizer`) before the page prints it. Kept: `div span p br strong em b i small ul ol li h3 h4`, tables, `label fieldset legend input select option optgroup textarea a`, the attributes `class`, `title`, `data-*`, the form attributes (`id for name type value placeholder min max step maxlength minlength rows cols checked selected disabled readonly required`), and **`wire:model` only when it binds `voucherInput.<name>`** (modifiers `.live .blur .lazy .number .boolean .debounce .throttle` are kept). Removed: `script style iframe form button svg img`, every other element, every event handler (`on*`), `style`, every other `wire:` and Alpine attribute (`wire:click`, `x-data`, `@click` …), and any `href` that is not `https:`, `mailto:` or a relative link (the core's rule for links everywhere). An `input` keeps only the types `text number tel email date time checkbox radio`. So a panel built from Filament or Alpine components **loses their behaviour**; a plain form bound to `voucherInput.*` keeps working. A panel whose HTML is nothing after this is no panel (the size buttons are drawn).
+The panel's HTML is **sanitised, not escaped**: a panel is a form, so its markup has to survive. `VoucherBlock::renderPanel()` runs it through the **panel profile** of the core's HTML sanitiser (`ModulePanelSanitizer`, a profile of `DescriptionSanitizer`) before the page prints it. Kept: `div span p br strong em b i small ul ol li h3 h4`, tables, `label fieldset legend input select option optgroup textarea a`, the attributes `class` (**from 1.6 only the kit's classes: §9**), `title`, `data-*`, the form attributes (`id for name type value placeholder min max step maxlength minlength rows cols checked selected disabled readonly required`), and **`wire:model` only when it binds `voucherInput.<name>`** (modifiers `.live .blur .lazy .number .boolean .debounce .throttle` are kept). Removed: `script style iframe form button svg img`, every other element, every event handler (`on*`), `style`, every other `wire:` and Alpine attribute (`wire:click`, `x-data`, `@click` …), and any `href` that is not `https:`, `mailto:` or a relative link (the core's rule for links everywhere). An `input` keeps only the types `text number tel email date time checkbox radio`. So a panel built from Filament or Alpine components **loses their behaviour**; a plain form bound to `voucherInput.*` keeps working. A panel whose HTML is nothing after this is no panel (the size buttons are drawn).
 
 ### 8.6 Settings: a module writes only its own keys (**narrowed**)
 
@@ -497,3 +497,84 @@ The panel's HTML is **sanitised, not escaped**: a panel is a form, so its markup
 ### 8.7 Compatibility of 1.5
 
 A module that asks for `^1.0`–`^1.4` still loads on 1.5. A module that uses an addition above asks for `^1.5`. Narrowed behaviour (§8.5 data, §8.6 settings, §8.3 tracking numbers outside the rule) applies to every module from the moment the core is 1.5, whatever it asks for.
+
+## 9. Additions of 1.6 (VAL-2a: the panel styling kit)
+
+A **minor** addition. Since 1.5 the sanitiser removes every `<style>` and every `style` attribute, so a module's panel arrived on the order page **unstyled** (inputs without a border, long explanations as full paragraphs). 1.6 gives the panel a small stylesheet of the **core's**: a fixed set of `ec-` classes, scoped under the wrapper the core puts around the panel, with Filament's colour variables (light and dark), a compact 13 px look and one column (the panel sits in the narrow side column of the order page). A module writes plain HTML with these classes; it ships no CSS and needs no JavaScript.
+
+### 9.1 Panel styling
+
+**The classes.** The list lives in one place, `App\Modules\ModulePanelSanitizer::CLASSES`; a test checks it against the stylesheet (`public/css/admin/module-panel.css`) and against this table, both ways.
+
+| Class | Use |
+|---|---|
+| `ec-panel-grid` | the panel's outer container: one column, small gap between its rows |
+| `ec-row` | one field of the form: its label (and tip) on top, the control under it |
+| `ec-label` | the text of a field (`label`, `legend`) |
+| `ec-field` | a text, number, tel, email, date or time `input`, a `select` or a `textarea`: bordered, compact, full width |
+| `ec-field--short` | with `ec-field`: a short control (a number), 7 rem wide |
+| `ec-choice-group` | a `fieldset` of radio buttons or checkboxes, one under the other |
+| `ec-choice` | one option: a `label` that holds the `input` and its text |
+| `ec-choice__desc` | small muted text under the text of ONE option, inside that option's `label` |
+| `ec-hint` | one small muted line (a unit, an example); anything longer is a tip |
+| `ec-info` | an information box |
+| `ec-warning` | a warning the staff member must see (the box stays visible: use it for little) |
+| `ec-tip` | the focusable "i" icon of a tooltip (hover, keyboard focus, tap) |
+| `ec-tip__text` | the tooltip's text, inside the `ec-tip`; shown only while the icon is hovered or focused |
+| `ec-button` | a **link** (`a`) that looks like a button; a `button` element is not allowed in a panel, the create action is the core's |
+| `ec-button--primary` | with `ec-button`: the main action's colour |
+
+**What the sanitiser does with it.**
+
+- `class` keeps **only** these tokens; an unknown token (a core class, a Tailwind or Filament class, a misspelling) is dropped and the element stays. If no token is left, the attribute goes. *(Before 1.6 any class of safe characters survived; none of the core's rules was written for a module, so a class of the core, such as the order block's `vb-*`, was never part of the API.)*
+- Three attributes exist for the tooltip, each kept **only** in the form shown here: `tabindex="0"` on an `ec-tip`; `role="tooltip"` and an `id` on an `ec-tip__text`; `aria-describedby` on an `ec-tip` or on a control. An `id` of a tip and every id in `aria-describedby` is `ec-` followed by up to 60 letters, digits, `_` or `-` (the prefix keeps it off the page's own ids); at most four ids. A control's own `id` stays as in §8.5.
+- Nothing else changes: no `style`, no `on*`, no Alpine, no `wire:` except `wire:model` on `voucherInput.*`.
+
+**Examples** (one per pattern). Put a tip **next to** its label, not inside it: a tap on a label moves the focus to the field and would close the tooltip.
+
+A field with a tip:
+
+```html
+<div class="ec-panel-grid">
+  <div class="ec-row">
+    <div>
+      <label class="ec-label" for="ec-weight">Weight (kg)</label>
+      <span class="ec-tip" tabindex="0" aria-describedby="ec-weight-tip"><span class="ec-tip__text" role="tooltip" id="ec-weight-tip">The weight of the whole parcel; the courier prices it.</span></span>
+    </div>
+    <input class="ec-field ec-field--short" type="number" id="ec-weight" min="0" step="0.1" wire:model.blur="voucherInput.weight" aria-describedby="ec-weight-tip">
+    <span class="ec-hint">kg</span>
+  </div>
+</div>
+```
+
+A radio group with a description under an option:
+
+```html
+<fieldset class="ec-choice-group">
+  <legend class="ec-label">Service</legend>
+  <label class="ec-choice">
+    <input type="radio" name="service" value="standard" wire:model.live="voucherInput.service">
+    <span>Standard</span>
+    <span class="ec-choice__desc">Next working day, to the chosen office.</span>
+  </label>
+  <label class="ec-choice">
+    <input type="radio" name="service" value="express" wire:model.live="voucherInput.service">
+    <span>Express</span>
+    <span class="ec-choice__desc">Same day in the city; the price is higher.</span>
+  </label>
+</fieldset>
+```
+
+An information box, a warning, and a link that looks like a button:
+
+```html
+<p class="ec-info">The waybill is created for the office chosen in the order.</p>
+<p class="ec-warning"><strong>No sender profile.</strong> <span>Fill in the sender's data in the courier settings first.</span></p>
+<a class="ec-button ec-button--primary" href="/admin/couriers">Courier settings</a>
+```
+
+**Rules of thumb.** An explanation is a tip, not a paragraph under the field; only a warning that must always be seen stays visible (`ec-warning`). Keep the panel to one column: it is drawn in a column about a quarter of the screen wide.
+
+### 9.2 Compatibility of 1.6
+
+A module that asks for `^1.0`–`^1.5` still loads on 1.6. A module that uses the kit asks for `^1.6`: on an older core the classes do nothing (the panel is plain, as in 1.5). The class narrowing in §9.1 applies to every module from the moment the core is 1.6.

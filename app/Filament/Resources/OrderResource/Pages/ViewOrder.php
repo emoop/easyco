@@ -162,7 +162,7 @@ class ViewOrder extends ViewRecord
 
         // SEC-5d: a button on the page is not a lock. The call is allowed only where the page itself would show the create form: the block applies to THIS order
         // (VoucherBlock::appliesTo: a street-address order only where a module opened it, ModulePoints::ADDRESS_ORDERS) AND the form is offered (`showForm`: the order is
-        // confirmed, nothing live on it). Anything else is refused with nothing written, whoever sent the request.
+        // confirmed, its payment allows shipping, nothing live on it). Anything else is refused with nothing written, whoever sent the request.
         $blocks = app(VoucherBlock::class);
         $id = (string) $this->record->id;
         $courier = $blocks->appliesTo($this->record->carrier_code, $this->record->delivery_type, $id) ? $this->voucherCourier() : null;
@@ -175,7 +175,11 @@ class ViewOrder extends ViewRecord
         }
 
         if (! $blockData['showForm'] && $blockData['why'] !== 'sender_missing') {
-            $this->voucherNotify(ShipmentResult::refused($blockData['why'] === null ? ShipmentResult::REFUSAL_ALREADY_LIVE : ShipmentResult::REFUSAL_ORDER_NOT_CONFIRMED));
+            $this->voucherNotify(ShipmentResult::refused(match ($blockData['why']) {
+                null => ShipmentResult::REFUSAL_ALREADY_LIVE,
+                ShipmentResult::REFUSAL_BANK_TRANSFER_UNPAID => ShipmentResult::REFUSAL_BANK_TRANSFER_UNPAID,
+                default => ShipmentResult::REFUSAL_ORDER_NOT_CONFIRMED,
+            }));
 
             return;
         }

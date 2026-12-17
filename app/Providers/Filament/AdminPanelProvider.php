@@ -59,6 +59,8 @@ class AdminPanelProvider extends PanelProvider
             Css::make('admin-couriers', asset('css/admin/couriers.css')),
             // COUR-3a.5: the order page block «Товарителница / ваучер»
             Css::make('admin-vouchers', asset('css/admin/vouchers.css')),
+            // VAL-2a: the styling kit of a courier module's panel inside that block (module-api.md §9; the class list is ModulePanelSanitizer::CLASSES)
+            Css::make('admin-module-panel', asset('css/admin/module-panel.css')),
         ]);
 
         // HINT-1 / HB-5.1: the info icon and its tooltip look the same on every admin page, so their stylesheet is loaded on every page (a Vite build, as the Design screen's; a render hook in the head)

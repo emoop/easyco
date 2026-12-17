@@ -205,6 +205,82 @@ class OrderVoucherBlockTest extends TestCase
         $this->assertStringNotContainsString('data-voucher-form', $block);
     }
 
+    /** @return array<string, array{0: OrderStatus}> */
+    public static function ordersThatMayNotShip(): array
+    {
+        return ['cancelled' => [OrderStatus::CANCELLED], 'refunded' => [OrderStatus::REFUNDED], 'delivered' => [OrderStatus::DELIVERED]];
+    }
+
+    /** VAL-2a: the block says why and draws no form and no button; and a direct call of the action is refused (a neutral notice), writes nothing and never reaches the courier. */
+    #[\PHPUnit\Framework\Attributes\DataProvider('ordersThatMayNotShip')]
+    public function test_an_order_that_may_not_ship_has_no_create_button_and_a_direct_call_is_refused(OrderStatus $status): void
+    {
+        $orderId = $this->order(['status' => $status]);
+        $page = $this->page($orderId);
+        $block = $this->block($page);
+
+        $this->assertStringContainsString('data-voucher-why="status_other"', $block);
+        $this->assertStringNotContainsString('data-voucher-form', $block);
+        $this->assertStringNotContainsString('data-voucher-create', $block);
+        $this->assertStringNotContainsString('Създай ваучер', $block);
+        $this->assertNull($this->createButtonTag($page));
+
+        $page->set('voucherSize', '2')->call('createVoucher')->assertNotified(\App\Shipments\VoucherMessages::text('shipments.reason.order_not_confirmed', 'boxnow'));
+
+        $this->assertNull($this->row($orderId), 'no attempt row');
+        $this->assertSame([], $this->gateway->creates, 'the courier is not called');
+        $this->assertSame($status->value, $this->statusOf($orderId), 'the status is not moved');
+
+        foreach (['bg' => 'Потвърд', 'en' => 'Confirm the order'] as $locale => $advice) {
+            $this->assertStringNotContainsString($advice, __('shipments.reason.order_not_confirmed', [], $locale), $locale.': the notice does not tell staff to confirm an order that cannot be confirmed');
+        }
+    }
+
+    /** VAL-2a.1: an unpaid bank transfer gets no form either (the service's own payment rule), says why, runs no panel view; a direct call is refused and writes nothing. */
+    public function test_an_unpaid_bank_transfer_has_no_form_no_button_no_panel_and_a_direct_call_is_refused(): void
+    {
+        $orderId = $this->order(['method' => 'bank_transfer']);
+        $page = $this->page($orderId);
+        $block = $this->block($page);
+
+        $this->assertStringContainsString('data-voucher-why="bank_transfer_unpaid"', $block);
+        $this->assertStringContainsString(e(__('shipments.block.why.bank_transfer_unpaid')), $block);
+        $this->assertStringNotContainsString('data-voucher-form', $block);
+        $this->assertStringNotContainsString('data-voucher-create', $block);
+        $this->assertStringNotContainsString('data-voucher-panel', $block);
+        $this->assertNull($this->createButtonTag($page));
+
+        $page->set('voucherSize', '2')->call('createVoucher')->assertNotified(\App\Shipments\VoucherMessages::text('shipments.reason.bank_transfer_unpaid', 'boxnow'));
+
+        $this->assertNull($this->row($orderId), 'no attempt row');
+        $this->assertSame([], $this->gateway->creates, 'the courier is not called');
+        $this->assertSame('confirmed', $this->statusOf($orderId));
+    }
+
+    public function test_a_paid_bank_transfer_shows_the_form(): void
+    {
+        $orderId = $this->order(['method' => null]);
+        $payment = Payment::create($orderId, 'bank_transfer', Money::fromMinorUnits(2550, 'EUR'), PaymentStatus::PENDING);
+        $payment->recordAttemptResult(PaymentStatus::PENDING, null, null, new DateTimeImmutable('2026-09-28 09:00:00'));
+        $payment->confirm(new DateTimeImmutable('2026-09-28 09:30:00'));
+        app(PaymentRepository::class)->save($payment);
+
+        $block = $this->block($this->page($orderId));
+
+        $this->assertStringContainsString('data-voucher-form', $block);
+        $this->assertStringContainsString('data-voucher-create', $block);
+        $this->assertStringNotContainsString('data-voucher-why', $block);
+    }
+
+    public function test_the_page_and_the_service_share_one_status_rule(): void
+    {
+        foreach (OrderStatus::cases() as $status) {
+            $this->assertSame($status === OrderStatus::CONFIRMED, ShipmentService::statusAllowsVoucher($status), $status->value);
+        }
+
+        $this->assertFalse(ShipmentService::statusAllowsVoucher(null));
+    }
+
     public function test_missing_sender_data_replaces_the_form_with_the_sender_message(): void
     {
         app(SiteSettingsRepository::class)->forget('couriers.boxnow.test.origin_id');

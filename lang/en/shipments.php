@@ -48,6 +48,7 @@ return [
         'why' => [
             'status_shipped' => 'A voucher is no longer created for a shipped order.',
             'status_other' => 'A voucher is created for a confirmed order.',
+            'bank_transfer_unpaid' => 'The order is paid by bank transfer and the payment is not settled yet.',
         ],
         'history' => 'History (:n)',
     ],
@@ -112,7 +113,7 @@ return [
     'reason' => [
         'generic' => 'Something went wrong and the voucher could not be processed. Try again; if it keeps happening, contact support.',
         'order_not_found' => 'The order was not found. Reload the page.',
-        'order_not_confirmed' => 'A voucher is created only for a confirmed order. Confirm the order and try again.',
+        'order_not_confirmed' => 'A voucher is created only for a confirmed order.',
         'order_changed' => 'The order was changed while the voucher was being prepared. Open the order again.',
         'bank_transfer_unpaid' => 'The order is paid by bank transfer and the payment is not settled yet. Wait for the payment and try again.',
         'courier_not_ready' => ':courier is not ready. Check in Couriers → :courier that it is switched on and its connection details are filled in.',
