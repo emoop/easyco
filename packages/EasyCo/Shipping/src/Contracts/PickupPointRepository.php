@@ -14,6 +14,24 @@ use EasyCo\Shipping\Carrier\PickupPoint;
  */
 interface PickupPointRepository
 {
+    /**
+     * VAL-2c: the widths of the `shipping_pickup_points` columns a point is written to, in characters. THE one place the sync reads them from (a test compares
+     * them with the real columns, so a migration that widens one cannot leave this behind).
+     */
+    public const MAX_REFERENCE = 64;       // external_ref
+
+    public const MAX_EXTERNAL_ID = 64;     // external_id
+
+    public const MAX_COURIER_TYPE = 16;    // courier_type
+
+    public const MAX_NAME = 255;           // name
+
+    public const MAX_SETTLEMENT = 120;     // settlement_name
+
+    public const MAX_POSTCODE = 12;        // postcode
+
+    public const MAX_ADDRESS = 255;        // address_line
+
     /** How many points of the carrier are active right now (the circuit breaker's base). */
     public function activeCount(string $carrierCode): int;
 

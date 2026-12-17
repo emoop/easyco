@@ -5,6 +5,8 @@ namespace Tests\Feature\Storefront;
 use EasyCo\Account\Persistence\Eloquent\AccountModel;
 use EasyCo\Account\Security\AccountSessionVersion;
 use EasyCo\Order\Enums\OrderStatus;
+use EasyCo\Shipping\Carrier\CarrierRegistration;
+use EasyCo\Shipping\Contracts\TrackingLink;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -280,10 +282,11 @@ class AccountAreaPagesTest extends TestCase
     /** COUR-3a.1: a courier with a public tracking page turns the number into a link (escaped, opened safely) */
     public function test_her_tracking_number_is_a_link_when_the_courier_has_a_tracking_page(): void
     {
-        $this->app->bind(\EasyCo\Shipping\Carrier\CarrierRegistration::trackingKey('boxnow'), static fn (): \EasyCo\Shipping\Contracts\TrackingLink => new class implements \EasyCo\Shipping\Contracts\TrackingLink {
+        $this->app->bind(CarrierRegistration::trackingKey('boxnow'), static fn (): TrackingLink => new class implements TrackingLink
+        {
             public function trackingUrl(string $number): ?string
             {
-                return 'https://track.example.test/t?n='.rawurlencode($number).'&lang=bg';
+                return 'https://boxnow.bg/t?n='.rawurlencode($number).'&lang=bg';
             }
         });
         $me = $this->me();
@@ -292,14 +295,15 @@ class AccountAreaPagesTest extends TestCase
 
         $html = (string) $this->get('/account/orders/'.$number)->assertOk()->getContent();
 
-        $this->assertStringContainsString('<a href="https://track.example.test/t?n=TRK-123&amp;lang=bg" target="_blank" rel="noopener noreferrer">TRK-123</a>', $html);
+        $this->assertStringContainsString('<a href="https://boxnow.bg/t?n=TRK-123&amp;lang=bg" target="_blank" rel="noopener noreferrer">TRK-123</a>', $html);
         $this->assertStringContainsString('BOX NOW / <a ', $html);
     }
 
     public function test_her_tracking_number_is_plain_text_when_the_courier_has_no_page(): void
     {
         // no real courier lacks a page any more: the container binding of one courier is overridden with a page that answers null
-        $this->app->bind(\EasyCo\Shipping\Carrier\CarrierRegistration::trackingKey('boxnow'), static fn (): \EasyCo\Shipping\Contracts\TrackingLink => new class implements \EasyCo\Shipping\Contracts\TrackingLink {
+        $this->app->bind(CarrierRegistration::trackingKey('boxnow'), static fn (): TrackingLink => new class implements TrackingLink
+        {
             public function trackingUrl(string $number): ?string
             {
                 return null;

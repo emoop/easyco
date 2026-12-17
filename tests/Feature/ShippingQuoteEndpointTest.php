@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Services\Exceptions\ShippingQuoteFilterException;
 use App\Services\MethodQuote;
+use App\Services\MoneyInput;
 use App\Services\QuoteDestination;
 use App\Services\QuoteHandleStore;
 use App\Services\ShippingQuoteService;
@@ -33,6 +34,7 @@ use EasyCo\Pricing\PriceListItem;
 use EasyCo\Shipping\Carrier\CarrierCapability;
 use EasyCo\Shipping\Carrier\CarrierRegistration;
 use EasyCo\Shipping\Carrier\CarrierRegistry;
+use EasyCo\Shipping\Carrier\ShippingQuote;
 use EasyCo\Shipping\Contracts\ShippingMethodRepository;
 use EasyCo\Shipping\Contracts\ShippingZoneRepository;
 use EasyCo\Shipping\Enums\ShippingMethodKind;
@@ -42,6 +44,9 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Route;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\Shipping\FakeRateProvider;
 use Tests\Support\Shipping\Fakes;
 use Tests\TestCase;
@@ -336,8 +341,8 @@ class ShippingQuoteEndpointTest extends TestCase
 
     public function test_the_limiter_is_one_named_limiter_defined_in_one_place(): void
     {
-        $this->assertNotNull(\Illuminate\Support\Facades\RateLimiter::limiter('shipping-quote'));
-        $route = collect(\Illuminate\Support\Facades\Route::getRoutes())->first(fn ($r) => $r->uri() === 'api/shipping/quote');
+        $this->assertNotNull(RateLimiter::limiter('shipping-quote'));
+        $route = collect(Route::getRoutes())->first(fn ($r) => $r->uri() === 'api/shipping/quote');
         $this->assertContains('throttle:shipping-quote', $route->gatherMiddleware());
 
         $definitions = [];
@@ -459,7 +464,7 @@ class ShippingQuoteEndpointTest extends TestCase
         ];
     }
 
-    #[\PHPUnit\Framework\Attributes\DataProvider('badFilterOutputs')]
+    #[DataProvider('badFilterOutputs')]
     public function test_every_other_thing_a_filter_returns_is_refused_by_name(callable $filter, string $reason): void
     {
         $a = $this->variation('10.00');
@@ -488,6 +493,64 @@ class ShippingQuoteEndpointTest extends TestCase
         app(ShippingQuoteService::class)->quote($cart, null, new QuoteDestination(AddressDeliveryType::STREET_ADDRESS, 'BG', 'Sofia'));
     }
 
+    // --- VAL-2c: what a rate provider and the filter hand back is held to the one upper bound of an amount ---------------------------------
+
+    public function test_a_carrier_rate_above_the_amount_bound_is_not_offered_and_the_page_goes_on(): void
+    {
+        $a = $this->variation('10.00');
+        $huge = MoneyInput::maxMinor('EUR') + 1;
+        $this->app->instance(CarrierCapability::RATE->containerKey('acme'), new FakeRateProvider(fn () => [Fakes::quote($huge), Fakes::quote(PHP_INT_MAX)]));
+        $this->app->make(CarrierRegistry::class)->register(new CarrierRegistration('acme', 'Acme', [CarrierCapability::RATE]));
+        $carrierId = $this->method(ShippingMethodKind::CARRIER, 'Acme', 0, carrier: 'acme');
+        $flatId = $this->method(ShippingMethodKind::FLAT, 'Flat', 1, 500);
+        $this->guestCartWith($a);
+        Log::spy();
+
+        $response = $this->postJson('/api/shipping/quote', $this->body())->assertOk();
+
+        $byId = array_column($response->json('methods'), null, 'id');
+        $this->assertFalse($byId[$carrierId]['available'], 'the carrier method is not offered: no price, no handle');
+        $this->assertNull($byId[$carrierId]['handle'] ?? null);
+        $this->assertTrue($byId[$flatId]['available']);
+        $this->assertSame(500, $byId[$flatId]['price']['minor'], 'the other methods go on');
+        Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context): bool => $message === 'Shipping carrier rate refused.' && $context['reason'] === 'amount_out_of_range' && $context['carrier'] === 'acme' && ! array_key_exists('amount', $context))->once();
+    }
+
+    public function test_one_bad_rate_among_good_ones_costs_only_that_rate_and_the_top_of_the_bound_is_accepted(): void
+    {
+        $a = $this->variation('10.00');
+        $top = MoneyInput::maxMinor('EUR');
+        $this->app->instance(CarrierCapability::RATE->containerKey('acme'), new FakeRateProvider(fn () => [Fakes::quote($top + 1), Fakes::quote($top), Fakes::quote(700)]));
+        $this->app->make(CarrierRegistry::class)->register(new CarrierRegistration('acme', 'Acme', [CarrierCapability::RATE]));
+        $carrierId = $this->method(ShippingMethodKind::CARRIER, 'Acme', 0, carrier: 'acme');
+        $this->guestCartWith($a);
+
+        $response = $this->postJson('/api/shipping/quote', $this->body())->assertOk();
+
+        $this->assertSame(700, array_column($response->json('methods'), null, 'id')[$carrierId]['price']['minor'], 'the cheapest USABLE rate wins');
+        $this->assertSame(99999999999, $top, 'nine integer digits and the euro\'s two decimals: the bound MoneyInput::parse() also keeps');
+    }
+
+    public function test_a_filter_result_above_the_amount_bound_drops_that_method_and_the_rest_stands(): void
+    {
+        $a = $this->variation('10.00');
+        $flat = $this->method(ShippingMethodKind::FLAT, 'Flat', 0, 500);
+        $this->method(ShippingMethodKind::FLAT, 'Other', 1, 900);
+        $this->guestCartWith($a);
+        Hook::filter('shipping.quotes', fn (array $methods): array => array_map(
+            fn (MethodQuote $m): MethodQuote => $m->name === 'Flat' ? MethodQuote::priced($m->methodId, $m->name, $m->kind, $m->requiresPickupPoint, $m->currency, MoneyInput::maxMinor('EUR') + 1) : $m,
+            $methods,
+        ));
+        Log::spy();
+
+        $response = $this->postJson('/api/shipping/quote', $this->body())->assertOk();
+
+        $this->assertSame(['Other'], array_column($response->json('methods'), 'name'), 'the method with the huge amount is not offered');
+        $this->assertNotContains($flat, array_column($response->json('methods'), 'id'));
+        $this->assertSame(900, $response->json('methods.0.price.minor'));
+        Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context): bool => $message === 'Shipping quote filter result refused.' && $context['reason'] === 'amount_out_of_range')->once();
+    }
+
     private function cartFor(string $variationId): Cart
     {
         $cart = Cart::forGuest('endpoint-'.(++self::$counter), new \DateTimeImmutable('+10 days'));
@@ -501,7 +564,7 @@ class ShippingQuoteEndpointTest extends TestCase
     public function test_a_carrier_handle_binds_the_quoted_service_and_a_local_one_binds_none(): void
     {
         $a = $this->variation('10.00');
-        $this->app->instance(CarrierCapability::RATE->containerKey('acme'), new FakeRateProvider(fn () => [Fakes::quote(600), new \EasyCo\Shipping\Carrier\ShippingQuote('address', 'To address', 450, 'EUR')]));
+        $this->app->instance(CarrierCapability::RATE->containerKey('acme'), new FakeRateProvider(fn () => [Fakes::quote(600), new ShippingQuote('address', 'To address', 450, 'EUR')]));
         $this->app->make(CarrierRegistry::class)->register(new CarrierRegistration('acme', 'Acme', [CarrierCapability::RATE]));
         $carrierId = $this->method(ShippingMethodKind::CARRIER, 'Acme', 0, carrier: 'acme');
         $flatId = $this->method(ShippingMethodKind::FLAT, 'Flat', 1, 500);
@@ -645,7 +708,13 @@ class ShippingQuoteEndpointTest extends TestCase
             $counts['total']++;
             if (str_contains($query->sql, 'shipping_')) {
                 $counts['shipping']++;
-            } elseif ((static function (string $sql): bool { while ($sql !== ($n = preg_replace('/\([^()]*\)/', '', $sql))) { $sql = $n; } return (bool) preg_match('/\bfrom\s+[`"]?site_settings\b/i', $sql); })($query->sql)) {
+            } elseif ((static function (string $sql): bool {
+                while ($sql !== ($n = preg_replace('/\([^()]*\)/', '', $sql))) {
+                    $sql = $n;
+                }
+
+return (bool) preg_match('/\bfrom\s+[`"]?site_settings\b/i', $sql);
+            })($query->sql)) {
                 $counts['settings']++;
             }
         });

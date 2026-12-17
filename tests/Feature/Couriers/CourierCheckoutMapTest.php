@@ -2,13 +2,19 @@
 
 namespace Tests\Feature\Couriers;
 
+use App\Couriers\CheckoutMaps;
 use App\Settings\Contracts\SiteSettingsRepository;
+use App\Storefront\Appearance\StorefrontAppearance;
 use App\Storefront\Support\SecurityHeaders;
 use App\Support\BgPostcodes;
+use EasyCo\Shipping\Carrier\CarrierRegistration;
+use EasyCo\Shipping\Contracts\CheckoutMap;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Concerns\EnablesBoxNow;
 use Tests\TestCase;
 
@@ -113,7 +119,7 @@ class CourierCheckoutMapTest extends TestCase
     {
         $this->allOn();
         $this->app->forgetScopedInstances();
-        Cache::forget(\App\Storefront\Appearance\StorefrontAppearance::CACHE_KEY);
+        Cache::forget(StorefrontAppearance::CACHE_KEY);
 
         foreach (Route::getRoutes() as $route) {
             $route->flushController();
@@ -128,6 +134,115 @@ class CourierCheckoutMapTest extends TestCase
 
         // the same ceiling as StorefrontCheckoutPageTest::test_the_query_count_of_the_shell
         $this->assertLessThanOrEqual(9, count($sql), implode("\n", $sql));
+    }
+
+    // --- VAL-2c: a map that answers badly is no map for that courier, never a failed checkout ---------------------------------------------
+
+    private function mapOf(string $code, string|\Closure $origin, string|\Closure|null $url = null): void
+    {
+        $this->app->instance(CarrierRegistration::mapKey($code), new class($origin, $url) implements CheckoutMap
+        {
+            public function __construct(private readonly string|\Closure $origin, private readonly string|\Closure|null $url) {}
+
+            public function origin(): string
+            {
+                return $this->origin instanceof \Closure ? ($this->origin)() : $this->origin;
+            }
+
+            public function url(array $context): string
+            {
+                $url = $this->url ?? $this->origin().'/map';
+
+                return $url instanceof \Closure ? $url() : $url;
+            }
+        });
+    }
+
+    /** @return array<string, array{string|\Closure}> */
+    public static function badOrigins(): array
+    {
+        return [
+            'not https' => ['http://map.econt.example'],
+            'a path' => ['https://map.econt.example/path'],
+            'a space' => ['https://map econt.example'],
+            'a quote that would end the header value' => ['https://map.econt.example" "https://evil.example'],
+            'a semicolon that would add a directive' => ['https://map.econt.example; script-src *'],
+            'a wildcard' => ['https://*.econt.example'],
+            'a user' => ['https://user@map.econt.example'],
+            'empty' => [''],
+            'a javascript url' => ['javascript:alert(1)'],
+            'an exception' => [fn () => throw new \RuntimeException('map down')],
+        ];
+    }
+
+    #[DataProvider('badOrigins')]
+    public function test_a_map_with_a_bad_origin_is_no_map_and_the_checkout_still_answers(string|\Closure $origin): void
+    {
+        $this->allOn();
+        $this->mapOf('econt', $origin);
+        Log::spy();
+
+        $response = $this->checkout();
+        $csp = (string) $response->headers->get('Content-Security-Policy-Report-Only');
+
+        $this->assertStringContainsString("frame-src 'self' https://map.boxnow.gr https://services.speedy.bg;", $csp, 'the other couriers keep their maps');
+        $this->assertStringNotContainsString('econt', $csp.$response->headers->get('Permissions-Policy'));
+        $this->assertStringContainsString('data-sf-map-open', $response->getContent(), 'the page still has the button for the others');
+        $this->assertNull(app(CheckoutMaps::class)->for('econt'));
+        $this->assertArrayNotHasKey('econt', app(CheckoutMaps::class)->origins());
+        Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context): bool => $message === 'Courier checkout map refused.' && $context['carrier'] === 'econt' && in_array($context['reason'], ['origin_invalid', 'origin_threw'], true))->atLeast()->once();
+    }
+
+    public function test_every_map_bad_means_no_button_and_a_plain_checkout(): void
+    {
+        $this->allOn();
+
+        foreach (['boxnow', 'econt', 'speedy'] as $code) {
+            $this->mapOf($code, 'ftp://nope');
+        }
+
+        $response = $this->checkout();
+
+        $this->assertStringNotContainsString('data-sf-map', $response->getContent());
+        $this->assertSame(SecurityHeaders::PERMISSIONS_POLICY, $response->headers->get('Permissions-Policy'));
+        $this->assertStringNotContainsString('frame-src', (string) $response->headers->get('Content-Security-Policy-Report-Only'));
+        $this->getJson('/api/shipping/map?carrier=econt&kind=office')->assertNotFound();
+    }
+
+    /** @return array<string, array{string|\Closure}> */
+    public static function badUrls(): array
+    {
+        return [
+            'another host' => ['https://evil.example/map'],
+            'a look-alike host' => ['https://officelocator.econt.com.evil.example/map'],
+            'not https' => ['http://officelocator.econt.com/map'],
+            'a javascript url' => ['javascript:alert(1)'],
+            'a protocol-relative url' => ['//officelocator.econt.com/map'],
+            'another port' => ['https://officelocator.econt.com:8443/map'],
+            'a user' => ['https://officelocator.econt.com@evil.example/map'],
+            'a space' => ['https://officelocator.econt.com/map x'],
+            'an exception' => [fn () => throw new \RuntimeException('no url')],
+        ];
+    }
+
+    #[DataProvider('badUrls')]
+    public function test_a_map_url_off_its_own_origin_gives_no_map_for_that_courier(string|\Closure $url): void
+    {
+        $this->allOn();
+        $this->mapOf('econt', 'https://officelocator.econt.com', $url);
+
+        $this->getJson('/api/shipping/map?carrier=econt&kind=office')->assertNotFound();
+        $this->getJson('/api/shipping/map?carrier=boxnow&kind=locker')->assertOk()->assertJsonPath('data.origin', 'https://map.boxnow.gr');
+    }
+
+    public function test_a_map_url_on_its_own_origin_is_given_with_that_origin(): void
+    {
+        $this->allOn();
+        $this->mapOf('econt', 'https://officelocator.econt.com', 'https://OfficeLocator.econt.com:443/map?x=1');
+
+        $this->getJson('/api/shipping/map?carrier=econt&kind=office')->assertOk()
+            ->assertJsonPath('data.url', 'https://OfficeLocator.econt.com:443/map?x=1')
+            ->assertJsonPath('data.origin', 'https://officelocator.econt.com');
     }
 
     // --- the one-point lookup ---------------------------------------------------------------------------------------

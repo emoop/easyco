@@ -116,27 +116,31 @@ final class PickupPointController extends Controller
         $kind = (string) $request->query('kind');
 
         try {
-            $map = $maps->for($carrier);
             $descriptor = $couriers->descriptor($carrier);
 
-            if ($map === null || $descriptor === null) {
+            if ($descriptor === null || $maps->for($carrier) === null) {
                 return $this->notFound();
             }
 
             $settlement = (string) $request->query('settlement', '');
             $place = $settlement === '' ? ['settlement' => null, 'postcode' => null, 'settlementRef' => null] : $this->lists->mapPlace($carrier, $kind, $settlement);
 
-            $url = $map->url($place + [
+            // VAL-2c: a map whose url is not on its own origin is no map for this courier (the page falls back to the list).
+            $resolved = $maps->resolved($carrier, $place + [
                 'kind' => $kind,
                 'shopUrl' => url('/'),
                 'selectCaption' => (string) __('storefront.checkout_map.select'),
                 'values' => $settings->plainValues($descriptor, $settings->environment($carrier)),
             ]);
+
+            if ($resolved === null) {
+                return $this->notFound();
+            }
         } catch (Throwable $e) {
             return $this->failed($e);
         }
 
-        return response()->json(['data' => ['url' => $url, 'origin' => $map->origin()]])->header('Cache-Control', self::CACHE);
+        return response()->json(['data' => $resolved])->header('Cache-Control', self::CACHE);
     }
 
     /**

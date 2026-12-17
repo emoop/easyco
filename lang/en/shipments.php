@@ -129,6 +129,7 @@ return [
         'draft_cod_mismatch' => 'The cash-on-delivery amount in the waybill data does not match the order, so nothing was created. Check the order\'s payments.',
         'draft_phone_mismatch' => 'The phone in the waybill data is not the order\'s recipient phone, so nothing was created. Check the phone on the order.',
         'tracking_number_invalid' => ':courier returned a waybill number in an unexpected form (4 to 64 characters: Latin letters, digits and hyphens), so the voucher is marked as failed. Check it with the courier before you try again.',
+        'carrier_code_mismatch' => ':courier answered for another courier, so the voucher is marked as failed and nothing was attached to the order. Check with the courier whether a voucher was created before you try again.',
         'size_missing' => 'Pick a compartment size.',
         'sender_missing' => 'Sender details are missing (office or address, name and phone) — set them in the sender settings for :courier.',
         'already_live' => 'This order already has a voucher. Reload the page to see it.',

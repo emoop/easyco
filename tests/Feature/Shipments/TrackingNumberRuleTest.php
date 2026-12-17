@@ -2,12 +2,14 @@
 
 namespace Tests\Feature\Shipments;
 
+use App\Filament\StaffPanelUser;
 use App\Services\Exceptions\TrackingRecordRefusedException;
 use App\Services\OrderTrackingRecorder;
 use App\Shipments\ShipmentResult;
 use App\Shipments\ShipmentService;
 use App\Shipments\VoucherMessages;
 use DateTimeImmutable;
+use EasyCo\Shipments\Contracts\ShipmentRepository;
 use EasyCo\Shipping\Carrier\CreatedShipment;
 use EasyCo\Shipping\Carrier\ShipmentLabel;
 use EasyCo\Shipping\Carrier\ShipmentOutcome;
@@ -23,6 +25,7 @@ use EasyCo\Staff\Staff;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Concerns\BuildsRefundableOrders;
@@ -210,7 +213,7 @@ class TrackingNumberRuleTest extends TestCase
             $this->assertSame(TrackingRecordRefusedException::NOT_PERMITTED, $e->reason);
         }
 
-        $this->actingAs(\App\Filament\StaffPanelUser::find($viewer), 'staff');
+        $this->actingAs(StaffPanelUser::find($viewer), 'staff');
 
         try {
             $this->recorder()->record($orderId, 'NEW-12345', OrderTrackingRecorder::SOURCE_MANUAL, new DateTimeImmutable);
@@ -295,6 +298,50 @@ class TrackingNumberRuleTest extends TestCase
     public static function badParcelNumbers(): array
     {
         return ['a space' => ['12 34'], 'too short' => ['12'], 'a script' => ['<b>1234</b>'], 'too long' => [str_repeat('7', 65)]];
+    }
+
+    // ---- VAL-2c: the answer must be for the courier that was asked ------------------------------------------------------------------------
+
+    #[DataProvider('foreignCarrierCodes')]
+    public function test_a_create_answer_for_another_courier_is_a_named_failure_and_nothing_is_live(string $answeredAs): void
+    {
+        $manager = $this->staffId([Permission::ORDER_MANAGE]);
+        $orderId = $this->lockerOrderId();
+        $this->gateway->answerCreate(static fn (ShipmentRequest $request): ShipmentOutcome => ShipmentOutcome::ok(
+            200,
+            new CreatedShipment($answeredAs, $request->idempotencyReference, 'REQ-1', '1234567890', ['1234567890']),
+            ['1234567890'],
+            null,
+            ['reference' => $request->idempotencyReference],
+            ['status' => 200, 'id' => 'REQ-1'],
+        ));
+        Log::spy();
+
+        $result = $this->create($orderId, $manager);
+
+        $this->assertSame(ShipmentResult::FAILED, $result->kind);
+        $this->assertSame('carrier_code_mismatch', $result->code);
+        $row = DB::table('shipments')->where('order_id', $orderId)->first();
+        $this->assertSame(['failed', 'carrier_code_mismatch', null], [$row->state, $row->error_code, $row->external_id ?? null], 'recorded as failed, not created, no courier id kept as live');
+        $this->assertNull($this->numberOf($orderId), 'the order took no number');
+        $this->assertNull(app(ShipmentRepository::class)->findLiveByOrderId($orderId), 'nothing is live: the staff member may try again');
+        $this->assertNotSame((string) __('shipments.reason.generic'), VoucherMessages::reason($result->code, 'boxnow'), 'the person is told what happened, in words');
+        Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context): bool => $message === 'Shipment create answer refused.' && $context['carrier'] === 'boxnow' && $context['reason'] === 'carrier_code_mismatch')->once();
+    }
+
+    /** @return array<string, array{string}> */
+    public static function foreignCarrierCodes(): array
+    {
+        return ['another courier' => ['speedy'], 'the same in capitals' => ['BOXNOW'], 'a look-alike' => ['boxnow2']];
+    }
+
+    public function test_a_create_answer_for_the_courier_that_was_asked_is_still_created(): void
+    {
+        $manager = $this->staffId([Permission::ORDER_MANAGE]);
+        $orderId = $this->lockerOrderId();
+        $this->gateway->answerCreate($this->answer(['1234567890']));
+
+        $this->assertSame(ShipmentResult::CREATED, $this->create($orderId, $manager)->kind);
     }
 
     public function test_a_lookup_that_finds_a_number_that_fails_the_rule_leaves_the_shipment_unknown(): void

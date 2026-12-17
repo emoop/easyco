@@ -22,6 +22,7 @@ use EasyCo\Shipments\Enums\ShipmentState;
 use EasyCo\Shipments\Exceptions\InvalidShipmentTransitionException;
 use EasyCo\Shipments\Exceptions\ShipmentConflictException;
 use EasyCo\Shipments\Shipment;
+use EasyCo\Shipments\ShipmentEvent;
 use EasyCo\Shipments\ShipmentSnapshot;
 use EasyCo\Shipping\Carrier\CarrierRegistration;
 use EasyCo\Shipping\Carrier\CourierCredentials;
@@ -64,6 +65,9 @@ final class ShipmentService
     public const SOURCE_RESOLVED = 'resolved';
 
     private const LIVE_GUARD_TRIES = 3;
+
+    /** VAL-2c: the closed code of an attempt whose create answer named another courier than the one asked (private: not part of the module API's closed codes). */
+    private const ERROR_CARRIER_CODE_MISMATCH = 'carrier_code_mismatch';
 
     /**
      * A `requesting` shipment may be recovered only after this long (resolveUnknown). The longest the first call can really take: one token request
@@ -270,6 +274,16 @@ final class ShipmentService
     {
         $created = $outcome->shipment;
         $answer = [];
+
+        // VAL-2c: the answer must be FOR the courier that was asked. A gateway that names another courier in what it created is a gateway fault: the attempt is a
+        // clear, recorded FAILURE (closed code `carrier_code_mismatch`): nothing is marked created or live, no number reaches the order. The stored
+        // answer is the gateway's own whitelist (ids, status), as for a bad number, so staff can look for it at the courier. Logged by the two codes only.
+        if ($created->carrierCode !== $shipment->carrierCode()) {
+            Log::warning('Shipment create answer refused.', ['carrier' => $shipment->carrierCode(), 'answered_as' => substr(preg_replace('/[^a-z0-9_.-]/', '', strtolower($created->carrierCode)), 0, 32), 'reason' => self::ERROR_CARRIER_CODE_MISMATCH]);
+            $shipment->markFailed(self::ERROR_CARRIER_CODE_MISMATCH, $at, $response, ShipmentEventSource::SYSTEM, $staffId);
+
+            return;
+        }
 
         // SEC-5d: a waybill number the courier answers with is held to the ONE rule (TrackingNumber), the same as a number typed by staff. A number that is not one
         // is a clear, recorded FAILURE of this attempt (closed code `tracking_number_invalid`): never an exception out of the transaction, never a shipment left `requesting`.
@@ -683,7 +697,7 @@ final class ShipmentService
         AfterCommit::fire('shipment.creation_failed', $snapshot, $shipment->state()->value, $source, $context);
     }
 
-    private function lastEvent(Shipment $shipment): \EasyCo\Shipments\ShipmentEvent
+    private function lastEvent(Shipment $shipment): ShipmentEvent
     {
         $events = $shipment->recordedEvents();
 

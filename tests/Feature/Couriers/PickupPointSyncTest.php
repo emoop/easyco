@@ -19,11 +19,14 @@ use EasyCo\Shipping\Carrier\PickupPointBatch;
 use EasyCo\Shipping\Carrier\PickupPointKind;
 use EasyCo\Shipping\Contracts\CourierHttp;
 use EasyCo\Shipping\Contracts\PickupPointCatalogue;
+use EasyCo\Shipping\Contracts\PickupPointRepository;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Concerns\EnablesBoxNow;
 use Tests\TestCase;
 
@@ -283,6 +286,144 @@ class PickupPointSyncTest extends TestCase
         $this->assertSame(3, $run->skipped, 'one the catalogue counted, one repeat, one too long');
         $this->assertSame(['A1', 'A2'], DB::table('shipping_pickup_points')->orderBy('external_ref')->pluck('external_ref')->all());
         $this->assertSame('Locker', DB::table('shipping_pickup_points')->where('external_ref', 'A1')->value('name'), 'the first one wins');
+    }
+
+    /** @param list<PickupPoint> $points a catalogue that hands the sync exactly these points */
+    private function catalogueOf(array $points): void
+    {
+        $this->app->instance('shipping.carrier.boxnow.pickup', new class($points) implements PickupPointCatalogue
+        {
+            /** @param list<PickupPoint> $points */
+            public function __construct(private array $points) {}
+
+            public function allPoints(CourierCredentials $credentials, string $countryCode): PickupPointBatch
+            {
+                return new PickupPointBatch($this->points, 0);
+            }
+
+            public function settlements(CourierCredentials $credentials, string $countryCode): array
+            {
+                return [];
+            }
+        });
+    }
+
+    /** @param array<string, mixed> $override */
+    private function pointOf(string $ref, array $override = []): PickupPoint
+    {
+        return new PickupPoint(...($override + ['carrierCode' => 'boxnow', 'reference' => $ref, 'name' => 'Locker '.$ref, 'countryCode' => 'BG', 'settlement' => 'Sofia', 'addressLine' => 'Street 1', 'kind' => PickupPointKind::LOCKER, 'postcode' => '1000']));
+    }
+
+    /** @return array<string, array{array<string, mixed>}> */
+    public static function badPoints(): array
+    {
+        return [
+            'a control character in the name' => [['name' => "Locker\nSecond line"]],
+            'a bidirectional override in the address' => [['addressLine' => "Street \u{202E}1"]],
+            'a control character in the settlement' => [['settlement' => "Sofia\x00"]],
+            'a settlement wider than its column' => [['settlement' => str_repeat('S', 121)]],
+            'a courier type wider than its column (16)' => [['courierType' => str_repeat('t', 17)]],
+            'a courier type with a control character' => [['courierType' => "a\tb"]],
+            'an external id wider than its column (64)' => [['externalId' => str_repeat('9', 65)]],
+            'a reference that is not plain text' => [['reference' => "ref\x07"]],
+        ];
+    }
+
+    #[DataProvider('badPoints')]
+    public function test_a_point_with_a_bad_value_is_skipped_and_counted_and_the_good_ones_are_written(array $override): void
+    {
+        $this->enableBoxNow();
+        $this->catalogueOf([$this->pointOf('G1'), $this->pointOf('BAD', $override), $this->pointOf('G2', ['postcode' => null]), $this->pointOf('G3', ['courierType' => str_repeat('t', 16), 'externalId' => str_repeat('9', 64), 'name' => str_repeat('N', 255)])]);
+
+        $run = $this->sync();
+
+        $this->assertSame(['partial', 3, 1, null], [$run->outcome, $run->seen, $run->skipped, $run->error_code], 'the bad point is skipped and counted, the run goes on');
+        $this->assertSame(['G1', 'G2', 'G3'], DB::table('shipping_pickup_points')->orderBy('external_ref')->pluck('external_ref')->all());
+        $this->assertSame(3, $run->new_count);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function badPostcodes(): array
+    {
+        return ['five digits' => ['12345'], 'letters' => ['SW1A'], 'three digits' => ['100'], 'wider than its column' => ['1000000000000'], 'a space inside' => ['10 00'], 'a script' => ['<b>1</b>']];
+    }
+
+    #[DataProvider('badPostcodes')]
+    public function test_a_bad_postcode_costs_only_the_postcode_the_point_is_kept_without_one(string $postcode): void
+    {
+        $this->enableBoxNow();
+        $this->catalogueOf([$this->pointOf('G1'), $this->pointOf('P1', ['postcode' => $postcode, 'name' => 'Kept locker']), $this->pointOf('G2')]);
+        Log::spy();
+
+        $run = $this->sync();
+
+        $this->assertSame([CourierSyncRun::OK, 3, 0, 3, null], [$run->outcome, $run->seen, $run->skipped, $run->new_count, $run->error_code], 'nothing is skipped: the run is not partial');
+        $row = DB::table('shipping_pickup_points')->where('external_ref', 'P1')->first();
+        $this->assertSame('Kept locker', $row->name);
+        $this->assertNull($row->postcode, 'the point is stored with no postcode');
+        $this->assertSame('1000', DB::table('shipping_pickup_points')->where('external_ref', 'G1')->value('postcode'), 'a good postcode is kept as it was');
+        Log::shouldHaveReceived('info')->withArgs(fn (string $message, array $context): bool => $message === 'Courier points kept without a bad postcode.' && $context === ['carrier' => 'boxnow', 'cleaned' => 1])->once();
+    }
+
+    public function test_a_bad_postcode_does_not_save_a_point_that_fails_another_check(): void
+    {
+        $this->enableBoxNow();
+        $this->catalogueOf([$this->pointOf('G1'), $this->pointOf('P1', ['postcode' => '12345', 'name' => "bad\nname"])]);
+        Log::spy();
+
+        $run = $this->sync();
+
+        $this->assertSame([CourierSyncRun::PARTIAL, 1, 1], [$run->outcome, $run->seen, $run->skipped]);
+        $this->assertSame(['G1'], DB::table('shipping_pickup_points')->pluck('external_ref')->all());
+        Log::shouldNotHaveReceived('info', fn (string $message): bool => $message === 'Courier points kept without a bad postcode.');
+    }
+
+    public function test_the_eighty_percent_rule_counts_the_valid_points_only(): void
+    {
+        $this->enableBoxNow();
+        $this->answer($this->list(10));
+        $this->sync();
+        $this->assertSame(10, $this->active());
+
+        // Ten points come back, but three of them are bad: 7 valid are 70 % of the 10 that are active, so the run is refused and nothing is deactivated.
+        $this->catalogueOf(array_map(fn (int $n): PickupPoint => $this->pointOf((string) $n, $n > 7 ? ['name' => "bad\nname"] : []), range(1, 10)));
+        $run = $this->sync();
+
+        $this->assertSame([CourierSyncRun::REFUSED_SHRINK, 7, 3], [$run->outcome, $run->seen, $run->skipped]);
+        $this->assertSame(10, $this->active(), 'nothing is deactivated');
+
+        // Nine valid of ten come back (90 %): the run goes on and writes them.
+        $this->catalogueOf(array_map(fn (int $n): PickupPoint => $this->pointOf((string) $n, $n === 10 ? ['name' => "bad\nname"] : []), range(1, 10)));
+        $run = $this->sync();
+
+        $this->assertSame([CourierSyncRun::PARTIAL, 9, 1], [$run->outcome, $run->seen, $run->skipped]);
+        $this->assertSame(9, $this->active());
+    }
+
+    public function test_the_limits_the_sync_checks_are_the_widths_of_the_real_columns(): void
+    {
+        if (! in_array(DB::getDriverName(), ['mysql', 'mariadb'], true)) {
+            $this->markTestSkipped('column widths are read from information_schema (MySQL / MariaDB)');
+        }
+
+        $widths = DB::table('information_schema.COLUMNS')->where('TABLE_SCHEMA', DB::getDatabaseName())->where('TABLE_NAME', 'shipping_pickup_points')
+            ->pluck('CHARACTER_MAXIMUM_LENGTH', 'COLUMN_NAME')->map(fn ($w): int => (int) $w)->all();
+
+        $expected = [
+            'external_ref' => PickupPointRepository::MAX_REFERENCE,
+            'external_id' => PickupPointRepository::MAX_EXTERNAL_ID,
+            'courier_type' => PickupPointRepository::MAX_COURIER_TYPE,
+            'name' => PickupPointRepository::MAX_NAME,
+            'settlement_name' => PickupPointRepository::MAX_SETTLEMENT,
+            'postcode' => PickupPointRepository::MAX_POSTCODE,
+            'address_line' => PickupPointRepository::MAX_ADDRESS,
+        ];
+
+        $actual = array_intersect_key($widths, $expected);
+        ksort($actual);
+        ksort($expected);
+
+        $this->assertSame($expected, $actual);
     }
 
     public function test_a_sync_announces_itself_only_when_it_changed_the_table(): void

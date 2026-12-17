@@ -5,7 +5,9 @@ namespace App\Couriers;
 use App\Couriers\Events\PickupPointsSynced;
 use App\Couriers\Settlements\SettlementLinker;
 use App\Couriers\Settlements\SettlementSyncer;
+use App\Rules\PlainText;
 use App\Services\ShippingProviderResolver;
+use App\Support\BgPostcodes;
 use DateTimeImmutable;
 use EasyCo\Shipping\Carrier\PickupPoint;
 use EasyCo\Shipping\Contracts\PickupPointRepository;
@@ -18,8 +20,10 @@ use Throwable;
  * The nightly points sync of ONE courier (courier-integration-design.md §3.4 steps 1-5):
  *
  *  1. fetch the whole list through the courier's PickupPointCatalogue (which can only reach the network through CourierHttp);
- *  2. validate: an item the catalogue could not build, a reference the table cannot hold (> 64 characters) or a repeated
- *     reference is skipped and COUNTED, and never stops the run;
+ *  2. validate: an item the catalogue could not build, a reference the table cannot hold (> 64 characters), a repeated
+ *     reference, a text with a control or bidi character, or any value wider than its
+ *     column (VAL-2c, PickupPointRepository::MAX_*) is skipped and COUNTED, and never stops the run. A postcode that is not a Bulgarian one, or is
+ *     wider than its column, does NOT skip the point (VAL-2c.1): the point is stored with no postcode, and how many were cleaned is in the log line;
  *  3. CIRCUIT BREAKER: fewer valid points than 80 % of the currently active count means the run is `refused_shrink`, nothing is
  *     changed and nothing deactivated (a truncated or empty answer must never empty the checkout). A first sync into an empty
  *     table has nothing to compare with and is allowed;
@@ -86,9 +90,14 @@ final class PickupPointSyncer
             $credentials = $this->settings->credentials($descriptor, tolerateUnreadable: true);
             $batch = $this->resolver->pickupPointCatalogue($carrierCode)->allPoints($credentials, self::COUNTRY);
 
-            [$valid, $skipped] = $this->validated($carrierCode, $batch->points);
+            [$valid, $skipped, $cleaned] = $this->validated($carrierCode, $batch->points);
             $counts['skipped'] = $batch->malformed + $skipped;
             $counts['seen'] = count($valid);
+
+            // VAL-2c.1: the run row has no column for it (and gets none): the count of points kept with their postcode removed is in the log line only.
+            if ($cleaned > 0) {
+                Log::info('Courier points kept without a bad postcode.', ['carrier' => $carrierCode, 'cleaned' => $cleaned]);
+            }
 
             $active = $this->points->activeCount($carrierCode);
 
@@ -141,32 +150,81 @@ final class PickupPointSyncer
 
     /**
      * @param  list<PickupPoint>  $points
-     * @return array{0: list<PickupPoint>, 1: int} the usable points and how many were left out
+     * @return array{0: list<PickupPoint>, 1: int, 2: int} the usable points, how many were left out, and how many were kept with their postcode removed
      */
     private function validated(string $carrierCode, array $points): array
     {
         $valid = [];
         $skipped = 0;
+        $cleaned = 0;
 
         foreach ($points as $point) {
-            if (! $point instanceof PickupPoint
-                || $point->carrierCode !== $carrierCode
-                || $point->countryCode !== self::COUNTRY
-                || strlen($point->reference) > 64
-                || isset($valid[$point->reference])
-                || mb_strlen($point->name) > 255
-                || mb_strlen($point->settlement) > 120
-                || mb_strlen($point->addressLine) > 255
-                || ($point->postcode !== null && mb_strlen($point->postcode) > 12)) {
+            if (! $point instanceof PickupPoint || isset($valid[$point->reference])) {
                 $skipped++;
 
                 continue;
             }
 
+            // VAL-2c.1: a postcode that is not a Bulgarian one, or is wider than its column, costs only the postcode: the point is kept with none (null).
+            // It counts as cleaned only when the point is then kept (every other check still skips it).
+            $dirty = $point->postcode !== null && ! $this->postcodeIsUsable($point->postcode);
+            $point = $dirty ? $this->withoutPostcode($point) : $point;
+
+            if (! $this->usable($point, $carrierCode)) {
+                $skipped++;
+
+                continue;
+            }
+
+            $cleaned += $dirty ? 1 : 0;
             $valid[$point->reference] = $point;
         }
 
-        return [array_values($valid), $skipped];
+        return [array_values($valid), $skipped, $cleaned];
+    }
+
+    /** The Bulgarian postcode rule (BgPostcodes) and the width of its column. */
+    private function postcodeIsUsable(string $postcode): bool
+    {
+        return BgPostcodes::isPostcode($postcode) && mb_strlen($postcode) <= PickupPointRepository::MAX_POSTCODE;
+    }
+
+    private function withoutPostcode(PickupPoint $point): PickupPoint
+    {
+        return new PickupPoint(
+            $point->carrierCode, $point->reference, $point->name, $point->countryCode, $point->settlement, $point->addressLine, $point->kind,
+            null, $point->latitude, $point->longitude, $point->courierType, $point->code, $point->externalId, $point->courierSettlementRef, $point->features,
+        );
+    }
+
+    /**
+     * VAL-2c: ONE point is checked before it is written, against the rules that own each value: plain text on every text the courier sent (PlainText) and the
+     * width of each column it goes to (PickupPointRepository::MAX_*). (A bad postcode is not checked here: validated() removes it first, VAL-2c.1.) A point that fails any is skipped and counted
+     * by the caller; nothing about it (no text, no value) is logged or kept.
+     */
+    private function usable(PickupPoint $point, string $carrierCode): bool
+    {
+        if ($point->carrierCode !== $carrierCode || $point->countryCode !== self::COUNTRY) {
+            return false;
+        }
+
+        $texts = [
+            [$point->reference, PickupPointRepository::MAX_REFERENCE],
+            [$point->name, PickupPointRepository::MAX_NAME],
+            [$point->settlement, PickupPointRepository::MAX_SETTLEMENT],
+            [$point->addressLine, PickupPointRepository::MAX_ADDRESS],
+            [$point->courierType, PickupPointRepository::MAX_COURIER_TYPE],
+            [$point->externalId, PickupPointRepository::MAX_EXTERNAL_ID],
+        ];
+
+        foreach ($texts as [$text, $max]) {
+            if ($text !== null && (mb_strlen($text) > $max || ! PlainText::passes($text))) {
+                return false;
+            }
+        }
+
+        // The reference is held to the column in BYTES as before (it is the courier's short code, ASCII in practice).
+        return strlen($point->reference) <= PickupPointRepository::MAX_REFERENCE;
     }
 
     /** @param array<string, int> $counts */

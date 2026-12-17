@@ -17,7 +17,8 @@ class TrackingLinksTest extends TestCase
 {
     private function fakePage(?string $url): void
     {
-        $this->app->bind(CarrierRegistration::trackingKey('boxnow'), static fn (): TrackingLink => new class($url) implements TrackingLink {
+        $this->app->bind(CarrierRegistration::trackingKey('boxnow'), static fn (): TrackingLink => new class($url) implements TrackingLink
+        {
             public function __construct(private readonly ?string $url) {}
 
             public function trackingUrl(string $number): ?string
@@ -67,11 +68,11 @@ class TrackingLinksTest extends TestCase
 
     public function test_the_courier_is_found_by_its_code_or_by_either_display_name_and_anything_else_has_no_link(): void
     {
-        $this->fakePage('https://track.example.test/{n}');
+        $this->fakePage('https://boxnow.bg/{n}');
         $links = app(TrackingLinks::class);
 
         foreach (['boxnow', 'BOX NOW', ' BOXNOW '] as $stored) {
-            $this->assertSame('https://track.example.test/ABC-1234', $links->url($stored, 'ABC-1234'), $stored);
+            $this->assertSame('https://boxnow.bg/ABC-1234', $links->url($stored, 'ABC-1234'), $stored);
         }
 
         $this->assertNull($links->url('Some Local Courier', 'ABC-1234'), 'not an integrated courier');
@@ -82,12 +83,32 @@ class TrackingLinksTest extends TestCase
 
     public function test_the_number_is_percent_encoded_by_the_courier_and_only_an_https_address_is_trusted(): void
     {
-        $this->fakePage('https://track.example.test/?n={n}');
-        $this->assertSame('https://track.example.test/?n=A%20B%2F1', app(TrackingLinks::class)->url('boxnow', 'A B/1'));
+        $this->fakePage('https://boxnow.bg/?n={n}');
+        $this->assertSame('https://boxnow.bg/?n=A%20B%2F1', app(TrackingLinks::class)->url('boxnow', 'A B/1'));
 
-        foreach (['http://track.example.test/{n}', 'javascript:alert(1)', '//track.example.test/{n}', 'https://track.example.test/{n} onmouseover=x', "https://track.example.test/\"x"] as $bad) {
+        foreach (['http://boxnow.bg/{n}', 'javascript:alert(1)', '//boxnow.bg/{n}', 'https://boxnow.bg/{n} onmouseover=x', 'https://boxnow.bg/"x'] as $bad) {
             $this->fakePage($bad);
             $this->assertNull(app(TrackingLinks::class)->url('boxnow', 'ABC-1234'), $bad);
         }
+    }
+
+    /** VAL-2c: a tracking page is printed only on a host the courier itself declares (its hosts() and the front of that site). */
+    public function test_a_page_on_a_host_the_courier_does_not_declare_gives_no_link(): void
+    {
+        foreach ([
+            'https://track.example.test/{n}' => 'a foreign host',
+            'https://boxnow.bg.evil.test/{n}' => 'a look-alike',
+            'https://evil-boxnow.bg/{n}' => 'a look-alike prefix',
+            'https://sub.boxnow.bg/{n}' => 'a subdomain nobody declared',
+            'https://user@boxnow.bg/{n}' => 'a user in the address',
+            'https://boxnow.bg:8443/{n}' => 'another port',
+            'https://www.speedy.bg/{n}' => 'another courier\'s host',
+        ] as $url => $why) {
+            $this->fakePage($url);
+            $this->assertNull(app(TrackingLinks::class)->url('boxnow', 'ABC-1234'), $why);
+        }
+
+        $this->fakePage('https://BoxNow.bg:443/x/{n}');
+        $this->assertSame('https://BoxNow.bg:443/x/ABC-1234', app(TrackingLinks::class)->url('boxnow', 'ABC-1234'), 'the declared host, in any case, on the https port');
     }
 }
