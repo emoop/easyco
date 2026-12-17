@@ -38,8 +38,11 @@ final class VoucherBlock
 
     public const STATE_REQUESTING_STALE = 'requesting_stale';
 
-    /** SEC-5d: the only keys of the block a module's panel receives: ids, the state, the closed facts of the create form and the PLACE the parcel goes to (no person's data). */
-    public const PANEL_KEYS = ['orderId', 'courier', 'courierName', 'state', 'attempt', 'showForm', 'sizes', 'collect', 'destination'];
+    /**
+     * SEC-5d: the only keys of the block a module's panel receives: ids, the state, the closed facts of the create form and the PLACE the parcel goes to (no person's data).
+     * VAL-2b (module_api 1.7): `parcelWeightGrams`, the order's own parcel weight (not personal data).
+     */
+    public const PANEL_KEYS = ['orderId', 'courier', 'courierName', 'state', 'attempt', 'showForm', 'sizes', 'collect', 'destination', 'parcelWeightGrams'];
 
     public function __construct(
         private readonly CourierDirectory $couriers,
@@ -125,6 +128,8 @@ final class VoucherBlock
             // module_api 1.3: what a module's panel may read: the order's id and a read-only destination (never a phone or an e-mail)
             'orderId' => $orderId,
             'destination' => $showForm ? $this->destination($orderId) : null,
+            // module_api 1.7: the order's parcel weight in grams, or null = the order has none (the module decides what to do; the core's "unknown weight" default is the core assembler's alone)
+            'parcelWeightGrams' => $showForm ? $this->orders->findById($orderId)?->parcelWeightGrams() : null,
             'courier' => $code,
             'courierName' => CourierDirectory::label($code),
             'state' => $state,

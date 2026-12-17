@@ -1,6 +1,6 @@
 # Module API
 
-*(MOD-1, extended in MOD-2 (1.1), MOD-4 (1.2), MOD-7a (1.3), MOD-7b (1.4), SEC-5d (1.5, the boundary: §8) and VAL-2a (1.6, the panel styling kit: §9); the design is `paid-modules-design.md` §1.3, §4.4. This file is generic: it names no module.)*
+*(MOD-1, extended in MOD-2 (1.1), MOD-4 (1.2), MOD-7a (1.3), MOD-7b (1.4), SEC-5d (1.5, the boundary: §8), VAL-2a (1.6, the panel styling kit: §9) and VAL-2b (1.7, the parcel weight in the panel: §10); the design is `paid-modules-design.md` §1.3, §4.4. This file is generic: it names no module.)*
 
 A **module** is a composer package of type `easyco-module` that plugs into the core through a manifest (`EasyCo\Modules\ModuleManifest`). This file lists **every class a module may rely on**. Anything not listed here is **private to the core**, whatever its visibility: it may change or disappear in any release, and a module that uses it has no claim.
 
@@ -11,7 +11,7 @@ The core states its module API version in `config/easyco.php`:
 | Key | Meaning |
 |---|---|
 | `version` | the core's own release (`1.0.0`) |
-| `module_api` | the version of **this file** (`1.6`) |
+| `module_api` | the version of **this file** (`1.7`) |
 
 A module's manifest says which range of `module_api` it works with (`requiresModuleApi()`: `^1.0`, `~1.2` or an exact `1.0`). At boot the core registers the module only when the range fits; otherwise the module is **incompatible** and nothing of it is registered (one log line; the «Модули» page, MOD-3, says why).
 
@@ -478,6 +478,7 @@ The view gets `$block` and `$courier`, and `$block` has **only** these keys (an 
 | `sizes` | the courier's size choices |
 | `collect` | `['kind' => 'cod'|'prepaid'|'unclear', 'minor' => ?int, 'currency' => ?string]` |
 | `destination` | for an office or a locker: `['kind' => 'pickup_point', 'name', 'code', 'address']` of the **place**; for a street-address order only `['kind' => 'address', 'name' => null, 'code' => null, 'address' => null]`; `null` while no form is shown |
+| `parcelWeightGrams` | *(1.7)* the order's parcel weight in grams, an `int`, or `null` when the order has none; read while the create form is shown, otherwise `null` |
 
 **Not** in it any more: the recipient's name and phone, the sender's profile, the shipment, its history, the reasons and the address of a person. A panel that needs a value of the order reads nothing of the person: it shows the destination and the amount; the core's own part of the block (printed beside the panel) shows the recipient to staff.
 
@@ -578,3 +579,18 @@ An information box, a warning, and a link that looks like a button:
 ### 9.2 Compatibility of 1.6
 
 A module that asks for `^1.0`–`^1.5` still loads on 1.6. A module that uses the kit asks for `^1.6`: on an older core the classes do nothing (the panel is plain, as in 1.5). The class narrowing in §9.1 applies to every module from the moment the core is 1.6.
+
+## 10. Additions of 1.7 (VAL-2b: the parcel weight in the panel)
+
+A **minor** addition. A module's panel (X3) could not show the order's weight, so a courier's panel could not offer it or ask for it when it is missing. `$block` now has one more key, in the allow-list of §8.5:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `parcelWeightGrams` | `?int` | the order's parcel weight in **grams** (`Order::parcelWeightGrams()`, the value the core's own assembler reads), or `null` |
+
+- `null` means **the order has no weight**. The core does not fill it with a default: its own assembler uses 1000 g for an unknown weight, and that default is the core assembler's alone. A module decides for itself what to do: show an empty field and ask for the weight, or refuse. The weight a person types is a value of the module's own panel (`voucherInput.*`), checked by the module and, as before, by the core on what the module returns.
+- It is not personal data. Like `destination`, it is filled only while the create form is shown (`showForm`); otherwise it is `null`.
+
+### 10.1 Compatibility of 1.7
+
+A module that asks for `^1.0`–`^1.6` still loads on 1.7 and does not see a difference: a view that does not read the key is unaffected. A module whose panel reads `parcelWeightGrams` asks for `^1.7`; on an older core the key is absent, so read it as `$block['parcelWeightGrams'] ?? null`.
