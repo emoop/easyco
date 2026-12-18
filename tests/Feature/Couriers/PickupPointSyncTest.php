@@ -345,7 +345,7 @@ class PickupPointSyncTest extends TestCase
     /** @return array<string, array{string}> */
     public static function badPostcodes(): array
     {
-        return ['five digits' => ['12345'], 'letters' => ['SW1A'], 'three digits' => ['100'], 'wider than its column' => ['1000000000000'], 'a space inside' => ['10 00'], 'a script' => ['<b>1</b>']];
+        return ['five digits' => ['12345'], 'letters' => ['SW1A'], 'three digits' => ['100'], 'wider than its column' => ['1000000000000'], 'a hyphen inside' => ['10-00'], 'a script' => ['<b>1</b>']];
     }
 
     #[DataProvider('badPostcodes')]
@@ -536,5 +536,18 @@ class PickupPointSyncTest extends TestCase
         foreach ($events as $event) {
             $this->assertStringNotContainsString('boxnow', (string) $event->command, 'one entry for all enabled couriers; a disabled one is simply not queued by it');
         }
+    }
+
+    public function test_a_postcode_with_a_space_is_kept_in_its_normal_form(): void
+    {
+        $this->enableBoxNow();
+        $this->catalogueOf([$this->pointOf('G1'), $this->pointOf('S1', ['postcode' => ' 1 000 '])]);
+        Log::spy();
+
+        $run = $this->sync();
+
+        $this->assertSame(CourierSyncRun::OK, $run->outcome);
+        $this->assertSame('1000', DB::table('shipping_pickup_points')->where('external_ref', 'S1')->value('postcode'), 'VAL-3b: the one rule, so «1 000» is «1000»');
+        Log::shouldNotHaveReceived('info', fn (string $message): bool => $message === 'Courier points kept without a bad postcode.');
     }
 }

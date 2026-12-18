@@ -6,8 +6,8 @@ use App\Couriers\Events\PickupPointsSynced;
 use App\Couriers\Settlements\SettlementLinker;
 use App\Couriers\Settlements\SettlementSyncer;
 use App\Rules\PlainText;
+use App\Services\PostalCodes;
 use App\Services\ShippingProviderResolver;
-use App\Support\BgPostcodes;
 use DateTimeImmutable;
 use EasyCo\Shipping\Carrier\PickupPoint;
 use EasyCo\Shipping\Contracts\PickupPointRepository;
@@ -22,7 +22,7 @@ use Throwable;
  *  1. fetch the whole list through the courier's PickupPointCatalogue (which can only reach the network through CourierHttp);
  *  2. validate: an item the catalogue could not build, a reference the table cannot hold (> 64 characters), a repeated
  *     reference, a text with a control or bidi character, or any value wider than its
- *     column (VAL-2c, PickupPointRepository::MAX_*) is skipped and COUNTED, and never stops the run. A postcode that is not a Bulgarian one, or is
+ *     column (VAL-2c, PickupPointRepository::MAX_*) is skipped and COUNTED, and never stops the run. A postcode that is not one of the point's country (PostalCodes, VAL-3b), or is
  *     wider than its column, does NOT skip the point (VAL-2c.1): the point is stored with no postcode, and how many were cleaned is in the log line;
  *  3. CIRCUIT BREAKER: fewer valid points than 80 % of the currently active count means the run is `refused_shrink`, nothing is
  *     changed and nothing deactivated (a truncated or empty answer must never empty the checkout). A first sync into an empty
@@ -165,10 +165,11 @@ final class PickupPointSyncer
                 continue;
             }
 
-            // VAL-2c.1: a postcode that is not a Bulgarian one, or is wider than its column, costs only the postcode: the point is kept with none (null).
-            // It counts as cleaned only when the point is then kept (every other check still skips it).
-            $dirty = $point->postcode !== null && ! $this->postcodeIsUsable($point->postcode);
-            $point = $dirty ? $this->withoutPostcode($point) : $point;
+            // VAL-2c.1: a postcode that is not one of the point's country (PostalCodes, the one rule: VAL-3b), or is wider than its column, costs only the postcode: the point is kept
+            // with none (null). A good one is kept in its normal form. It counts as cleaned only when the point is then kept (every other check still skips it).
+            $postcode = $point->postcode === null ? null : $this->usablePostcode($point->postcode, $point->countryCode);
+            $dirty = $point->postcode !== null && $postcode === null;
+            $point = $point->postcode === null || $postcode === $point->postcode ? $point : $this->withPostcode($point, $postcode);
 
             if (! $this->usable($point, $carrierCode)) {
                 $skipped++;
@@ -183,17 +184,19 @@ final class PickupPointSyncer
         return [array_values($valid), $skipped, $cleaned];
     }
 
-    /** The Bulgarian postcode rule (BgPostcodes) and the width of its column. */
-    private function postcodeIsUsable(string $postcode): bool
+    /** The postcode in its normal form when it is one of the point's country (PostalCodes) and fits its column; null otherwise. */
+    private function usablePostcode(string $postcode, ?string $country): ?string
     {
-        return BgPostcodes::isPostcode($postcode) && mb_strlen($postcode) <= PickupPointRepository::MAX_POSTCODE;
+        $parsed = PostalCodes::parse($postcode, $country);
+
+        return $parsed !== null && mb_strlen($parsed->value()) <= PickupPointRepository::MAX_POSTCODE ? $parsed->value() : null;
     }
 
-    private function withoutPostcode(PickupPoint $point): PickupPoint
+    private function withPostcode(PickupPoint $point, ?string $postcode): PickupPoint
     {
         return new PickupPoint(
             $point->carrierCode, $point->reference, $point->name, $point->countryCode, $point->settlement, $point->addressLine, $point->kind,
-            null, $point->latitude, $point->longitude, $point->courierType, $point->code, $point->externalId, $point->courierSettlementRef, $point->features,
+            $postcode, $point->latitude, $point->longitude, $point->courierType, $point->code, $point->externalId, $point->courierSettlementRef, $point->features,
         );
     }
 

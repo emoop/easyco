@@ -8,7 +8,9 @@ use App\Rules\PlainMultilineText;
 use App\Rules\PlainText;
 use App\Rules\ValidEmailAddress;
 use App\Rules\ValidPhone;
+use App\Rules\ValidPostalCode;
 use App\Services\PhoneNumbers;
+use App\Services\PostalCodes;
 use App\Services\CheckoutInput;
 use App\Services\CheckoutOrchestrator;
 use App\Services\CheckoutResult;
@@ -159,6 +161,22 @@ class CheckoutController extends Controller
             if ($saved !== null && $saved->accountId() === (string) $account->getAuthIdentifier() && $saved->deliveryType() === AddressDeliveryType::STREET_ADDRESS && trim((string) $saved->postalCode()) === '') {
                 throw ValidationException::withMessages(['postal_code' => [__('storefront.checkout_postal_code_required')]]);
             }
+
+            // VAL-3b: the saved address is judged by the SAME rule as a typed one (an address saved before the rule, or one whose country was never set, may not pass any more). A field
+            // refusal on `postal_code` that asks for the address to be corrected; nothing is written, and nothing is changed in the address book.
+            if ($saved !== null && $saved->accountId() === (string) $account->getAuthIdentifier() && $saved->deliveryType() === AddressDeliveryType::STREET_ADDRESS
+                && ! PostalCodes::isValid((string) $saved->postalCode(), $saved->country())) {
+                throw ValidationException::withMessages(['postal_code' => [__('storefront.checkout_saved_postal_code_invalid')]]);
+            }
+        }
+
+        // VAL-3b: a typed postcode is kept in its one normal form («1 000» is «1000», «sw1a 1aa» is «SW1A 1AA»); the rule has just judged it against the delivery country.
+        if (isset($validated['postal_code']) && trim((string) $validated['postal_code']) !== '') {
+            $validated['postal_code'] = PostalCodes::normalised($validated['postal_code'], $validated['country'] ?? null);
+        }
+
+        if (isset($validated['invoice']['postal_code']) && trim((string) $validated['invoice']['postal_code']) !== '') {
+            $validated['invoice']['postal_code'] = PostalCodes::normalised($validated['invoice']['postal_code'], $validated['invoice']['country'] ?? null);
         }
 
         // Stored as E.164 (stage PH-1): ValidPhone has just judged the number against the delivery country (the saved address's own with `address_id`).
@@ -442,7 +460,7 @@ class CheckoutController extends Controller
             'invoice.representative' => ['nullable', 'string', 'max:255', new PlainText()],
             'invoice.country' => ['required_with:invoice', 'string', new KnownCountryCode('delivery.country.invalid')],
             'invoice.city' => ['required_with:invoice', 'string', 'max:128', new PlainText()],
-            'invoice.postal_code' => ['required_with:invoice', 'string', 'max:32', new PlainText()],
+            'invoice.postal_code' => ['required_with:invoice', 'string', 'max:32', new PlainText(), new ValidPostalCode('invoice.country')],
             'invoice.address_line_1' => ['required_with:invoice', 'string', 'max:255', new PlainText()],
             'invoice.address_line_2' => ['nullable', 'string', 'max:255', new PlainText()],
             'invoice.email' => ['nullable', 'string', new ValidEmailAddress()],

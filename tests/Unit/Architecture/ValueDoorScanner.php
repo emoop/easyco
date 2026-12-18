@@ -144,6 +144,46 @@ final class ValueDoorScanner
         return $hits;
     }
 
+    /**
+     * POSTCODE: a `preg_*` call whose pattern is four digits (`\d{4}`, `\d{4,6}`, `[0-9]{4}`) in a statement that names a postcode (`postcode`, `postal`, `zip`); a `preg_replace` that strips
+     * whitespace (`\s`, `\p{Z}`) in such a statement (a second normaliser); `BgPostcodes::isPostcode(` (the BG pattern's owner is asked by `PostalCodes` only); `new PostalCode(` and
+     * `PostalCode::fromVerifiedParts(` (the one builder is `PostalCodes::parse`).
+     *
+     * @return list<array{line: int, what: string}>
+     */
+    public static function postalCode(string $source): array
+    {
+        $t = self::tokens($source);
+        $hits = [];
+
+        foreach ($t as $i => $token) {
+            if ($token->id === T_STRING && preg_match('/^preg_(match|match_all|replace|replace_callback|split)$/i', $token->text) === 1 && ($t[$i + 1]->text ?? '') === '(' && ! in_array($t[$i - 1]->text ?? '', ['->', '::'], true)) {
+                $first = $t[$i + 2] ?? null;
+                $names = $first !== null && $first->id === T_CONSTANT_ENCAPSED_STRING && preg_match('/postcode|postal|zip/i', self::statement($t, $i)) === 1;
+
+                if ($names && preg_match('/\\\\d\{4[,}]|\[0-9\]\{4[,}]/', $first->text) === 1) {
+                    $hits[] = ['line' => $token->line, 'what' => 'a postcode pattern'];
+                } elseif ($names && strtolower($token->text) === 'preg_replace' && preg_match('/\\\\s|\\\\p\{Z\}/', $first->text) === 1) {
+                    $hits[] = ['line' => $token->line, 'what' => 'a postcode normaliser'];
+                }
+            }
+
+            if ($token->id === T_STRING && $token->text === 'BgPostcodes' && ($t[$i + 1]->text ?? '') === '::' && ($t[$i + 2]->text ?? '') === 'isPostcode' && ($t[$i + 3]->text ?? '') === '(') {
+                $hits[] = ['line' => $token->line, 'what' => 'BgPostcodes::isPostcode('];
+            }
+
+            if ($token->id === T_NEW && ($t[$i + 1]->text ?? '') === 'PostalCode' && ($t[$i + 2]->text ?? '') === '(') {
+                $hits[] = ['line' => $token->line, 'what' => 'new PostalCode('];
+            }
+
+            if ($token->id === T_STRING && $token->text === 'PostalCode' && ($t[$i + 1]->text ?? '') === '::' && ($t[$i + 2]->text ?? '') === 'fromVerifiedParts') {
+                $hits[] = ['line' => $token->line, 'what' => 'PostalCode::fromVerifiedParts('];
+            }
+        }
+
+        return $hits;
+    }
+
     /** The text of the arguments of the call whose opening bracket is `$open`. */
     private static function arguments(array $t, int $open): string
     {

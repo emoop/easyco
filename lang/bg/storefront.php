@@ -178,6 +178,9 @@ return [
     // COUR-2a.5: the postcode is REQUIRED for a delivery to an address (the name alone does not tell same-named villages apart)
     'checkout_postal_code_required' => 'Въведете пощенски код.',
     'checkout_postal_code_invalid' => 'Пощенският код трябва да е от 4 цифри.',
+    'postal_code_invalid' => 'Пощенският код не е валиден. Използвайте до 12 знака: букви, цифри, интервал или тире.',
+    'postal_code_needs_country' => 'Първо изберете държавата: пощенският код се проверява по правилата на тази държава.',
+    'checkout_saved_postal_code_invalid' => 'Пощенският код на избрания адрес не е валиден. Поправете адреса в профила си и опитайте отново.',
     'checkout_address_1' => 'Улица и номер',
     'checkout_address_2' => 'Блок, вход, етаж (по желание)',
     'checkout_region' => 'Област',

@@ -21,7 +21,7 @@ class PackageBoundaryTest extends TestCase
      * - Shipping: the carrier adapters are plugins of Shipping; they talk to it through its Carrier and Contracts ports.
      * - Inventory: Cart reads stock through StockLevelRepository: allowed, to be reviewed.
      * - Shipping: Shipments names the ONE tracking-number rule (a pure value class, like Pricing's Money), so the aggregate and the courier answers cannot disagree on what a number is (SEC-5d).
-     * - Values: the shared value objects (VAL-3, validation-architecture.md §3.1). Account, Staff, Order and the BOX NOW adapter name EmailAddress, the one email rule; nothing else of Values is named by a package.
+     * - Values: the shared value objects (VAL-3, validation-architecture.md §3.1). Account, Staff, Order and the BOX NOW adapter name EmailAddress, the one email rule; Shipping names PostalCode (VAL-3b: the zone matcher compares postcodes in its compact form); nothing else of Values is named by a package.
      */
     private const ALLOWED = [
         'Account' => ['Values' => ['EmailAddress']],
@@ -35,6 +35,7 @@ class PackageBoundaryTest extends TestCase
         'CourierSpeedy' => ['Shipping' => null],
         'Cart' => ['Inventory' => ['Contracts\\StockLevelRepository']],
         'Shipments' => ['Shipping' => ['Carrier\\TrackingNumber']],
+        'Shipping' => ['Values' => ['PostalCode']],
     ];
 
     /** Folders (anywhere under src/) where a package may use the framework, and files named Laravel*: the adapters of the package to Laravel. */

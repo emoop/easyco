@@ -20,6 +20,7 @@ use App\Services\OrderEventRecorder;
 use App\Services\OrderTrackingRecorder;
 use App\Services\PaymentReceiptReader;
 use App\Services\PendingPaymentReissuer;
+use App\Services\PostalCodes;
 use App\Services\PriceDisplayFormatter;
 use App\Services\QuoteDestination;
 use App\Services\ShippingQuoteService;
@@ -275,6 +276,7 @@ final class OrderDeliveryChanger
         }
 
         $read = $this->orders->findById($orderId) ?? throw new InvalidArgumentException('OrderDeliveryChanger: the order does not exist.');
+        $this->assertPostalCode($read, $request);
 
         // The refusals that need no price come first, so a locked or stale order is told that and not "no method".
         $this->assertChangeable($read, $expectedRevision);
@@ -283,6 +285,24 @@ final class OrderDeliveryChanger
         DB::transaction(function () use ($orderId, $expectedRevision, $expectedShippingMinor, $request, $occurredAt, $plan): void {
             $this->apply($orderId, $expectedRevision, $expectedShippingMinor, $request, $occurredAt, $plan);
         });
+    }
+
+    /**
+     * VAL-3b: the postcode of a delivery to an address is judged by the one rule (PostalCodes::parse, in the request's country), whatever the caller: the dialog checks it as a field,
+     * this is the door. A blank one passes (it was never required here), and so does the order's OWN postcode left as it is: an old order is not refused for what it already holds.
+     * The postcode that is stored is the normal form.
+     */
+    private function assertPostalCode(Order $order, DeliveryChangeRequest $request): void
+    {
+        $postcode = $request->isPickup() ? null : $this->blank($request->postalCode);
+
+        if ($postcode === null || $postcode === $order->postalCode()) {
+            return;
+        }
+
+        if (! PostalCodes::isValid($postcode, $request->country)) {
+            throw new InvalidArgumentException('OrderDeliveryChanger: the postal code is not valid for the country.');
+        }
     }
 
     private function assertOverrideAllowed(DeliveryChangeRequest $request, bool $mayOverridePrice): void
@@ -481,7 +501,7 @@ final class OrderDeliveryChanger
     {
         return $this->blank($request->country) !== $order->country()
             || $this->blank($request->settlement) !== self::currentSettlement($order)
-            || (! $request->isPickup() && $this->blank($request->postalCode) !== $order->postalCode());
+            || (! $request->isPickup() && $this->postcodeOf($request) !== $order->postalCode());
     }
 
     /**
@@ -499,7 +519,7 @@ final class OrderDeliveryChanger
                 OrderDeliveryType::STREET_ADDRESS, ...$recipient,
                 country: $this->blank($request->country),
                 city: $settlement,
-                postalCode: $this->blank($request->postalCode),
+                postalCode: $this->postcodeOf($request),
                 addressLine1: $this->blank($request->addressLine1),
                 addressLine2: $this->blank($request->addressLine2),
                 // Open question 13: the integration code when the method's courier is an installed one, else none.
@@ -642,6 +662,14 @@ final class OrderDeliveryChanger
         }
 
         return implode("\n", $lines);
+    }
+
+    /** The request's postcode in its stored (normal) form, or null when blank. */
+    private function postcodeOf(DeliveryChangeRequest $request): ?string
+    {
+        $postcode = $this->blank($request->postalCode);
+
+        return $postcode === null ? null : PostalCodes::normalised($postcode, $request->country);
     }
 
     private function blank(?string $value): ?string

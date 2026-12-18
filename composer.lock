@@ -1770,9 +1770,10 @@
             "dist": {
                 "type": "path",
                 "url": "packages/EasyCo/Shipping",
-                "reference": "3576ba47c619340083553f4634f8724dc863aa03"
+                "reference": "43f13a83a9aa397284627e868e04862664ebed3c"
             },
             "require": {
+                "easyco/values": "@dev",
                 "ext-intl": "*",
                 "ext-mbstring": "*",
                 "php": "^8.3"

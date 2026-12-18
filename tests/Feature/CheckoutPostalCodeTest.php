@@ -16,7 +16,7 @@ use Tests\TestCase;
 /**
  * COUR-2a.5: the postcode is REQUIRED for a delivery to an address (Bulgaria has many villages and small towns with the same name in different regions:
  * the name alone cannot identify the place, the postcode with the region does), checked on the SERVER. Bulgaria's format is four digits; for any other
- * country a non-empty value is enough (no format is invented). An office or a locker is not asked for it: its postcode comes from the point's own place.
+ * country: 1 to 12 letters, digits, spaces or hyphens (VAL-3b: one rule, `PostalCodes`; no per-country table). An office or a locker is not asked for it: its postcode comes from the point's own place.
  * Everything through POST /api/checkout.
  */
 class CheckoutPostalCodeTest extends TestCase
@@ -65,7 +65,7 @@ class CheckoutPostalCodeTest extends TestCase
 
     public function test_bulgaria_takes_four_digits_and_nothing_else(): void
     {
-        foreach (['123', '12345', 'ABCD', '10 00', '1000a'] as $bad) {
+        foreach (['123', '12345', 'ABCD', '1000a', '10-00'] as $bad) {
             $response = $this->checkout($this->streetFields('BG', ['postal_code' => $bad]))->assertStatus(422)->assertJsonValidationErrors('postal_code');
 
             $this->assertSame(__('storefront.checkout_postal_code_invalid'), $response->json('errors.postal_code.0'), "postcode {$bad}");
@@ -75,7 +75,7 @@ class CheckoutPostalCodeTest extends TestCase
         $this->checkout($this->streetFields('BG', ['postal_code' => '6450']))->assertStatus(201);
     }
 
-    public function test_another_country_needs_a_non_empty_postcode_and_no_format_is_invented(): void
+    public function test_another_country_needs_a_postcode_of_the_one_general_shape_and_no_country_table_is_invented(): void
     {
         $this->checkout($this->withoutPostcode('DE'))->assertStatus(422)->assertJsonValidationErrors('postal_code');
 
@@ -127,5 +127,59 @@ class CheckoutPostalCodeTest extends TestCase
 
         $this->postJson('/api/checkout', $this->regionPayload($this->regionCart(), [], ['address_id' => (string) $address->id()]))
             ->assertStatus(404)->assertJsonMissingValidationErrors('postal_code');
+    }
+
+    // ---- VAL-3b: the one rule on every path -----------------------------------------------------------------------------------------------------
+
+    public function test_a_typed_postcode_is_kept_in_its_one_normal_form(): void
+    {
+        $this->checkout($this->streetFields('BG', ['postal_code' => ' 1 000 ']))->assertStatus(201);
+        $this->checkout($this->streetFields('DE', ['postal_code' => ' sw1a   1aa ']))->assertStatus(201);
+
+        $this->assertSame(['1000', 'SW1A 1AA'], DB::table('orders')->orderBy('id')->pluck('postal_code')->all());
+    }
+
+    public function test_another_country_refuses_a_value_that_is_too_long_or_not_a_postcode(): void
+    {
+        foreach (['1234567890123', '<b>1</b>', '10115;', '---', 'A'.str_repeat('1', 12)] as $bad) {
+            $response = $this->checkout($this->streetFields('DE', ['postal_code' => $bad]))->assertStatus(422)->assertJsonValidationErrors('postal_code');
+
+            $this->assertSame(__('storefront.postal_code_invalid'), $response->json('errors.postal_code.0'), "postcode {$bad}");
+        }
+
+        $this->assertSame(0, DB::table('orders')->count());
+    }
+
+    public function test_a_saved_address_whose_postcode_no_longer_passes_is_a_field_refusal_and_the_address_is_left_alone(): void
+    {
+        $account = Account::register(\EasyCo\Values\EmailAddress::from('saved@example.com'), 'hashed-password');
+        app(AccountRepository::class)->save($account);
+        $this->actingAs(AccountModel::findOrFail($account->id()), 'customer');
+
+        $bad = Address::create(AddressDeliveryType::STREET_ADDRESS, 'Ana', 'Testov', '+359888111222', (string) $account->id(), 'BG', 'Sofia', '12345', 'V 1');
+        $good = Address::create(AddressDeliveryType::STREET_ADDRESS, 'Ana', 'Testov', '+359888111222', (string) $account->id(), 'BG', 'Sofia', '1000', 'V 2');
+        app(AddressRepository::class)->save($bad);
+        app(AddressRepository::class)->save($good);
+
+        $response = $this->postJson('/api/checkout', $this->regionPayload($this->regionCart(), [], ['address_id' => (string) $bad->id()]))
+            ->assertStatus(422)->assertJsonValidationErrors('postal_code');
+
+        $this->assertSame(__('storefront.checkout_saved_postal_code_invalid'), $response->json('errors.postal_code.0'));
+        $this->assertSame(0, DB::table('orders')->count());
+        $this->assertSame('12345', DB::table('addresses')->where('id', $bad->id())->value('postal_code'), 'the address book is not rewritten');
+
+        $this->postJson('/api/checkout', $this->regionPayload($this->regionCart(), [], ['address_id' => (string) $good->id()]))->assertStatus(201);
+    }
+
+    public function test_the_invoice_address_postcode_is_judged_in_the_invoice_country(): void
+    {
+        $invoice = fn (array $o = []): array => ['invoice' => array_merge([
+            'recipient_type' => 'individual', 'legal_name' => 'Ivan Ivanov', 'country' => 'BG', 'city' => 'Sofia', 'postal_code' => '1000', 'address_line_1' => '1 Main St',
+        ], $o)];
+
+        $this->checkout($this->streetFields('BG'), $invoice(['postal_code' => '12345']))->assertStatus(422)->assertJsonValidationErrors('invoice.postal_code');
+        $this->checkout($this->streetFields('BG'), $invoice(['country' => 'DE', 'postal_code' => '12345']))->assertStatus(201);
+        $this->assertSame(0, DB::table('orders')->where('postal_code', '12345')->count(), 'the delivery postcode is its own');
+        $this->assertSame('12345', DB::table('order_invoice_details')->value('postal_code'));
     }
 }

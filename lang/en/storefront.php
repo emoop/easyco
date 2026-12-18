@@ -178,6 +178,9 @@ return [
     // COUR-2a.5: the postcode is REQUIRED for a delivery to an address (the name alone does not tell same-named villages apart)
     'checkout_postal_code_required' => 'Enter your postal code.',
     'checkout_postal_code_invalid' => 'The postal code must be 4 digits.',
+    'postal_code_invalid' => 'The postal code is not valid. Use up to 12 characters: letters, digits, a space or a hyphen.',
+    'postal_code_needs_country' => 'Choose the country first: the postal code is checked by the rules of that country.',
+    'checkout_saved_postal_code_invalid' => 'The postal code of the selected address is not valid. Correct the address in your profile and try again.',
     'checkout_address_1' => 'Street and number',
     'checkout_address_2' => 'Building, entrance, floor (optional)',
     'checkout_region' => 'Region',
