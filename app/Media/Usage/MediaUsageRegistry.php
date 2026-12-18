@@ -19,8 +19,24 @@ final class MediaUsageRegistry
     /** @var list<MediaUsageProvider>|null */
     private ?array $providers = null;
 
+    /** @var list<class-string<MediaUsageProvider>>|null the classes of the built-in providers (SEC-5f: a provider of any other class came from the hook) */
+    private ?array $builtInClasses = null;
+
     /** @var array<string, true> */
     private static array $logged = [];
+
+    /**
+     * The providers this application ships, before the hook ran. One new instance per call; the list is the ONE place the built-in providers are named.
+     *
+     * @return list<MediaUsageProvider>
+     */
+    public function builtInProviders(): array
+    {
+        // the two providers that look into HTML blocks share ONE read of the blocks
+        $blocks = new HtmlBlockRows;
+
+        return [new ProductPhotos, new VariationPhotos, new BrandLogo, new CategoryPictures, new AttributeValuePictures, new SeasonPictures, new CollectionPictures, new HtmlBlockPictures($blocks), new HtmlBlockBody($blocks), new HtmlBlockBackgrounds($blocks), new HtmlBlockCards($blocks), new DesignZones, new SiteIconUsage, new SiteLogoUsage];
+    }
 
     /** @return list<MediaUsageProvider> */
     public function providers(): array
@@ -29,9 +45,8 @@ final class MediaUsageRegistry
             return $this->providers;
         }
 
-        // the two providers that look into HTML blocks share ONE read of the blocks
-        $blocks = new HtmlBlockRows;
-        $builtIn = [new ProductPhotos, new VariationPhotos, new BrandLogo, new CategoryPictures, new AttributeValuePictures, new SeasonPictures, new CollectionPictures, new HtmlBlockPictures($blocks), new HtmlBlockBody($blocks), new HtmlBlockBackgrounds($blocks), new HtmlBlockCards($blocks), new DesignZones, new SiteIconUsage, new SiteLogoUsage];
+        $builtIn = $this->builtInProviders();
+        $this->builtInClasses = array_map(static fn (MediaUsageProvider $provider): string => $provider::class, $builtIn);
         $filtered = Hook::apply(self::HOOK, $builtIn);
         $valid = [];
 
@@ -79,6 +94,27 @@ final class MediaUsageRegistry
         }
 
         return $usages;
+    }
+
+    /**
+     * SEC-5f: every use of one picture with where it came from: `builtIn` is true only for a provider of exactly one of this application's own classes. A provider
+     * added through the hook is never built-in, whatever `kind` it gives its uses (MediaRights maps those to the content permission).
+     *
+     * @return list<array{usage: MediaUsage, builtIn: bool}>
+     */
+    public function usagesWithOrigin(int $id): array
+    {
+        $found = [];
+
+        foreach ($this->providers() as $provider) {
+            $builtIn = in_array($provider::class, $this->builtInClasses ?? [], true);
+
+            foreach ($provider->usagesOf($id) as $usage) {
+                $found[] = ['usage' => $usage, 'builtIn' => $builtIn];
+            }
+        }
+
+        return $found;
     }
 
     /** Narrows the query to the pictures NO provider uses. */

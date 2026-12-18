@@ -173,7 +173,7 @@ class ListMedia extends ListRecords
             ->label(__('media.library.delete.all'))
             ->icon('heroicon-o-trash')
             ->color('danger')
-            ->authorize(fn (): bool => MediaResource::staffMayUse())
+            ->authorize(fn (): bool => MediaResource::staffMayUse() && \App\Media\MediaRights::mayDeleteUnused())
             ->disabled(fn (): bool => ! $this->filterIsUnused())
             ->tooltip(fn (): ?string => $this->filterIsUnused() ? null : __('media.library.delete.all_disabled'))
             ->modalHeading(__('media.library.delete.all_heading'))
@@ -189,7 +189,7 @@ class ListMedia extends ListRecords
                 return [TextInput::make('confirm')->label(__('media.library.delete.all_confirm', ['count' => $count]))->required()->autocomplete(false)];
             })
             ->action(function (array $data): void {
-                abort_unless(MediaResource::staffMayUse(), 403);
+                abort_unless(MediaResource::staffMayUse() && \App\Media\MediaRights::mayDeleteUnused(), 403);
                 abort_unless($this->filterIsUnused(), 403);
 
                 [$count] = $this->matchNow();
