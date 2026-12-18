@@ -403,16 +403,14 @@ final class FieldKinds
             return '';
         }
 
-        $failed = false;
-        // a design phone is the shop's own contact number: without a country in the spec, a national number is read in the STORE's country (ValidPhone refuses one with none)
-        ValidPhone::forCountry(isset($spec['country']) ? (string) $spec['country'] : app(StoreCountry::class)->currentOrNull())->validate($path, $value, static function () use (&$failed) {
-            $failed = true;
+        // a design phone is the shop's own contact number: a national number with no country in the spec is read in the STORE's country. That country is a settings read, so it is
+        // asked only when the number turns out to be national (ValidPhone says so with `phone_needs_country`): an international number, the usual one, costs no query.
+        $country = isset($spec['country']) ? (string) $spec['country'] : null;
+        $failed = self::phoneFails($value, $path, $country, $needsCountry);
 
-            return new class
-            {
-                public function translate(): void {}
-            };
-        });
+        if ($failed && $needsCountry && $country === null) {
+            $failed = self::phoneFails($value, $path, app(StoreCountry::class)->currentOrNull(), $needsCountry);
+        }
 
         if ($failed || mb_strlen($value) > 32) {
             $fail($path, 'bad_phone', []);
@@ -421,6 +419,25 @@ final class FieldKinds
         }
 
         return $value;
+    }
+
+    /** Does ValidPhone refuse `$value` read in `$country`? `$needsCountry` is set when the only reason is that a national number has no country. */
+    private static function phoneFails(string $value, string $path, ?string $country, ?bool &$needsCountry): bool
+    {
+        $failed = false;
+        $needsCountry = false;
+
+        ValidPhone::forCountry($country)->validate($path, $value, static function (string $message) use (&$failed, &$needsCountry) {
+            $failed = true;
+            $needsCountry = $message === 'checkout.phone_needs_country';
+
+            return new class
+            {
+                public function translate(): void {}
+            };
+        });
+
+        return $failed;
     }
 
     /** The code of an attribute (a stable slug, never its label): `^[a-z][a-z0-9_-]{0,63}$`; whether it exists and is filterable is checked later. @param  callable(string, string, array<string, mixed>=): void  $fail */

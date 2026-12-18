@@ -7,6 +7,7 @@ use App\Filament\Resources\OrderResource;
 use App\Models\OrderBlockModel;
 use App\Services\OrderBlockService;
 use App\Services\OrderMatchReader;
+use App\Services\PhoneKeys;
 use EasyCo\Order\Persistence\Eloquent\OrderModel;
 use EasyCo\Staff\Enums\Permission;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -227,7 +228,7 @@ class OrderMatchesCardTest extends TestCase
     {
         $this->order(['phone' => '0888 444 111']);
         $mine = $this->order(['phone' => '0888 444 111']);
-        app(OrderBlockService::class)->block(OrderBlockType::PHONE, '0888 444 111', 30);
+        app(OrderBlockService::class)->block(OrderBlockType::PHONE, '0888 444 111', 30, country: 'BG');
         $this->actingAsStaff('Administrator');
 
         $card = $this->card($mine);
@@ -258,7 +259,7 @@ class OrderMatchesCardTest extends TestCase
         // The phone of THIS order is blocked, but nobody else shares it: the only match is the name (weak).
         $this->order(['first' => 'Same', 'last' => 'Name']);
         $mine = $this->order(['first' => 'Same', 'last' => 'Name', 'phone' => '0888 202 202']);
-        app(OrderBlockService::class)->block(OrderBlockType::PHONE, '0888 202 202', 30);
+        app(OrderBlockService::class)->block(OrderBlockType::PHONE, '0888 202 202', 30, country: 'BG');
         app(OrderBlockService::class)->block(OrderBlockType::EMAIL, "person{$this->lastN()}@example.com", 30);
         $this->actingAsStaff('Administrator');
 
@@ -273,7 +274,7 @@ class OrderMatchesCardTest extends TestCase
     {
         $this->order(['phone' => '0888 303 303']);
         $mine = $this->order(['phone' => '0888 303 303']);
-        $expired = OrderBlockModel::query()->create(['type' => 'phone', 'value_key' => '888303303', 'value_display' => '0888 303 303', 'expires_at' => now()->subDay()]);
+        $expired = OrderBlockModel::query()->create(['type' => 'phone', 'value_key' => PhoneKeys::for('0888 303 303', 'BG'), 'value_display' => '0888 303 303', 'expires_at' => now()->subDay()]);
         $this->actingAsStaff('Administrator');
         $this->assertStringNotContainsString('is blocked', $this->card($mine));
 

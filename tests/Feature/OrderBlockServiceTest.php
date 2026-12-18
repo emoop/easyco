@@ -6,6 +6,7 @@ use App\Enums\OrderBlockType;
 use App\Models\OrderBlockModel;
 use App\Services\OrderBlockMasker;
 use App\Services\OrderBlockService;
+use App\Services\PhoneKeys;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -242,7 +243,7 @@ class OrderBlockServiceTest extends TestCase
 
     public function test_the_prune_command_reports_and_logs_counts_only_and_is_scheduled_daily(): void
     {
-        OrderBlockModel::query()->create(['type' => 'phone', 'value_key' => '888123456', 'value_display' => '0888 123 456', 'expires_at' => $this->now->copy()->subDays(40)]);
+        OrderBlockModel::query()->create(['type' => 'phone', 'value_key' => PhoneKeys::for('0888 123 456', 'BG'), 'value_display' => '0888 123 456', 'expires_at' => $this->now->copy()->subDays(40)]);
         $logged = [];
         Event::listen(MessageLogged::class, function (MessageLogged $event) use (&$logged): void {
             $logged[] = $event->message.json_encode($event->context);

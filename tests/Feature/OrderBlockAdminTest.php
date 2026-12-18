@@ -9,6 +9,7 @@ use App\Filament\Resources\OrderResource;
 use App\Filament\Resources\OrderResource\Pages\ViewOrder;
 use App\Models\OrderBlockModel;
 use App\Services\OrderBlockService;
+use App\Services\PhoneKeys;
 use EasyCo\Staff\Enums\Permission;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -260,7 +261,7 @@ class OrderBlockAdminTest extends TestCase
         $service->block(OrderBlockType::EMAIL, 'Maria.Petrova@gmail.com', null);
         $service->block(OrderBlockType::IP, self::IP, 30);
         OrderBlockModel::query()->create(['type' => 'email', 'value_key' => 'old@x.bg', 'value_display' => 'old@x.bg', 'expires_at' => now()->subDay()]);
-        OrderBlockModel::query()->create(['type' => 'phone', 'value_key' => '877000111', 'value_display' => '0877 000 111', 'revoked_at' => now()]);
+        OrderBlockModel::query()->create(['type' => 'phone', 'value_key' => PhoneKeys::for('0877 000 111', 'BG'), 'value_display' => '0877 000 111', 'revoked_at' => now()]);
     }
 
     public function test_the_list_is_in_the_orders_group_and_open_to_order_view_but_not_to_others(): void
