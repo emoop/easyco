@@ -35,6 +35,13 @@ return [
     ],
 
     // The media picker (ML-2)
+    // SEC-5f: what a member may change of a picture follows where it is used (App\Media\MediaRights); neutral on purpose.
+    'rights' => [
+        'refused' => 'This picture cannot be changed from your account: it is used in places you do not manage.',
+        'alt_readonly' => 'You cannot change the alt text of this picture: it is used in places you do not manage.',
+        'delete_refused' => 'This picture cannot be deleted from your account.',
+        'selected_refused' => 'Not changed: :n pictures that are used in places you do not manage.',
+    ],
     'picker' => [
         'title' => 'Choose a picture',
         'tab_library' => 'Media library',

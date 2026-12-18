@@ -17,7 +17,7 @@ use Throwable;
  * refuses to run unless the filter says `use = unused`. Progress goes to the cache (BulkDeleteRun) for the page to show; ONE activity-log line (counts and the filter in words) at the end.
  *
  * WHEN IT RUNS (SEC-5e, F16) it first asks QueuedActorGuard whether the staff member who started it is still active and still holds a library permission
- * (MediaPickerAccess::LIBRARY_PERMISSIONS); if not, it deletes nothing, writes no activity-log line, logs a line with codes only and ends the run (the lock is released, the page
+ * (MediaRights::UNUSED_ASSET: the library rule for an asset nothing uses, SEC-5f); if not, it deletes nothing, writes no activity-log line, logs a line with codes only and ends the run (the lock is released, the page
  * shows the code). A run with no staff member is refused the same way.
  */
 class DeleteUnusedMediaJob implements ShouldQueue
@@ -40,7 +40,7 @@ class DeleteUnusedMediaJob implements ShouldQueue
 
     public function handle(MediaDeleter $deleter, ActivityLogger $log, QueuedActorGuard $actors): void
     {
-        if (! $actors->mayRunAny($this->staffId === null ? null : (string) $this->staffId, \App\Media\MediaPickerAccess::LIBRARY_PERMISSIONS)) {
+        if (! $actors->mayRunAny($this->staffId === null ? null : (string) $this->staffId, MediaRights::UNUSED_ASSET)) {
             Log::warning('Media bulk delete skipped.', ['code' => QueuedActorGuard::CODE, 'run' => $this->runId]);
             BulkDeleteRun::finish($this->runId, QueuedActorGuard::CODE);
 

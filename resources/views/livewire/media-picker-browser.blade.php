@@ -99,7 +99,8 @@
 
                         @if (! $multiple && $kind !== 'video')
                             <label class="mp-label" for="mp-alt">{{ __('media.library.details.alt') }}</label>
-                            <input type="text" id="mp-alt" class="mp-input" maxlength="200" wire:model="alt" autocomplete="off">
+                            <input type="text" id="mp-alt" class="mp-input" maxlength="200" wire:model="alt" autocomplete="off" @readonly(! $altEditable)>
+                            @unless ($altEditable)<p class="mp-muted">{{ __('media.rights.alt_readonly') }}</p>@endunless
                             @error('alt')<p class="mp-error" role="alert">{{ $message }}</p>@enderror
                         @endif
 

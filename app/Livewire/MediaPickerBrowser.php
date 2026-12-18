@@ -6,6 +6,7 @@ use App\Filament\Resources\MediaResource;
 use App\Media\MediaAltText;
 use App\Media\MediaFilters;
 use App\Media\MediaPickerAccess;
+use App\Media\MediaRights;
 use App\Media\MediaUploader;
 use App\Media\ProcessingWindow;
 use App\Rules\MediaAssetId;
@@ -86,6 +87,10 @@ class MediaPickerBrowser extends Component
 
     public ?string $alt = '';
 
+    /** SEC-5f: may this member change the alt text of the picture in the narrow column (MediaRights)? Set by the server when the picture is selected; confirm() asks again. */
+    #[Locked]
+    public bool $altEditable = false;
+
     /** `medium` | `large`: the size of a picture put into a text */
     public string $size = 'large';
 
@@ -122,6 +127,23 @@ class MediaPickerBrowser extends Component
     /** The rows the merchant may pick: images that are ready (with their sizes) or still processing, never a missing or failed one; in video mode the ready videos. */
     private function query(): Builder
     {
+        $query = $this->listed();
+
+        $term = trim($this->search);
+
+        if ($term !== '') {
+            $like = '%'.addcslashes(mb_substr($term, 0, 100), '%_'.chr(92)).'%';
+            $query->where(fn (Builder $q) => $q->where('catalog_media.original_name', 'like', $like)->orWhere('catalog_media.alt_text', 'like', $like));
+        }
+
+        $this->onlyUnused && MediaFilters::use($query, 'unused');
+
+        return $query->orderByDesc('catalog_media.created_at')->orderByDesc('catalog_media.id');
+    }
+
+    /** What the picker lists at all, before the search and the «only unused» switch: the type, the state, the allowed types and the size. */
+    private function listed(): Builder
+    {
         $query = $this->kind === 'video'
             ? MediaAssetModel::query()->whereIn('catalog_media.type', MediaAssetId::VIDEO_TYPES)->where(fn (Builder $r) => MediaFilters::state($r, 'ready'))
             : MediaAssetModel::query()
@@ -142,16 +164,7 @@ class MediaPickerBrowser extends Component
                 ->orWhere(fn (Builder $b) => $b->where('catalog_media.width', '>=', (int) $this->minWidth)->where('catalog_media.height', '>=', (int) $this->minHeight)));
         }
 
-        $term = trim($this->search);
-
-        if ($term !== '') {
-            $like = '%'.addcslashes(mb_substr($term, 0, 100), '%_'.chr(92)).'%';
-            $query->where(fn (Builder $q) => $q->where('catalog_media.original_name', 'like', $like)->orWhere('catalog_media.alt_text', 'like', $like));
-        }
-
-        $this->onlyUnused && MediaFilters::use($query, 'unused');
-
-        return $query->orderByDesc('catalog_media.created_at')->orderByDesc('catalog_media.id');
+        return $query;
     }
 
     public function toggle(int $id): void
@@ -209,11 +222,17 @@ class MediaPickerBrowser extends Component
         $this->tab = $tab === 'upload' ? 'upload' : 'library';
     }
 
-    /** The alt of the picture in the narrow column: the last selected one. */
+    /**
+     * The alt of the picture in the narrow column: the last selected one. SEC-5f — reading is limited to the pictures this picker lists (the same rows its grid and its search show; the text is
+     * public), and whether the member may CHANGE it is MediaRights' answer for that picture: the field is read-only otherwise. A picture the picker does not list shows no text and is not editable.
+     */
     private function loadAlt(): void
     {
         $id = $this->selected === [] ? null : (int) end($this->selected);
-        $this->alt = $id === null ? '' : (string) MediaAssetModel::query()->whereKey($id)->value('alt_text');
+        $row = $id === null ? null : $this->listed()->whereKey($id)->first(['catalog_media.id', 'catalog_media.alt_text']);
+
+        $this->alt = $row === null ? '' : (string) $row->alt_text;
+        $this->altEditable = $row !== null && ! $this->multiple && $this->kind !== 'video' && MediaRights::mayChangeAlt((int) $id);
     }
 
     // ---- upload ------------------------------------------------------------------------------------------------------------------
@@ -261,8 +280,18 @@ class MediaPickerBrowser extends Component
         }
 
         // the alt text is saved with the asset, for a single pick (the narrow column belongs to ONE picture)
+        // SEC-5f: only a text that DIFFERS from the stored one is a change, and a change needs MediaRights' yes for this picture (the permission of every place that uses it); refused = a neutral
+        // message on the field, nothing written and nothing picked
         if (! $this->multiple && $this->kind !== 'video') {
-            MediaAltText::save($ids[0], $this->alt, 'alt');
+            $row = $this->listed()->whereKey($ids[0])->first(['catalog_media.id', 'catalog_media.alt_text']);
+
+            if ($row !== null && trim((string) $this->alt) !== trim((string) $row->alt_text)) {
+                if (! MediaRights::mayChangeAlt($ids[0])) {
+                    throw ValidationException::withMessages(['alt' => __('media.rights.refused')]);
+                }
+
+                MediaAltText::save($ids[0], $this->alt, 'alt');
+            }
         }
 
         $this->dispatch('media-picked', field: $this->field, ids: $ids, size: $this->size === 'medium' ? 'medium' : 'large');
@@ -283,6 +312,7 @@ class MediaPickerBrowser extends Component
         return view('livewire.media-picker-browser', [
             'waiting' => $rows->contains(fn (MediaAssetModel $row): bool => $this->isWaiting($row)) || ($current !== null && $this->isWaiting($current)),
             'currentState' => $current === null ? null : MediaResource::stateOf($current),
+            'altEditable' => $this->altEditable,
             'currentWaiting' => $current !== null && ProcessingWindow::waiting($current),
             'rows' => $rows,
             'hasMore' => $hasMore,

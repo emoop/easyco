@@ -8,10 +8,10 @@ use App\Media\DeleteOutcome;
 use App\Media\MediaAltText;
 use App\Media\MediaDeleter;
 use App\Media\MediaFilters;
+use App\Media\MediaRights;
 use App\Media\Usage\MediaUsageRegistry;
 use App\Rules\PlainText;
 use App\Services\ActivityLogger;
-use App\Services\AuthenticatedStaffResolver;
 use BackedEnum;
 use EasyCo\Media\Contracts\MediaStorageAdapter;
 use EasyCo\Media\Persistence\Eloquent\MediaAssetModel;
@@ -32,9 +32,9 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Carbon;
 
 /**
  * «Медия» (ML-1a, media-library-design.md §6): every uploaded picture and video in one grid: search by file name and alt text, filters (kind, use, state, month), sort, a details slide-over
@@ -78,24 +78,13 @@ class MediaResource extends Resource
 
     // ---- access ------------------------------------------------------------------------------------------------------------------
 
-    /** The content permission OR the catalog one; a fresh resolver lookup (memoized per request), so a permission taken away stops the very next action. */
+    /**
+     * Who may open the library page and upload: the content, the catalog OR the taxonomy permission (MediaRights::UPLOAD, the same as the picker). What a member may then change
+     * or delete is decided per picture by MediaRights (SEC-5f): the actions below ask it for the picture they act on.
+     */
     public static function staffMayUse(): bool
     {
-        $user = Filament::auth()->user();
-
-        if (! $user instanceof StaffModel) {
-            return false;
-        }
-
-        $staff = app(AuthenticatedStaffResolver::class)->resolveById((string) $user->getAuthIdentifier());
-
-        foreach (\App\Media\MediaPickerAccess::LIBRARY_PERMISSIONS as $permission) {
-            if ($staff?->can($permission)) {
-                return true;
-            }
-        }
-
-        return false;
+        return MediaRights::mayUpload();
     }
 
     public static function canViewAny(): bool
@@ -246,13 +235,18 @@ class MediaResource extends Resource
             ->authorize(fn (): bool => static::staffMayUse())
             ->schema(fn (MediaAssetModel $record): array => [
                 View::make('filament.pages.media.details')->viewData(fn (): array => static::detailsData($record)),
-                TextInput::make('alt_text')->label(__('media.library.details.alt'))->helperText(__('media.library.details.alt_help'))->maxLength(200)->rules([new PlainText]),
+                // read-only (not disabled: a disabled field would not be sent, and nothing may clear the text) for a member who may not change this picture (MediaRights)
+                TextInput::make('alt_text')->label(__('media.library.details.alt'))->helperText(fn (): string => MediaRights::mayChangeAlt((int) $record->id) ? __('media.library.details.alt_help') : __('media.rights.alt_readonly'))->readOnly(fn (): bool => ! MediaRights::mayChangeAlt((int) $record->id))->maxLength(200)->rules([new PlainText]),
             ])
             ->fillForm(fn (MediaAssetModel $record): array => ['alt_text' => $record->alt_text])
             ->action(function (array $data, MediaAssetModel $record): void {
                 abort_unless(static::staffMayUse(), 403);
 
-                static::saveAltText((int) $record->id, $data['alt_text'] ?? null);
+                if (! static::saveAltText((int) $record->id, $data['alt_text'] ?? null)) {
+                    Notification::make()->title(__('media.rights.refused'))->danger()->send();
+
+                    return;
+                }
 
                 Notification::make()->title(__('media.library.details.saved'))->success()->send();
             });
@@ -301,7 +295,7 @@ class MediaResource extends Resource
             ->icon('heroicon-o-trash')
             ->color('danger')
             ->disabled(fn (MediaAssetModel $record): bool => static::usesOf((int) $record->id) > 0)
-            ->authorize(fn (): bool => static::staffMayUse())
+            ->authorize(fn (MediaAssetModel $record): bool => static::staffMayUse() && MediaRights::mayDelete((int) $record->id))
             ->requiresConfirmation()
             ->modalHeading(__('media.library.delete.heading'))
             ->modalDescription(function (MediaAssetModel $record): string {
@@ -315,6 +309,13 @@ class MediaResource extends Resource
             })
             ->action(function (MediaAssetModel $record, Action $action): void {
                 abort_unless(static::staffMayUse(), 403);
+
+                // SEC-5f: the permission of every place that uses the picture, asked again here (a direct call skips the button)
+                if (! MediaRights::mayDelete((int) $record->id)) {
+                    Notification::make()->title(__('media.rights.delete_refused'))->danger()->send();
+
+                    return;
+                }
 
                 $snapshot = ['original_name' => $record->original_name, 'path' => $record->path, 'size_bytes' => $record->size_bytes];
                 $outcome = app(MediaDeleter::class)->delete((int) $record->id, static::staffId());
@@ -355,9 +356,21 @@ class MediaResource extends Resource
                 $deleted = 0;
                 $skipped = 0;
 
+                $refused = 0;
+                $staff = MediaRights::currentStaff();
+
                 foreach ($records as $record) {
+                    // SEC-5f: a picture used in a place the member does not manage is left alone and counted apart (nothing is written for it)
+                    if (! MediaRights::mayDelete((int) $record->id, $staff)) {
+                        $refused++;
+
+                        continue;
+                    }
+
                     $deleter->delete((int) $record->id, static::staffId())->wasDeleted() ? $deleted++ : $skipped++;
                 }
+
+                $refused > 0 && Notification::make()->title(__('media.rights.selected_refused', ['n' => $refused]))->warning()->send();
 
                 $deleted + $skipped > 0 && app(ActivityLogger::class)->logDeleted('media', 'bulk-selected', ['deleted' => $deleted, 'skipped_as_used' => $skipped, 'filter' => 'selected on the page']);
                 Notification::make()->title(__('media.library.delete.selected_done', ['deleted' => $deleted, 'skipped' => $skipped]))->success()->send();
@@ -400,12 +413,22 @@ class MediaResource extends Resource
         return $state === 'ready' && static::variantPath($asset, 'large') !== null ? static::previewUrl($asset, 'large') : null;
     }
 
-    /** The alt text of an asset, for someone who may use the page (the work is MediaAltText, shared with the media picker). */
-    public static function saveAltText(int $id, mixed $value): void
+    /**
+     * The alt text of an asset, for someone who may use the page AND may change this picture (MediaRights; the work is MediaAltText, shared with the media picker).
+     *
+     * @return bool false when the member may not change this picture: nothing was written
+     */
+    public static function saveAltText(int $id, mixed $value): bool
     {
         abort_unless(static::staffMayUse(), 403);
 
+        if (! MediaRights::mayChangeAlt($id)) {
+            return false;
+        }
+
         MediaAltText::save($id, $value);
+
+        return true;
     }
 
     public static function getPages(): array
