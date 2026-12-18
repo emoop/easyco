@@ -48,6 +48,9 @@ use InvalidArgumentException;
  * bank reference (required for channel bank, optional for cash), an optional note,
  * and the staff member.
  *
+ * BOTH ALSO NEED `order_manage` (SEC-5e, F8: the order page's money actions are the order manager's), checked right after the channel's, through StaffPermissionPolicy and fail-closed
+ * without an acting staff member: the channel's permission alone is not enough to move an order's refund.
+ *
  * CANCELLING ALSO NEEDS `refund_cancel` (SEC-4b, security review finding 8), checked right after the channel's
  * permission through StaffPermissionPolicy, fail-closed without an acting staff member: cancelling frees the
  * refund's room in every cap, so with the channel's permission alone a cashier could record a return, pay cash off
@@ -82,6 +85,7 @@ final class RefundStatusChanger
     /**
      * @throws RefundTransitionRefusedException not_owed, payout_in_future, bank_reference_required, refund_not_found, actor_required
      * @throws \App\Services\Exceptions\RefundPermissionDeniedException without the permission of the refund's channel
+     * @throws \App\Services\Exceptions\StaffPermissionDeniedException without `order_manage` (SEC-5e), or without an acting staff member
      * @throws OperationKeyReusedException the same key with other contents
      */
     public function markPaidOut(string $refundId, DateTimeImmutable $paidOutAt, ?string $reference, ?string $note, DateTimeImmutable $occurredAt, ?string $operationKey = null): OrderReturnResult
@@ -117,7 +121,7 @@ final class RefundStatusChanger
     /**
      * @throws RefundTransitionRefusedException not_owed, reason_required, refund_lines_unlinked, storno_mismatch, refund_not_found, actor_required
      * @throws \App\Services\Exceptions\RefundPermissionDeniedException without the permission of the refund's channel
-     * @throws \App\Services\Exceptions\StaffPermissionDeniedException without `refund_cancel` (SEC-4b), or without an acting staff member
+     * @throws \App\Services\Exceptions\StaffPermissionDeniedException without `order_manage` (SEC-5e) or `refund_cancel` (SEC-4b), or without an acting staff member
      * @throws OperationKeyReusedException the same key with other contents
      */
     public function cancelOwed(string $refundId, string $reason, DateTimeImmutable $occurredAt, ?string $operationKey = null): OrderReturnResult
@@ -177,6 +181,9 @@ final class RefundStatusChanger
                 $refund = $this->refunds->findByIdForUpdate($refundId) ?? throw new RefundTransitionRefusedException(RefundTransitionRefusedException::REFUND_NOT_FOUND);
 
                 $this->permissions->assertMayRecord($refund->channel());
+
+                // SEC-5e (F8): and the order manager's right, right after the channel's; both before the replay and the state.
+                $this->staffPermissions->assert(Permission::ORDER_MANAGE);
 
                 // SEC-4b: the transition's own right on top of the channel's (cancelling: refund_cancel), before the replay and the state.
                 if ($alsoNeeds !== null) {

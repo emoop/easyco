@@ -118,6 +118,7 @@ final class OrderEditor
         private readonly CatalogScopeResolver $scopeResolver,
         private readonly PaymentReceiptReader $paymentReceipts,
         private readonly \App\Shipments\OrderEditGuard $voucherGuard,
+        private readonly OrderAddLinePricer $addLinePricer,
     ) {}
 
     /**
@@ -160,6 +161,44 @@ final class OrderEditor
         // (Â§9, order-lifecycle-design.md Â§11 item 9): a refused or rolled-
         // back edit never reaches this line.
         Hook::fire('order.edited', $order, $order->editRevision());
+    }
+
+    /**
+     * SEC-5e (F-006): every "add" change keeps only the variation id, the quantity and the manual discount the caller sent; the price,
+     * the cost, the product name and the sku are the live ones, resolved through OrderAddLinePricer (sellable-now rule included: a
+     * variation that cannot be sold, or has no price in the order's currency, refuses the whole edit with that class's own exception,
+     * before any write). The manual discount stays the caller's — OrderLineEditor guards it with ORDER_DISCOUNT and the line's own
+     * total; the promotion share is overwritten by the promotion plan afterwards. An entry that is not shaped like an add (no usable
+     * variation id or quantity) is left as it is, so OrderLineEditor refuses it with its usual message.
+     *
+     * @param  array<int, array<string, mixed>>  $lineChanges
+     * @return array<int, array<string, mixed>>
+     */
+    private function resolveAddedLines(array $lineChanges, \EasyCo\Pricing\Currency $currency): array
+    {
+        foreach ($lineChanges as $position => $change) {
+            if (! is_array($change) || ($change['change'] ?? null) !== self::CHANGE_ADD || ! is_array($change['pricedLine'] ?? null)) {
+                continue;
+            }
+
+            $sent = $change['pricedLine'];
+            $variationId = $sent['variationId'] ?? null;
+            $quantity = $sent['quantity'] ?? null;
+
+            if (! is_string($variationId) || trim($variationId) === '' || ! is_int($quantity) || $quantity < 1) {
+                continue;
+            }
+
+            $resolved = $this->addLinePricer->pricedChange($variationId, $quantity, $currency);
+
+            if (array_key_exists('discretionaryDiscount', $sent)) {
+                $resolved['pricedLine']['discretionaryDiscount'] = $sent['discretionaryDiscount'];
+            }
+
+            $lineChanges[$position] = $resolved;
+        }
+
+        return $lineChanges;
     }
 
     private function applyWithinTransaction(
@@ -220,6 +259,10 @@ final class OrderEditor
 
         // 4. The order's current lines.
         $currentLines = $this->currentLinesResolver->resolve($order);
+
+        // 4b. SEC-5e (F-006): an added line is resolved HERE, from the variation and the quantity alone — whatever price, cost, name
+        // or sku the caller carried is replaced by the live ones (OrderAddLinePricer, the one rule the storefront checkout prices by).
+        $lineChanges = $this->resolveAddedLines($lineChanges, $order->currency());
 
         // 5. The promotion plan, and every resulting line's share.
         $plan = $this->planPromotion($order, $currentLines, $lineChanges, $promotionCode);

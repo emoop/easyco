@@ -1,0 +1,45 @@
+varnishtest "SEC-5e: X-Forwarded-Host never reaches the app, on a cached class and on a pass class alike; the other forwarded headers are left as they are"
+
+server s1 {
+    # 1: a cacheable page: the request has no X-Forwarded-Host (it was removed), X-Forwarded-Proto is still there
+    rxreq
+    expect req.url == "/product/a"
+    expect req.http.X-Forwarded-Host == <undef>
+    expect req.http.X-Forwarded-Proto == "https"
+    txresp -hdr "Cache-Control: public, max-age=0, s-maxage=100" -hdr "xkey: all" -body "page"
+
+    # 2: a pass class (the admin): the same
+    rxreq
+    expect req.url == "/admin"
+    expect req.http.X-Forwarded-Host == <undef>
+    txresp -body "admin"
+} -start
+
+varnish v1 -vcl+backend {
+    # the backend the rules ask `std.healthy()` about (production: default.vcl, with the probe). No probe here: a test sets its health by hand (backend.set_health health sick|auto).
+    backend health {
+        .host = "${s1_addr}";
+        .port = "${s1_port}";
+    }
+
+    include "${vcldir}/rules.vcl";
+} -start
+
+client c1 {
+    txreq -url "/product/a" -hdr "X-Forwarded-Host: other.test" -hdr "X-Forwarded-Proto: https"
+    rxresp
+    expect resp.status == 200
+    expect resp.http.X-Cache == "MISS"
+
+    # the same page for a request without the header is the stored copy: the header was never part of what is kept
+    txreq -url "/product/a"
+    rxresp
+    expect resp.status == 200
+    expect resp.http.X-Cache == "HIT"
+
+    txreq -url "/admin" -hdr "X-Forwarded-Host: other.test"
+    rxresp
+    expect resp.status == 200
+} -run
+
+server s1 -wait

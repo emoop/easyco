@@ -127,10 +127,33 @@ class AccountPasswordController extends Controller
 
         $account->forceFill(['password' => $this->passwordHasher->hash($data['password'])])->save();
         AccountSessionVersion::bump($account, $request->hasSession() ? $request->session() : null);
+        $this->keepCurrentSession($request, $account);
 
         $this->mails->passwordChanged($account->email);
         Hook::fire('account.password_changed', (string) $account->getKey());
 
         return response()->json(['message' => $this->says('password.changed')]);
+    }
+
+    /**
+     * SEC-5e: the session that changed the password holds the NEW password hash. Sanctum's AuthenticateSession compares the hash the session kept
+     * since sign-in (`password_hash_customer`) with the stored one and signs a session out when they differ; every OTHER session still holds the old
+     * hash (and the old session version), so it ends on its next request, while this one stays signed in. The staff panel does the same
+     * (StaffAdministration::keepCurrentSession). A request without a session (a token caller) has nothing to refresh.
+     */
+    private function keepCurrentSession(Request $request, AccountModel $account): void
+    {
+        if (! $request->hasSession()) {
+            return;
+        }
+
+        $session = $request->session();
+        $guard = Auth::guard('customer');
+
+        if (! $session->has('password_hash_customer') || ! method_exists($guard, 'hashPasswordForCookie')) {
+            return;
+        }
+
+        $session->put('password_hash_customer', $guard->hashPasswordForCookie((string) $account->password));
     }
 }

@@ -18,6 +18,11 @@ acl purge {
 }
 
 sub vcl_recv {
+    # ---- 0. the forwarded host ----------------------------------------------------------------------------------------------------------------------
+    # The site's address is APP_URL's (the app builds every absolute URL from it), so no request header may name another one: the header is removed here, before any
+    # rule (pass or cache) and before the request reaches the app. X-Forwarded-For and -Proto are untouched (the rules below read the first; the app believes both only from TRUSTED_PROXIES).
+    unset req.http.X-Forwarded-Host;
+
     # ---- 1. methods ---------------------------------------------------------------------------------------------------------------------------------
     if (req.method == "PURGE") {
         # The ACL alone is NOT enough: the outer proxy (Coolify) is on an internal network too, so a request from the internet arrives from an "internal" address.

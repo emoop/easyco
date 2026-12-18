@@ -36,6 +36,21 @@ class ProductActivityLog extends Page implements HasTable
     {
         $this->record = $this->resolveRecord($record);
 
+        $this->assertMayView();
+    }
+
+    /**
+     * SEC-5e (F13): mount() runs once, when the page is opened; every later request of the page (a sort, a page of the table, a search) comes
+     * through Livewire's update endpoint without it. The right is asked again on EVERY request, so a COST_VIEW taken away while the page
+     * is open stops the very next one.
+     */
+    public function hydrate(): void
+    {
+        $this->assertMayView();
+    }
+
+    private function assertMayView(): void
+    {
         // Browsing history is a read operation, not an edit one — the
         // same viewPermission()/PRODUCT_VIEW check as ViewProduct itself,
         // not editPermission(). ALSO requires COST_VIEW — the activity

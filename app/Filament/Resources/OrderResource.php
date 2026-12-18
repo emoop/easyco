@@ -2154,7 +2154,7 @@ class OrderResource extends Resource
                     }
 
                     $lineChanges = OrderEditFormMapper::lineChanges(
-                        array_values($data['lines'] ?? []),
+                        array_values(is_array($data['lines'] ?? null) ? $data['lines'] : []),
                         $currentLinesById,
                         static::staffHasPermission(Permission::ORDER_DISCOUNT),
                         $order->currency(),
@@ -2292,7 +2292,8 @@ class OrderResource extends Resource
     {
         return [
             static fn (): Closure => static function (string $attribute, mixed $value, Closure $fail) use ($currency): void {
-                if (filled($value) && MoneyInput::parse((string) $value, $currency) === null) {
+                // SEC-5e (F-007): a value that is not text or a number (a list, a map, a boolean sent through Livewire) is refused here, never cast
+                if (is_array($value) || is_bool($value) || is_object($value) || (filled($value) && MoneyInput::parse((string) $value, $currency) === null)) {
                     $fail(__('orders.actions.edit_invalid_discount'));
                 }
             },
@@ -2719,7 +2720,7 @@ class OrderResource extends Resource
     }
 
     /**
-     * Visible only for an OWED refund, and only to staff holding the permission of the refund's OWN
+     * Visible only for an OWED refund, and only to staff holding ORDER_MANAGE (SEC-5e, F8) and the permission of the refund's OWN
      * channel, read through RefundPermissionPolicy::permissionFor() — the very derivation the service
      * enforces, so the panel and RefundStatusChanger can never disagree. The state is a FRESH read of
      * the refund, not the schema's snapshot, so a refund paid out in another tab loses its buttons.
@@ -2727,6 +2728,7 @@ class OrderResource extends Resource
     private static function refundActionAllowed(string $refundId, string $channel): bool
     {
         return DB::table('payment_refunds')->where('id', $refundId)->value('status') === 'owed'
+            && static::staffHasPermission(Permission::ORDER_MANAGE)
             && static::staffHasPermission(RefundPermissionPolicy::permissionFor(RefundChannel::from($channel)));
     }
 

@@ -117,6 +117,16 @@ class ActivityLogJournal extends Page implements HasTable
         abort_unless(static::isAccessible(), 403);
     }
 
+    /**
+     * SEC-5e (F13): mount() runs once, when the page is opened; a sort, a search or a page of the table is a later Livewire request that
+     * does not run it. The setting and the permission are asked again on EVERY request: the journal switched off, or SETTINGS_MANAGE taken
+     * away, stops the very next one.
+     */
+    public function hydrate(): void
+    {
+        abort_unless(static::isAccessible(), 403);
+    }
+
     public function content(Schema $schema): Schema
     {
         return $schema->components([

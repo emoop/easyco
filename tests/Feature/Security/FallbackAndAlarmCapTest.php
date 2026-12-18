@@ -165,8 +165,10 @@ class FallbackAndAlarmCapTest extends TestCase
         Mail::assertSent(RenderedMailable::class, 4);
     }
 
+    /** SEC-5e: the alarm itself decides nothing; with the per-account counter out of the way (a threshold nobody reaches) twenty failures lock no address */
     public function test_the_alarm_still_never_blocks_anything(): void
     {
+        config(['security.lockout.account.failures_per_step' => 1000]);
         Mail::fake();
         $this->staff('owner@example.com');
         $this->twentyFailures('owner@example.com', '10.5.0');
@@ -178,10 +180,10 @@ class FallbackAndAlarmCapTest extends TestCase
 
     // ---- Docker -----------------------------------------------------------------------------------------------------------------------
 
-    public function test_the_compose_file_passes_security_mode_with_log_as_the_default(): void
+    public function test_the_compose_file_passes_security_mode_with_block_as_the_default(): void
     {
         $compose = (string) file_get_contents(base_path('docker-compose.yml'));
 
-        $this->assertStringContainsString('SECURITY_MODE: ${SECURITY_MODE:-log}', $compose);
+        $this->assertStringContainsString('SECURITY_MODE: ${SECURITY_MODE:-block}', $compose);
     }
 }

@@ -86,6 +86,38 @@ class AuthorizesViaStaffPermissionTest extends TestCase
     }
 
     /**
+     * SEC-5e (F11): Filament's built-in Delete / Edit / View / Create / DeleteBulk actions ask get*AuthorizationResponse(), which allows when there is
+     * no policy. With the trait they answer from the staff permission, and an ability the Resource does not declare (or one that is never used here,
+     * like restore) is denied.
+     */
+    public function test_the_built_in_action_responses_follow_the_permissions_and_fail_closed_without_a_policy(): void
+    {
+        $model = new StaffModel();
+
+        $this->actingAsStaff($this->staffWithRole('Administrator'));
+        $this->assertTrue(TestOnlyPermissionResource::getViewAnyAuthorizationResponse()->allowed());
+        $this->assertTrue(TestOnlyPermissionResource::getCreateAuthorizationResponse()->allowed());
+        $this->assertTrue(TestOnlyPermissionResource::getDeleteAuthorizationResponse($model)->allowed());
+        $this->assertTrue(TestOnlyPermissionResource::getDeleteAnyAuthorizationResponse()->allowed());
+        $this->assertFalse(TestOnlyPermissionResource::getForceDeleteAuthorizationResponse($model)->allowed(), 'an ability nobody declared is denied, even for the Administrator');
+        $this->assertFalse(TestOnlyPermissionResource::getRestoreAuthorizationResponse($model)->allowed());
+        $this->assertFalse(TestOnlyNoPermissionResource::getDeleteAuthorizationResponse($model)->allowed(), 'no delete permission declared: nobody deletes');
+        $this->assertFalse(TestOnlyNoPermissionResource::getEditAuthorizationResponse($model)->allowed());
+        $this->assertFalse(TestOnlyNoPermissionResource::getViewAuthorizationResponse($model)->allowed());
+
+        Auth::guard('staff')->logout();
+        $this->app->forgetScopedInstances();
+
+        $this->actingAsStaff($this->staffWithRole('Manager'));
+        $this->assertTrue(TestOnlyPermissionResource::getViewAnyAuthorizationResponse()->allowed());
+        $this->assertFalse(TestOnlyPermissionResource::getCreateAuthorizationResponse()->allowed(), 'the Manager lacks the create permission');
+        $this->assertFalse(TestOnlyPermissionResource::getDeleteAuthorizationResponse($model)->allowed(), 'the Manager lacks the delete permission (staff_manage)');
+
+        Auth::guard('staff')->logout();
+        $this->assertFalse(TestOnlyPermissionResource::getViewAnyAuthorizationResponse()->allowed(), 'nobody signed in: denied');
+    }
+
+    /**
      * UPDATED — AuthenticatedStaffResolver now memoizes the resolved
      * Staff per id for the rest of the request (see its own docblock
      * for the full "reload on every check" finding this fixes): a
@@ -129,6 +161,11 @@ class TestOnlyPermissionResource extends Resource
     }
 
     protected static function createPermission(): ?Permission
+    {
+        return Permission::STAFF_MANAGE;
+    }
+
+    protected static function deletePermission(): ?Permission
     {
         return Permission::STAFF_MANAGE;
     }

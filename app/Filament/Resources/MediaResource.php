@@ -89,7 +89,13 @@ class MediaResource extends Resource
 
         $staff = app(AuthenticatedStaffResolver::class)->resolveById((string) $user->getAuthIdentifier());
 
-        return $staff !== null && ($staff->can(Permission::CONTENT_MANAGE) || $staff->can(Permission::PRODUCT_MANAGE));
+        foreach (\App\Media\MediaPickerAccess::LIBRARY_PERMISSIONS as $permission) {
+            if ($staff?->can($permission)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static function canViewAny(): bool

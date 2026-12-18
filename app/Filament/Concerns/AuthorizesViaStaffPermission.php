@@ -5,7 +5,9 @@ namespace App\Filament\Concerns;
 use App\Services\AuthenticatedStaffResolver;
 use EasyCo\Staff\Enums\Permission;
 use EasyCo\Staff\Persistence\Eloquent\StaffModel;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
+use UnitEnum;
 
 /**
  * The single authorization mechanism every Filament Resource uses —
@@ -47,9 +49,44 @@ use Illuminate\Database\Eloquent\Model;
  * codebase for every other `scoped()` binding, and explicitly fine per
  * `EnsureStaffHasPermission`'s own rule 3 (denied "without waiting for
  * their session to expire" — a session, not one in-flight request).
+ *
+ * THE BUILT-IN ACTIONS ANSWER TO THE SAME PERMISSIONS (SEC-5e, F11).
+ * Filament's own Delete / Edit / View / Create / DeleteBulk actions do not
+ * call `canDelete()` and its siblings: they ask the Resource's
+ * `get*AuthorizationResponse()` methods, which all end in
+ * `getAuthorizationResponse($ability, $record)`, and that one looks for a
+ * Laravel policy and ALLOWS when there is none (this project has none). So a
+ * built-in action was open to every staff member who could reach the page.
+ * `getAuthorizationResponse()` is therefore answered here, from the
+ * `*Permission()` hooks below, for the ability names Filament uses
+ * (viewAny, create, update, view, delete, deleteAny, reorder, replicate);
+ * any other ability (forceDelete, restore, …) is denied, fail closed. The
+ * Resource's own `canEdit()` / `canView()` / `canCreate()` overrides still
+ * apply on top (Filament only lets them deny). Used on a custom Page that
+ * is not a Resource the method is never called: such a Page ties its own
+ * built-in actions to a permission by hand (BuiltInActionsAreAuthorizedTest).
  */
 trait AuthorizesViaStaffPermission
 {
+    /**
+     * @param  string|UnitEnum  $action  the policy ability name Filament asks about
+     */
+    public static function getAuthorizationResponse(string | UnitEnum $action, ?Model $record = null): Response
+    {
+        $ability = $action instanceof \BackedEnum ? (string) $action->value : ($action instanceof UnitEnum ? $action->name : $action);
+
+        $permission = match ($ability) {
+            'viewAny' => static::viewAnyPermission(),
+            'create', 'replicate' => static::createPermission(),
+            'update', 'reorder' => static::editPermission(),
+            'view' => static::viewPermission(),
+            'delete', 'deleteAny' => static::deletePermission(),
+            default => null,
+        };
+
+        return static::staffCanForAction($permission) ? Response::allow() : Response::deny();
+    }
+
     public static function canViewAny(): bool
     {
         return static::staffCanForAction(static::viewAnyPermission());

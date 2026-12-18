@@ -194,6 +194,10 @@ class OrderEditFormMapperTest extends TestCase
             'a non-numeric quantity' => [[['line_id' => '10', 'quantity' => 'abc']]],
             'a discount of nineteen digits' => [[['line_id' => '10', 'quantity' => 3, 'discount' => '9999999999999999999']]],
             'a discount in a float-cast shape' => [[['line_id' => '10', 'quantity' => 3, 'discount' => '1.0E+19']]],
+            'a discount that is a list' => [[['line_id' => '10', 'quantity' => 3, 'discount' => ['1']]]],
+            'a discount that is a boolean' => [[['line_id' => '10', 'quantity' => 3, 'discount' => true]]],
+            'a line id that is a list' => [[['line_id' => ['10'], 'quantity' => 1]]],
+            'a row that is not an array' => [['10']],
         ];
     }
 

@@ -241,7 +241,7 @@ class MediaDeletePageTest extends TestCase
 
     public function test_the_job_works_through_more_than_one_chunk_and_leaves_the_used_picture(): void
     {
-        $this->actingAsStaff('Administrator');
+        $admin = $this->actingAsStaff('Administrator');
         foreach (range(1, 1100) as $i) {
             DB::table('catalog_media')->insert(['type' => 'image', 'disk' => 'public', 'path' => "bench/2026/09/b{$i}.jpg", 'processing_status' => 'ready', 'variants' => '[]', 'missing_at' => now()]);
         }
@@ -249,20 +249,56 @@ class MediaDeletePageTest extends TestCase
         $this->useOnProduct($late); // used from the start: the filter never matches it
 
         $this->assertSame(500, DeleteUnusedMediaJob::CHUNK);
-        $runId = BulkDeleteRun::start(['use' => 'unused'], 1100, null);
-        (new DeleteUnusedMediaJob($runId, ['use' => 'unused'], null))->handle(app(\App\Media\MediaDeleter::class), app(\App\Services\ActivityLogger::class));
+        $runId = BulkDeleteRun::start(['use' => 'unused'], 1100, (int) $admin->id);
+        (new DeleteUnusedMediaJob($runId, ['use' => 'unused'], (int) $admin->id))->handle(app(\App\Media\MediaDeleter::class), app(\App\Services\ActivityLogger::class), app(\App\Services\QueuedActorGuard::class));
 
         $this->assertSame(1, MediaAssetModel::query()->count());
         $this->assertNotNull(MediaAssetModel::query()->find($late->id));
         $this->assertSame(['total' => 1100, 'done' => 1099, 'skipped' => 0, 'finished' => true, 'error' => null], BulkDeleteRun::progress($runId));
     }
 
+    /**
+     * SEC-5e (F16): the run asks, when it starts, whether the staff member is still active and still holds a library permission; otherwise nothing is deleted,
+     * no activity-log line is written, the log line carries codes only and the run ends (the lock is released).
+     */
+    public function test_the_job_skips_when_the_staff_member_is_gone_inactive_or_lost_the_permission(): void
+    {
+        $holder = $this->actingAsStaff('Administrator');
+        $withoutLibrary = $this->actingAsCustomRole([Permission::ORDER_VIEW]);
+        $inactive = $this->actingAsStaff('Administrator');
+        \EasyCo\Staff\Persistence\Eloquent\StaffModel::query()->whereKey($inactive->id)->update(['is_active' => false]);
+
+        \Illuminate\Support\Facades\Log::spy();
+        $round = 0;
+
+        foreach (['nobody' => null, 'a staff member that never existed' => 999999, 'inactive' => (int) $inactive->id, 'no library permission' => (int) $withoutLibrary->id] as $why => $staffId) {
+            $asset = $this->missing();
+            $runId = BulkDeleteRun::start(['use' => 'unused', 'state' => 'missing'], 1, $staffId);
+            $round++;
+
+            (new DeleteUnusedMediaJob($runId, ['use' => 'unused', 'state' => 'missing'], $staffId))->handle(app(\App\Media\MediaDeleter::class), app(\App\Services\ActivityLogger::class), app(\App\Services\QueuedActorGuard::class));
+
+            $this->assertNotNull(MediaAssetModel::query()->find($asset->id), $why.': nothing was deleted');
+            $this->assertSame([], $this->logLines()->all(), $why.': no activity-log line');
+            $this->assertSame(['total' => 1, 'done' => 0, 'skipped' => 0, 'finished' => true, 'error' => 'actor_not_allowed'], BulkDeleteRun::progress($runId), $why);
+            $this->assertFalse(BulkDeleteRun::running(), $why.': the lock is released');
+            \Illuminate\Support\Facades\Log::shouldHaveReceived('warning')->withArgs(fn (string $m, array $c = []): bool => $m === 'Media bulk delete skipped.' && ($c['code'] ?? null) === 'actor_not_allowed' && array_keys($c) === ['code', 'run'])->times($round);
+        }
+
+        // the same run for a staff member who holds a library permission goes through
+        $asset = $this->missing();
+        $runId = BulkDeleteRun::start(['use' => 'unused', 'state' => 'missing'], 1, (int) $holder->id);
+        (new DeleteUnusedMediaJob($runId, ['use' => 'unused', 'state' => 'missing'], (int) $holder->id))->handle(app(\App\Media\MediaDeleter::class), app(\App\Services\ActivityLogger::class), app(\App\Services\QueuedActorGuard::class));
+        $this->assertNull(MediaAssetModel::query()->find($asset->id));
+    }
+
     public function test_the_job_refuses_to_run_without_the_unused_filter(): void
     {
+        $admin = $this->actingAsStaff('Administrator');
         $asset = $this->asset();
-        $runId = BulkDeleteRun::start(['kind' => 'image'], 1, null);
+        $runId = BulkDeleteRun::start(['kind' => 'image'], 1, (int) $admin->id);
 
-        (new DeleteUnusedMediaJob($runId, ['kind' => 'image'], null))->handle(app(\App\Media\MediaDeleter::class), app(\App\Services\ActivityLogger::class));
+        (new DeleteUnusedMediaJob($runId, ['kind' => 'image'], (int) $admin->id))->handle(app(\App\Media\MediaDeleter::class), app(\App\Services\ActivityLogger::class), app(\App\Services\QueuedActorGuard::class));
 
         $this->assertNotNull(MediaAssetModel::query()->find($asset->id));
         $this->assertTrue(BulkDeleteRun::progress($runId)['finished']);

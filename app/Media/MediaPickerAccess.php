@@ -15,6 +15,9 @@ final class MediaPickerAccess
 {
     public const PERMISSIONS = [Permission::CONTENT_MANAGE, Permission::PRODUCT_MANAGE, Permission::TAXONOMY_MANAGE];
 
+    /** Who may use the «Медия» library page (and the queued «delete all unused» run that page starts): the content permission OR the catalog one. */
+    public const LIBRARY_PERMISSIONS = [Permission::CONTENT_MANAGE, Permission::PRODUCT_MANAGE];
+
     public static function allowed(): bool
     {
         $user = Filament::auth()->user();

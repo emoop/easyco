@@ -3,6 +3,8 @@
 namespace App\Media;
 
 use App\Services\ActivityLogger;
+use App\Services\QueuedActorGuard;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -13,6 +15,10 @@ use Throwable;
  * «Изтрий всички неизползвани от този филтър» (ML-1b): the filter VALUES, not a list of ids, travel to the queue. The job runs the same query again (MediaFilters), in chunks of 500 by id, and
  * deletes every row through MediaDeleter, so each one is locked and checked against every usage provider at the moment it is deleted; a picture that became used in the meantime is skipped. It
  * refuses to run unless the filter says `use = unused`. Progress goes to the cache (BulkDeleteRun) for the page to show; ONE activity-log line (counts and the filter in words) at the end.
+ *
+ * WHEN IT RUNS (SEC-5e, F16) it first asks QueuedActorGuard whether the staff member who started it is still active and still holds a library permission
+ * (MediaPickerAccess::LIBRARY_PERMISSIONS); if not, it deletes nothing, writes no activity-log line, logs a line with codes only and ends the run (the lock is released, the page
+ * shows the code). A run with no staff member is refused the same way.
  */
 class DeleteUnusedMediaJob implements ShouldQueue
 {
@@ -32,8 +38,15 @@ class DeleteUnusedMediaJob implements ShouldQueue
     ) {
     }
 
-    public function handle(MediaDeleter $deleter, ActivityLogger $log): void
+    public function handle(MediaDeleter $deleter, ActivityLogger $log, QueuedActorGuard $actors): void
     {
+        if (! $actors->mayRunAny($this->staffId === null ? null : (string) $this->staffId, \App\Media\MediaPickerAccess::LIBRARY_PERMISSIONS)) {
+            Log::warning('Media bulk delete skipped.', ['code' => QueuedActorGuard::CODE, 'run' => $this->runId]);
+            BulkDeleteRun::finish($this->runId, QueuedActorGuard::CODE);
+
+            return;
+        }
+
         if (($this->filters['use'] ?? null) !== 'unused') {
             BulkDeleteRun::finish($this->runId, 'the filter does not say «неизползвани»');
 

@@ -15,6 +15,7 @@ use EasyCo\Payment\Contracts\PaymentReceiptRepository;
 use EasyCo\Payment\Contracts\PaymentRepository;
 use EasyCo\Payment\PaymentReceipt;
 use EasyCo\Pricing\Money;
+use EasyCo\Staff\Enums\Permission;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -138,6 +139,36 @@ class PaymentReceiptCorrectionTest extends TestCase
         $this->assertSame((string) $typo->id(), $result->receipt()->supersedesReceiptId());
         $this->assertSame(10000, $this->effectiveSum($order));
         $this->assertSame(2, DB::table('payment_receipts')->count(), 'the typo row stays, superseded');
+    }
+
+    /** SEC-5e (F5): turning a mismatch into a settled payment is a reconcile decision, checked by the service under the lock; nothing is written without it */
+    public function test_a_correction_that_settles_the_payment_needs_payment_reconcile_and_one_that_does_not_settle_does_not(): void
+    {
+        $order = $this->bankOrder();
+        $typo = $this->receive($order, 9000, 'REF-TYPO');
+        $before = $this->snapshot($order);
+
+        $role = \EasyCo\Staff\Role::create('Manager only '.\Illuminate\Support\Str::uuid(), [Permission::ORDER_VIEW, Permission::ORDER_MANAGE]);
+        app(\EasyCo\Staff\Contracts\RoleRepository::class)->save($role);
+        $staff = \EasyCo\Staff\Staff::create('mgr-'.\Illuminate\Support\Str::uuid().'@example.com', app(\EasyCo\Staff\Contracts\PasswordHasher::class)->hash('irrelevant'), 'Manager Tester', $role);
+        app(\EasyCo\Staff\Contracts\StaffRepository::class)->save($staff);
+        $this->actingAs(\EasyCo\Staff\Persistence\Eloquent\StaffModel::find($staff->id()), 'staff');
+        $this->hooks = [];
+
+        try {
+            $this->correct($typo, 10000, reference: 'REF-FIXED', reason: 'typed 90 instead of 100');
+            $this->fail('a correction that settles needs payment_reconcile.');
+        } catch (\App\Services\Exceptions\PaymentReconcilePermissionDeniedException) {
+            // expected
+        }
+
+        $this->assertSame($before, $this->snapshot($order), 'nothing was written');
+        $this->assertSame([], $this->hooks);
+        $this->assertFalse($this->freshPayment($order['payment'])->isSettled());
+
+        // a correction that leaves the mismatch is still the order manager's alone
+        $this->correct($typo, 9500, reference: 'REF-TYPO', reason: 'it was 95');
+        $this->assertFalse($this->freshPayment($order['payment'])->isSettled());
     }
 
     public function test_before_settlement_a_correction_that_leaves_a_mismatch_only_corrects(): void

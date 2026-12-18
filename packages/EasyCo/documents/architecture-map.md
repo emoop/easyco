@@ -109,10 +109,15 @@ A door is the one place that changes its state. The last column names the archit
 | Stock | SET `StockAdjuster`; ± `StockLevelRepository::increase/decrease` | `StockWriteCallersTest` |
 | Promotion | `PromotionValidator` (soft), `PromotionRedeemer::redeemAtomically` (final), `PromotionWriter` (writes) | locks: `RepeatableReadCallersTest` |
 | Order | the `Order` aggregate + `OrderRepository` | `RawTableWriteTest` (raw writes to `orders`) |
-| Payment / refund | `OrderRefunder`, `RefundStatusChanger`, `PaymentReceiptRecorder`, `OrderPaymentConfirmer`; `RefundPermissionPolicy`, `PaymentReconcilePolicy` | — |
-| Customer / login | `Account` + `AccountRepository`; `PasswordPolicy` via `PasswordRule`; `LoginLockout` | passwords: `PasswordFieldsUsePolicyTest` |
+| Payment / refund | `OrderRefunder`, `RefundStatusChanger`, `PaymentReceiptRecorder`, `OrderPaymentConfirmer`; `RefundPermissionPolicy`, `PaymentReconcilePolicy`. Paying out or cancelling a refund and accepting a short or over bank transfer also need `ORDER_MANAGE`; a receipt correction that settles the payment needs `PAYMENT_RECONCILE` (SEC-5e, checked in the services) | `RefundStatusChangerTest`, `PaymentMismatchAcceptanceTest`, `PaymentReceiptCorrectionTest` (`tests/Feature/`) |
+| Customer / login | `Account` + `AccountRepository`; `PasswordPolicy` via `PasswordRule`; `LoginLockout` (per (email, IP) and per account, `SECURITY_MODE` default `block`, SEC-5e); a password change keeps the new hash in the session that made it (`AccountPasswordController`) | passwords: `PasswordFieldsUsePolicyTest`; lock: `tests/Feature/Security/AccountLockoutCounterTest.php`; session: `tests/Feature/Account/AccountLoginSecurityTest.php` |
 | Staff and roles | `App\Services\Staff\StaffAdministration` (create, edit, role change, password, deactivate / reactivate; role create / edit); the actor's rights are checked inside it by `StaffPermissionPolicy` | `StaffWriteDoorTest` |
-| Staff / route rights | `AuthorizesViaStaffPermission`, `EnsureStaffHasPermission` (`staff.can:*`), `StaffPermissionPolicy` | routes: `tests/Feature/MerchantRoutesRequirePermissionTest.php` |
+| Staff / route rights | `AuthorizesViaStaffPermission` (also answers the built-in actions' `get*AuthorizationResponse()`, SEC-5e), `EnsureStaffHasPermission` (`staff.can:*`), `StaffPermissionPolicy` | routes: `tests/Feature/MerchantRoutesRequirePermissionTest.php`; built-in actions: `BuiltInActionsAreAuthorizedTest` |
+| A queued job that acts for staff | `QueuedActorGuard`, asked by `ProductMassEditChunk` and `DeleteUnusedMediaJob` when they run: the staff member is active and still holds the permissions, else the job skips and writes nothing (SEC-5e) | `ProductMassEditTest`, `tests/Feature/Media/MediaDeletePageTest.php` |
+| Page re-check | a Filament page that depends on a permission or a setting checks it in `mount()` and `hydrate()`: `ProductActivityLog`, `ActivityLogJournal` (SEC-5e) | `ProductActivityLogTest`, `ActivityLogJournalTest` |
+| Absolute URLs | `UrlScheme::pinRootFromAppUrl()`: scheme and host of every generated URL are APP_URL's; `X-Forwarded-Host` is not trusted and the Varnish template unsets it (SEC-5e) | `tests/Feature/Security/ForwardedHostTest.php`, `docker/varnish/tests/forwarded_host.vtc` |
+| Order editor: added line | `OrderEditor` resolves every added line through `OrderAddLinePricer` itself (live price, sellable now); an unreadable discount is a validation message (SEC-5e) | `OrderEditorTest`, `OrderEditActionTest` (`tests/Feature/`) |
+| Saved addresses (the limit of 20) | `AddressController::store()`: lock on the account's row, count and write in one transaction (SEC-5e) | `tests/Feature/Concurrency/AddressLimitRaceTest.php` |
 | Mail | `MailDispatcher` + `SendMailJob`; `AccountMails` + `SendAccountMailJob`; `MailConfigurator`; `MailSetupCheck` | `MailLogSendDoorTest`, `MailProviderDoorTest` |
 | Media / upload | `UploadedFileType` via `MediaStorageAdapter::store()` | `UploadedFileDoorTest` |
 | Page cache | `CachePurgeCollector` ← `CachePurgeListeners`; `StorefrontCacheHeaders`; `CacheVersion` | — |
@@ -189,6 +194,7 @@ The doors and the package boundaries are pinned by the tokenizer tests in `tests
 | `MailLogSendDoorTest`, `MailProviderDoorTest` | mail sending and providers |
 | `UploadedFileDoorTest` | file type and stored name of an upload |
 | `PasswordFieldsUsePolicyTest`, `AdminLabelsTest` | password fields, admin labels |
+| `BuiltInActionsAreAuthorizedTest` | a built-in Filament action in `app/Filament` that is not tied to a permission (SEC-5e) |
 | `CourierCodeLiteralTest` | a courier code written as a literal outside `CourierDirectory` and the courier packages (VAL-2c) |
 | `ModuleBoundaryDoorsTest` | the draft verifier before any write or call, the tracking-number rule's single home, the settings repository out of module code, the panel's sanitiser and data (SEC-5d) |
 | `CheckModuleCommandTest`, `CoreUseScannerTest` | the module check `php artisan easyco:check-module <path>` (`app/Modules/Check`, VAL-2e): static, never runs the module; it shares the scanner of these tests (`app/Support/Scan`) |

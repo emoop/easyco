@@ -7,6 +7,7 @@ use App\Security\Lockout\CustomerLoginLockout;
 use EasyCo\Account\Persistence\Eloquent\AccountModel;
 use EasyCo\Account\Security\AccountSessionVersion;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Tests\Feature\Account\Concerns\DrivesAccountApi;
 use Tests\TestCase;
@@ -177,6 +178,28 @@ class AccountLoginSecurityTest extends TestCase
         // session B: it still carries version 0
         $this->flushSession();
         $this->withSession([AccountSessionVersion::SESSION_KEY => 0]);
+        $this->actingAs($account->fresh(), 'customer');
+        $this->getJson('/api/account/me')->assertStatus(401);
+    }
+
+    /** SEC-5e: the session that changed the password holds the NEW hash (Sanctum compares it on every request); one that holds the old hash is ended */
+    public function test_the_session_that_changed_the_password_keeps_the_new_password_hash_and_a_session_with_the_old_one_ends(): void
+    {
+        $account = $this->verifiedAccount('user@example.com');
+
+        $this->login()->assertStatus(200);
+        $oldHash = session('password_hash_customer');
+        $this->assertNotNull($oldHash, 'sign-in keeps the hash of the password it was made with');
+
+        $this->putJson('/api/account/password', ['current_password' => $this->strong, 'password' => 'a-brand-new-pass-77', 'password_confirmation' => 'a-brand-new-pass-77'])->assertStatus(200);
+
+        $newHash = session('password_hash_customer');
+        $this->assertNotSame($oldHash, $newHash, 'this session now holds the new password hash');
+        $this->assertSame(Auth::guard('customer')->hashPasswordForCookie((string) $account->fresh()->password), $newHash);
+
+        // another session: still the old version and the old hash
+        $this->flushSession();
+        $this->withSession([AccountSessionVersion::SESSION_KEY => 0, 'password_hash_customer' => $oldHash]);
         $this->actingAs($account->fresh(), 'customer');
         $this->getJson('/api/account/me')->assertStatus(401);
     }
