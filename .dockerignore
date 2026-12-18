@@ -35,6 +35,7 @@ public/css/filament
 public/js/filament
 
 tests
+examples
 packages/EasyCo/*/tests
 phpunit.xml
 rt.sh

@@ -35,7 +35,7 @@ Domains (packages/EasyCo/*), one line each:
 - Shipments: waybills (shipment, parcels, events).
 - CourierBoxNow / CourierEcont / CourierSpeedy: one courier adapter each, on Shipping.
 - Extensibility: WordPress-style Hook actions/filters.
-- Modules: module manifest, registry, gate, licence (paid modules, module-api.md).
+- Modules: module manifest, registry, gate, licence (paid modules, module-api.md; writing a module: module-guide.md, starter in examples/module-skeleton/, not loaded by the core).
 
 Read each domain's packages/EasyCo/documents/{domain}-domain-design.md
 (where one exists) before working in it.

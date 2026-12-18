@@ -203,6 +203,7 @@ The doors and the package boundaries are pinned by the tokenizer tests in `tests
 |---|---|
 | What rule owns this value or state change? | [validation-architecture.md](validation-architecture.md) |
 | What may a module call? | [module-api.md](module-api.md) |
+| How do I write a module? (steps, rules, the check, a release; the starter is `examples/module-skeleton/`) | [module-guide.md](module-guide.md) |
 | How does the page cache work? | [storefront-cache-contract.md](storefront-cache-contract.md) |
 | How is it deployed? | [deploy-docker.md](deploy-docker.md) |
 | How does CI run? | [ci.md](ci.md) |

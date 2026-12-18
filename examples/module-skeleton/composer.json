@@ -1,0 +1,25 @@
+{
+    "name": "example/skeleton-module",
+    "description": "A minimal EasyCo module to copy from: a manifest, a provider, a panel on the styling kit, texts in bg and en, one test. Not loaded by the core.",
+    "type": "easyco-module",
+    "license": "MIT",
+    "require": {
+        "php": "^8.3"
+    },
+    "autoload": {
+        "psr-4": {
+            "Example\\Skeleton\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Example\\Skeleton\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "easyco-module": {
+            "code": "skeleton",
+            "manifest": "Example\\Skeleton\\Manifest"
+        }
+    }
+}
