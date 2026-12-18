@@ -342,13 +342,14 @@ class AddressControllerTest extends TestCase
 
     /**
      * PH-1: the phone is no longer free text (ValidPhone), so a 32-character run of letters is refused by design; its at-limit case is the other
-     * fields only, and the phone's own rules are in PhoneValidationTest.
+     * fields only, and the phone's own rules are in PhoneValidationTest. VAL-3b: the same for the postcode, which is a postcode of its country (at most 12 characters
+     * outside Bulgaria, four digits in it): its over-limit case stays, and its own rules are in PostalCodeTest.
      *
      * @return array<string, array{string, int}>
      */
     public static function hardenedFreeTextFields(): array
     {
-        return array_diff_key(self::hardenedTextFields(), ['phone' => true]);
+        return array_diff_key(self::hardenedTextFields(), ['phone' => true, 'postal_code' => true]);
     }
 
     #[DataProvider('hardenedFreeTextFields')]
@@ -496,5 +497,44 @@ class AddressControllerTest extends TestCase
         $reloaded = app(AddressRepository::class)->findById((string) $id);
         $this->assertSame(AddressDeliveryType::STREET_ADDRESS, $reloaded->deliveryType());
         $this->assertSame('Sofia', $reloaded->city());
+    }
+
+    // ---- VAL-3b: the postcode of an address is judged by the one rule, in the address's country --------------------------------------------------
+
+    public function test_the_postcode_is_judged_by_the_country_of_the_address_and_stored_in_its_normal_form(): void
+    {
+        $this->loggedInAccount();
+
+        $bg = $this->postJson('/api/addresses', $this->streetAddressPayload(['postal_code' => ' 1 000 ']))->assertStatus(201);
+        $this->assertSame('1000', $bg->json('postal_code'));
+
+        $uk = $this->postJson('/api/addresses', $this->streetAddressPayload(['country' => 'GB', 'phone' => '+442071838750', 'postal_code' => 'sw1a  1aa']))->assertStatus(201);
+        $this->assertSame('SW1A 1AA', $uk->json('postal_code'));
+
+        $this->assertSame(['1000', 'SW1A 1AA'], AddressModel::query()->orderBy('id')->pluck('postal_code')->all());
+    }
+
+    public function test_a_bad_postcode_is_a_422_field_error_on_create_and_on_update_and_writes_nothing(): void
+    {
+        $this->loggedInAccount();
+        $id = $this->postJson('/api/addresses', $this->streetAddressPayload())->assertStatus(201)->json('id');
+
+        foreach ([['BG', '12345'], ['BG', 'ABCD'], ['DE', '1234567890123'], ['DE', '<b>1</b>']] as [$country, $code]) {
+            $payload = $this->streetAddressPayload(['country' => $country, 'postal_code' => $code, 'phone' => $country === 'BG' ? '+359888123456' : '+4930123456']);
+
+            $this->postJson('/api/addresses', $payload)->assertStatus(422)->assertJsonValidationErrors('postal_code');
+            $this->putJson('/api/addresses/'.$id, $payload)->assertStatus(422)->assertJsonValidationErrors('postal_code');
+        }
+
+        $this->assertSame(1, AddressModel::count());
+        $this->assertSame('1000', AddressModel::findOrFail($id)->postal_code, 'the update did not write');
+    }
+
+    public function test_a_blank_postcode_stays_optional_in_the_address_book(): void
+    {
+        $this->loggedInAccount();
+
+        $this->postJson('/api/addresses', $this->streetAddressPayload(['postal_code' => null]))->assertStatus(201)->assertJsonPath('postal_code', null);
+        $this->postJson('/api/addresses', $this->streetAddressPayload(['postal_code' => '']))->assertStatus(201);
     }
 }

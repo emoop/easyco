@@ -11,6 +11,7 @@ use App\Orders\OrderDeliveryBalance;
 use App\Rules\KnownCountryCode;
 use App\Rules\PlainText;
 use App\Rules\ValidPhone;
+use App\Rules\ValidPostalCode;
 use App\Services\DeliveryChange\DeliveryChangeRefusedException;
 use App\Services\DeliveryChange\DeliveryChangeRequest;
 use App\Services\DeliveryChange\OrderDeliveryChanger;
@@ -401,6 +402,14 @@ final class DeliveryChangeDialog
                     ->label(__('orders.fields.postal_code'))
                     ->maxLength(32)
                     ->rule(new PlainText)
+                    // VAL-3b: the one postcode rule, in the country the form shows; the order's own postcode left as it is is not refused (an old order keeps what it holds)
+                    ->rule(static fn (Get $get): \Closure => static function (string $attribute, mixed $value, \Closure $fail) use ($get, $order): void {
+                        if (is_string($value) && trim($value) === trim((string) $order->postalCode())) {
+                            return;
+                        }
+
+                        ValidPostalCode::forCountry(self::text($get('country')))->validate($attribute, $value, $fail);
+                    })
                     ->visible($street)
                     ->live(onBlur: true)
                     ->afterStateUpdated(fn (Set $set, Get $get) => self::refreshExpected($get, $set, $order)),

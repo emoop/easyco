@@ -675,6 +675,44 @@ class OrderDeliveryChangeTest extends TestCase
         $this->assertSame(0, $this->fresh($orderId)->editRevision());
     }
 
+    // ---- VAL-3b: the postcode of an address is judged by the one rule, in the dialog and in the service --------------------------------------------
+
+    public function test_the_dialog_refuses_a_postcode_that_is_not_one_of_the_country_and_writes_nothing(): void
+    {
+        $this->actingAsStaff('Administrator');
+        $orderId = $this->place()->id();
+
+        $this->dialog($orderId)->fillForm(['postal_code' => '12345'])->callMountedAction()->assertHasFormErrors(['postal_code']);
+        $this->dialog($orderId)->fillForm(['country' => 'DE', 'city' => 'Berlin', 'postal_code' => '<b>'])->callMountedAction()->assertHasFormErrors(['postal_code']);
+
+        $this->assertSame(0, $this->fresh($orderId)->editRevision());
+        $this->assertNull($this->fresh($orderId)->postalCode());
+    }
+
+    public function test_the_service_is_the_door_too_and_stores_the_normal_form(): void
+    {
+        $this->actingAsStaff('Administrator');
+        $orderId = $this->place()->id();
+        $before = $this->snapshot($orderId);
+
+        try {
+            $this->change($orderId, $this->street(['postalCode' => '12345']), 500);
+            $this->fail('a postcode that is not Bulgarian was taken');
+        } catch (\InvalidArgumentException $e) {
+            $this->assertStringContainsString('postal code', $e->getMessage());
+        }
+
+        $this->assertEquals($before, $this->snapshot($orderId), 'nothing is written');
+
+        $this->change($orderId, $this->street(['postalCode' => ' 1 303 ']), 500);
+        $this->assertSame('1303', $this->fresh($orderId)->postalCode());
+
+        // the order's own postcode, left as it is, is never refused: an old order keeps what it holds
+        DB::table('orders')->where('id', $orderId)->update(['postal_code' => '12345']);
+        $this->change($orderId, $this->street(['postalCode' => '12345', 'addressLine1' => 'Vitosha Blvd 2']), 500);
+        $this->assertSame('12345', $this->fresh($orderId)->postalCode());
+    }
+
     public function test_a_stale_dialog_writes_nothing(): void
     {
         $this->actingAsStaff('Administrator');

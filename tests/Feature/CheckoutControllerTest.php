@@ -550,10 +550,16 @@ class CheckoutControllerTest extends TestCase
      * The longest value the field's own rules actually accept: $limit characters
      * of Cyrillic for the free-text fields, 32 for the phone, and 254 characters
      * of ASCII for the email (RFC 5321) — an address, unlike a name, cannot be Cyrillic.
+     * The postcode (VAL-3b): 12 characters, the width of the one rule outside Bulgaria.
      */
     private function longestAcceptedValue(string $field, int $limit): string
     {
-        return $field === 'email' ? $this->emailOfLength($limit) : str_repeat('я', $limit);
+        // VAL-3b: a postcode outside Bulgaria is at most 12 characters of letters, digits, a space or a hyphen (PostalCodes): that is the longest the rule accepts, whatever the column holds
+        return match ($field) {
+            'email' => $this->emailOfLength($limit),
+            'postal_code' => str_repeat('A', 12),
+            default => str_repeat('я', $limit),
+        };
     }
 
     /**

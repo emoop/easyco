@@ -12,7 +12,9 @@ use Illuminate\Validation\ValidationException;
 use App\Rules\KnownCountryCode;
 use App\Rules\PlainText;
 use App\Rules\ValidPhone;
+use App\Rules\ValidPostalCode;
 use App\Services\PhoneNumbers;
+use App\Services\PostalCodes;
 use EasyCo\Address\Address;
 use EasyCo\Address\Contracts\AddressRepository;
 use EasyCo\Address\Enums\AddressDeliveryType;
@@ -195,6 +197,11 @@ class AddressController extends Controller
         // Stored as E.164 (stage PH-1): the rule has just judged the number against this address's country.
         $validated['phone'] = PhoneNumbers::e164($validated['phone'], $validated['country'] ?? null) ?? $validated['phone'];
 
+        // VAL-3b: stored in the postcode's one normal form (the rule has just judged it against this address's country); a blank one stays as the field was (optional).
+        if (isset($validated['postal_code']) && trim((string) $validated['postal_code']) !== '') {
+            $validated['postal_code'] = PostalCodes::normalised($validated['postal_code'], $validated['country'] ?? null);
+        }
+
         return $validated;
     }
 
@@ -219,7 +226,7 @@ class AddressController extends Controller
             'country' => ['required', 'string', new KnownCountryCode('delivery.country.invalid')],
             'city' => ['required', 'string', 'max:255', new PlainText()],
             'address_line_1' => ['required', 'string', 'max:255', new PlainText()],
-            'postal_code' => ['nullable', 'string', 'max:255', new PlainText()],
+            'postal_code' => ['nullable', 'string', 'max:255', new PlainText(), new ValidPostalCode('country')],
             'address_line_2' => ['nullable', 'string', 'max:255', new PlainText()],
             // The fields of an office or a locker have no place on a street address.
             'carrier_code' => 'prohibited',
