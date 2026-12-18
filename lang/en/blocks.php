@@ -61,6 +61,8 @@ return [
         'reason' => 'Reason (optional)',
         'type' => 'What to block',
         'value' => 'The phone, the email or the IP address',
+        'country' => 'Delivery country',
+        'country_help' => 'For a phone: a number written without an international prefix is read by the rules of this country.',
     ],
 
     'notice' => [

@@ -2,6 +2,8 @@
 
 namespace App\Mail;
 
+use EasyCo\Values\EmailAddress;
+
 /**
  * The header-injection guard (mail-design.md §5.4, §10): the ONE place a value that may have been typed by a
  * person becomes a header value (subject, display name, reply-to name) or a recipient address.
@@ -70,7 +72,7 @@ final class MailHeader
             return null;
         }
 
-        if (substr_count($value, '@') !== 1 || filter_var($value, FILTER_VALIDATE_EMAIL) === false) {
+        if (substr_count($value, '@') !== 1 || EmailAddress::tryFrom($value) === null) {
             return null;
         }
 

@@ -10,6 +10,7 @@ use App\Services\GuestOrderAttacher;
 use EasyCo\Account\Persistence\Eloquent\AccountModel;
 use EasyCo\Account\Security\SignedLink;
 use EasyCo\Extensibility\Hook;
+use EasyCo\Values\EmailAddress;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -124,7 +125,7 @@ class AccountVerificationController extends Controller
     /** always 202; sends only for an existing unverified account, at most 3 an hour per address */
     public function resend(Request $request): JsonResponse
     {
-        $data = $request->validate(['email' => 'required|string|max:254']);
+        $data = $request->validate(['email' => ['required', 'string', 'max:'.EmailAddress::MAX_LENGTH]]);
 
         $this->timeboxed(function () use ($data): void {
             $over = $this->overBudget('verify-resend', $data['email']);

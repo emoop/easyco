@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Rules\KnownCountryCode;
 use App\Rules\PlainMultilineText;
 use App\Rules\PlainText;
+use App\Rules\ValidEmailAddress;
 use App\Rules\ValidPhone;
 use App\Services\PhoneNumbers;
 use App\Services\CheckoutInput;
@@ -30,6 +31,7 @@ use App\Services\ShippingRefusalReason;
 use App\Services\PaymentMethodAdapterResolver;
 use App\Settings\StoreLocale;
 use EasyCo\Address\Enums\AddressDeliveryType;
+use EasyCo\Values\EmailAddress;
 use EasyCo\Inventory\Exceptions\InsufficientStockException;
 use EasyCo\OperationalSales\Contracts\TransactionRepository;
 use EasyCo\OperationalSales\SaleLine;
@@ -135,7 +137,7 @@ class CheckoutController extends Controller
 
         // ACC-3c: the optional delivery-mails recipient: trimmed and lower-cased here (a blank one is none); the rules below judge the rest.
         if (is_string($request->input('recipient_email'))) {
-            $recipient = mb_strtolower(trim($request->input('recipient_email')));
+            $recipient = EmailAddress::normalise($request->input('recipient_email'));
             $request->merge(['recipient_email' => $recipient === '' ? null : $recipient]);
         }
 
@@ -149,6 +151,8 @@ class CheckoutController extends Controller
         // COUR-2a.5: a SAVED street address goes out as `address_id`, so the rule above never sees its postcode. One saved before the postcode became
         // required may have none: refused here the same way (a field error on `postal_code`), before anything is written. Another account's address
         // or an unknown id is left to the orchestrator's own 404.
+        $saved = null;
+
         if ($account !== null && isset($validated['address_id'])) {
             $saved = app(\EasyCo\Address\Contracts\AddressRepository::class)->findById((string) $validated['address_id']);
 
@@ -157,9 +161,14 @@ class CheckoutController extends Controller
             }
         }
 
-        // Stored as E.164 (stage PH-1): ValidPhone has just judged the number against the delivery country (the saved address's own with `address_id`,
-        // whose phone is the one the order takes).
+        // Stored as E.164 (stage PH-1): ValidPhone has just judged the number against the delivery country (the saved address's own with `address_id`).
         $validated['phone'] = PhoneNumbers::e164($validated['phone'], $validated['country'] ?? null) ?? $validated['phone'];
+
+        // VAL-3: with `address_id` the order takes the SAVED address's phone, in E.164 (the orchestrator builds the order from the address): what was typed is not kept
+        // raw next to it, so the promotion identity, the block check and the order's own key are all made from the one number.
+        if ($saved !== null && $saved->accountId() === (string) $account?->getAuthIdentifier()) {
+            $validated['phone'] = PhoneNumbers::e164($saved->phone(), $saved->country()) ?? $saved->phone();
+        }
 
         // THE TERMS (checkout form v2, section 6.3; order-context-design.md 9.1 and 9.7). Asked only when the merchant has them ON and a URL
         // to read them at; then an acceptance and the version the page displayed are REQUIRED, with their own machine reasons (a translated
@@ -266,6 +275,12 @@ class CheckoutController extends Controller
         }
 
         $consent = $this->formSettings->newsletterEnabled() && isset($validated['marketing_consent']) ? (bool) $validated['marketing_consent'] : null;
+
+        // acc-4-gdpr-design.md D6 (VAL-3): a person on the suppression list (email or phone, the phone keyed in the country it is delivered to) is added to no audience
+        // by a tick at checkout: the consent is recorded as not given, whatever was ticked, and the form says nothing about it.
+        if ($consent === true && $this->isSuppressed($validated['email'], $validated['phone'], $validated['country'] ?? $saved?->country())) {
+            $consent = false;
+        }
 
         $accountId = Auth::guard('customer')->check() ? (string) Auth::guard('customer')->id() : null;
 
@@ -430,7 +445,7 @@ class CheckoutController extends Controller
             'invoice.postal_code' => ['required_with:invoice', 'string', 'max:32', new PlainText()],
             'invoice.address_line_1' => ['required_with:invoice', 'string', 'max:255', new PlainText()],
             'invoice.address_line_2' => ['nullable', 'string', 'max:255', new PlainText()],
-            'invoice.email' => ['nullable', 'email', 'max:255'],
+            'invoice.email' => ['nullable', 'string', new ValidEmailAddress()],
         ];
     }
 
@@ -665,10 +680,10 @@ class CheckoutController extends Controller
             // body carrying a kilobyte where an id belongs is a 422 field error
             // instead of a lookup of it.
             'cart_id' => 'required|string|max:255',
-            // 254 = the RFC 5321 path limit, and what the framework's own `email` rule accepts. A stop-gap until VAL-3's EmailAddress owns the number.
-            'email' => 'required|email|max:254',
-            // ACC-3c: optional, RFC email, at most 254 characters (the column), plain text; equal to the buyer's address it is stored as NULL by the order itself.
-            'recipient_email' => ['nullable', 'string', 'email', 'max:254', new PlainText()],
+            // VAL-3: the one email rule (EmailAddress: valid, at most 254 characters = the RFC 5321 path limit).
+            'email' => ['required', 'string', new ValidEmailAddress()],
+            // ACC-3c: optional, a valid email of at most 254 characters (the column), plain text; equal to the buyer's address it is stored as NULL by the order itself.
+            'recipient_email' => ['nullable', 'string', new ValidEmailAddress(), new PlainText()],
             // The recipient's name is TWO fields (checkout form v2, section 2.4). A client that still sends `recipient_name` alone gets
             // the two `required` errors: the old field is not in the rules.
             'recipient_first_name' => ['required', 'string', 'max:100', new PlainText()],
@@ -846,5 +861,15 @@ class CheckoutController extends Controller
     private static function placementTime(): \DateTimeImmutable
     {
         return now()->startOfSecond()->toDateTimeImmutable();
+    }
+
+    /** The suppression list (email or phone) holds this person; a list that cannot be read (no hash key) counts as «yes»: nobody is added by mistake. */
+    private function isSuppressed(string $email, string $phone, ?string $country): bool
+    {
+        try {
+            return app(\App\Privacy\SuppressionList::class)->isSuppressed($email, $phone, $country);
+        } catch (\App\Privacy\PrivacyNotConfigured) {
+            return true;
+        }
     }
 }

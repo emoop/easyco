@@ -5,9 +5,11 @@ namespace App\Storefront\Design;
 use App\Rules\PlainText;
 use App\Rules\ValidPhone;
 use App\Settings\AppearanceSettings;
+use App\Settings\StoreCountry;
 use App\Storefront\Footer\FooterCatalog;
 use App\Storefront\Header\HeaderCatalog;
 use App\Storefront\Support\DescriptionSanitizer;
+use EasyCo\Values\EmailAddress;
 
 /**
  * THE ONE VALIDATION PER FIELD KIND (DS-1, design-screen-design.md section 2). The header (D2) and the footer (FT-1) used to carry two near-copies of the same code; both validators now
@@ -247,7 +249,7 @@ final class FieldKinds
             return '';
         }
 
-        if (mb_strlen($value) > $max || filter_var($value, FILTER_VALIDATE_EMAIL) === false || ! self::isPlain($value)) {
+        if (mb_strlen($value) > $max || EmailAddress::tryFrom($value) === null || ! self::isPlain($value)) {
             $fail($path, 'bad_email', []);
 
             return '';
@@ -402,7 +404,8 @@ final class FieldKinds
         }
 
         $failed = false;
-        ValidPhone::forCountry(isset($spec['country']) ? (string) $spec['country'] : null)->validate($path, $value, static function () use (&$failed) {
+        // a design phone is the shop's own contact number: without a country in the spec, a national number is read in the STORE's country (ValidPhone refuses one with none)
+        ValidPhone::forCountry(isset($spec['country']) ? (string) $spec['country'] : app(StoreCountry::class)->currentOrNull())->validate($path, $value, static function () use (&$failed) {
             $failed = true;
 
             return new class

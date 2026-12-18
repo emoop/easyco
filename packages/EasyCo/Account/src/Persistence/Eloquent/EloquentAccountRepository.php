@@ -5,7 +5,9 @@ namespace EasyCo\Account\Persistence\Eloquent;
 use EasyCo\Account\Account;
 use EasyCo\Account\Contracts\AccountRepository;
 use EasyCo\Account\Exceptions\EmailAlreadyRegisteredException;
+use EasyCo\Values\EmailAddress;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Carbon;
 
 /** Maps the Account entity onto the accounts table. */
 final class EloquentAccountRepository implements AccountRepository
@@ -16,14 +18,18 @@ final class EloquentAccountRepository implements AccountRepository
             ? AccountModel::findOrFail($account->id())
             : new AccountModel();
 
-        $model->email = $account->email();
+        $model->email = $account->email()->value();
         $model->password = $account->passwordHash();
+
+        if ($account->verificationChanged()) {
+            $model->email_verified_at = $account->emailVerifiedAt() === null ? null : Carbon::instance($account->emailVerifiedAt());
+        }
 
         try {
             $model->save();
         } catch (QueryException $e) {
             if ($this->isEmailUniqueViolation($e)) {
-                throw EmailAlreadyRegisteredException::forEmail($account->email());
+                throw EmailAlreadyRegisteredException::forEmail($account->email()->value());
             }
 
             throw $e;
@@ -41,9 +47,9 @@ final class EloquentAccountRepository implements AccountRepository
         return $model !== null ? $this->toDomainAccount($model) : null;
     }
 
-    public function findByEmail(string $email): ?Account
+    public function findByEmail(EmailAddress $email): ?Account
     {
-        $model = AccountModel::where('email', strtolower($email))->first();
+        $model = AccountModel::where('email', $email->value())->first();
 
         return $model !== null ? $this->toDomainAccount($model) : null;
     }
@@ -77,8 +83,9 @@ final class EloquentAccountRepository implements AccountRepository
     {
         return Account::reconstituteFromStorage(
             id: (string) $model->id,
-            email: $model->email,
+            email: EmailAddress::from((string) $model->email),
             passwordHash: $model->password,
+            emailVerifiedAt: $model->email_verified_at === null ? null : Carbon::parse($model->email_verified_at)->toDateTimeImmutable(),
         );
     }
 }

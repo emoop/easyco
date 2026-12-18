@@ -101,7 +101,7 @@ class PhoneMobileOnlyTest extends TestCase
 
     public function test_the_address_book_follows_the_same_option(): void
     {
-        $account = Account::register('mobile-'.uniqid().'@example.com', 'hashed-password');
+        $account = Account::register(\EasyCo\Values\EmailAddress::from('mobile-'.uniqid().'@example.com'), 'hashed-password');
         app(AccountRepository::class)->save($account);
         $customer = AccountModel::findOrFail($account->id());
         $payload = ['delivery_type' => 'street_address', 'recipient_first_name' => 'Ana', 'recipient_last_name' => 'Petrova', 'country' => 'BG', 'city' => 'Sofia', 'address_line_1' => 'Vitosha 1'];

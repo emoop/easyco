@@ -2,6 +2,8 @@
 
 namespace EasyCo\Account;
 
+use DateTimeImmutable;
+use EasyCo\Values\EmailAddress;
 use InvalidArgumentException;
 use LogicException;
 
@@ -16,19 +18,26 @@ use LogicException;
  * only the already-hashed string. Hashing happens one layer up, via
  * Contracts\PasswordHasher, before this class is ever constructed;
  * see account-domain-design.md §3 for why that split exists.
+ *
+ * The email is an EasyCo\Values\EmailAddress (VAL-3): the one place an address is trimmed, lower-cased and validated. Every change to an
+ * account row (registration, an email change, a password change or reset, the first verification) is a method of this class saved through
+ * the repository (SEC-ACC): nothing outside the Persistence folder writes the account model.
  */
 final class Account
 {
+    /** true once changeEmail() / verifyEmail() set the verification time: the repository writes `email_verified_at` only then */
+    private bool $verificationChanged = false;
+
     public function __construct(
         private ?string $id,
-        private string $email,
-        private readonly string $passwordHash,
+        private EmailAddress $email,
+        private string $passwordHash,
+        private ?DateTimeImmutable $emailVerifiedAt = null,
     ) {
-        $this->email = self::normalizeAndValidateEmail($email);
         self::assertValidPasswordHash($passwordHash);
     }
 
-    public static function register(string $email, string $passwordHash): self
+    public static function register(EmailAddress $email, string $passwordHash): self
     {
         return new self(id: null, email: $email, passwordHash: $passwordHash);
     }
@@ -43,9 +52,9 @@ final class Account
      * reconstructing this entity from an already-validated row should
      * call it.
      */
-    public static function reconstituteFromStorage(string $id, string $email, string $passwordHash): self
+    public static function reconstituteFromStorage(string $id, EmailAddress $email, string $passwordHash, ?DateTimeImmutable $emailVerifiedAt = null): self
     {
-        return new self(id: $id, email: $email, passwordHash: $passwordHash);
+        return new self(id: $id, email: $email, passwordHash: $passwordHash, emailVerifiedAt: $emailVerifiedAt);
     }
 
     public function id(): ?string
@@ -62,7 +71,7 @@ final class Account
         $this->id = $id;
     }
 
-    public function email(): string
+    public function email(): EmailAddress
     {
         return $this->email;
     }
@@ -72,15 +81,43 @@ final class Account
         return $this->passwordHash;
     }
 
-    private static function normalizeAndValidateEmail(string $email): string
+    public function emailVerifiedAt(): ?DateTimeImmutable
     {
-        $normalized = strtolower($email);
+        return $this->emailVerifiedAt;
+    }
 
-        if (filter_var($normalized, FILTER_VALIDATE_EMAIL) === false) {
-            throw new InvalidArgumentException("Account email \"{$email}\" is not a valid email address.");
+    public function verificationChanged(): bool
+    {
+        return $this->verificationChanged;
+    }
+
+    /** An email change that the owner confirmed through the signed link: the new address is proven, so it is verified from `$at`. */
+    public function changeEmail(EmailAddress $new, DateTimeImmutable $at): void
+    {
+        $this->email = $new;
+        $this->emailVerifiedAt = $at;
+        $this->verificationChanged = true;
+    }
+
+    /** The already-hashed password (hashing is the caller's job, see the class comment). */
+    public function changePasswordHash(string $passwordHash): void
+    {
+        self::assertValidPasswordHash($passwordHash);
+
+        $this->passwordHash = $passwordHash;
+    }
+
+    /** The first proof of the mailbox (a reset link works as one): sets the time once, never moves an earlier one. Returns true when it was the first. */
+    public function verifyEmail(DateTimeImmutable $at): bool
+    {
+        if ($this->emailVerifiedAt !== null) {
+            return false;
         }
 
-        return $normalized;
+        $this->emailVerifiedAt = $at;
+        $this->verificationChanged = true;
+
+        return true;
     }
 
     private static function assertValidPasswordHash(string $passwordHash): void

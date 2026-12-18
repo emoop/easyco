@@ -68,9 +68,9 @@ class PromotionLimitRaceTest extends TestCase
     /** One checkout's tail: its own order (inserted in the same transaction, as placement does), then the locked redemption. */
     private function checkout(Promotion $promotion, string $email, string $phone): void
     {
-        $orderId = (string) $this->insertOrder(['email' => $email, 'phone' => $phone]);
+        $orderId = (string) $this->insertOrder(['email' => $email, 'phone' => $phone, 'phone_key' => \App\Services\PhoneKeys::for($phone, 'BG')]);
 
-        app(PromotionRedeemer::class)->redeemAtomically($promotion, $orderId, PromotionCustomer::of(null, $email, $phone), new DateTimeImmutable());
+        app(PromotionRedeemer::class)->redeemAtomically($promotion, $orderId, PromotionCustomer::of(null, $email, $phone, 'BG'), new DateTimeImmutable());
     }
 
     /** B checks out and commits while A's checkout is already under way; A then reaches the locked check. Returns A's refusal reason, or null. */

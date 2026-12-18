@@ -134,7 +134,7 @@ final class PromoAndGuestAttachTest extends TestCase
 
     private function account(string $email, bool $verified = true): AccountModel
     {
-        $account = Account::register($email, 'hashed-password');
+        $account = Account::register(\EasyCo\Values\EmailAddress::from($email), 'hashed-password');
         app(AccountRepository::class)->save($account);
         $model = AccountModel::findOrFail($account->id());
 

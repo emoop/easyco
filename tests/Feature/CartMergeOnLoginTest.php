@@ -84,7 +84,7 @@ class CartMergeOnLoginTest extends TestCase
     /** A registered account with a known plaintext password, ready to log in via real HTTP. */
     private function registeredAccount(string $email = 'user@example.com', string $password = 'password123'): string
     {
-        $account = Account::register($email, app(PasswordHasher::class)->hash($password));
+        $account = Account::register(\EasyCo\Values\EmailAddress::from($email), app(PasswordHasher::class)->hash($password));
         app(AccountRepository::class)->save($account);
 
         // ACC-1: login needs a VERIFIED account

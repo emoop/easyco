@@ -130,7 +130,7 @@ class PickupPointContractTest extends TestCase
 
     private function customer(): AccountModel
     {
-        $account = Account::register('buyer-'.Str::uuid().'@example.com', 'hashed-password');
+        $account = Account::register(\EasyCo\Values\EmailAddress::from('buyer-'.Str::uuid().'@example.com'), 'hashed-password');
         app(AccountRepository::class)->save($account);
         $model = AccountModel::findOrFail($account->id());
         $this->actingAs($model, 'customer');

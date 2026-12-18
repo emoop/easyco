@@ -128,7 +128,7 @@ class ShipmentDraftVerifierTest extends TestCase
     {
         $orderId = $this->lockerOrderId();
         $order = app(OrderRepository::class)->findById($orderId);
-        $e164 = PhoneNumbers::parse($order->phone(), $order->country())->e164;
+        $e164 = PhoneNumbers::parse($order->phone(), $order->country())->e164();
         $this->assertStringStartsWith('+359', $e164);
         $this->tamper('phone', '0'.substr($e164, 4)); // the national form of the SAME number
         $this->gateway->answerCreate(FakeVoucherGateway::created());

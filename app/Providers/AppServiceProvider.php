@@ -33,6 +33,9 @@ class AppServiceProvider extends ServiceProvider
             ? new \App\Storefront\Cache\VarnishPurger((string) config('cache_purge.url'), (int) config('cache_purge.timeout', 3))
             : new \App\Storefront\Cache\NullPurger);
 
+        // VAL-3: the Order package keys a phone through this reader; the app's one reads numbers with the delivery country.
+        $this->app->bind(\EasyCo\Order\Contracts\PhoneKeyReader::class, \App\Services\PhoneKeys::class);
+
         // P8d: the edge's bot-challenge switch (a null switch until the Varnish one of P8c)
         $this->app->bind(\App\Security\BotChallenge\BotChallengeSwitch::class, \App\Security\BotChallenge\NullBotChallengeSwitch::class);
 

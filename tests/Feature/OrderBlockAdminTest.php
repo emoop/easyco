@@ -37,7 +37,7 @@ class OrderBlockAdminTest extends TestCase
     {
         parent::setUp();
 
-        // PH-1: a phone typed by hand is read with the STORE's country (a configured shop always has one).
+        // VAL-3: a phone typed by hand is read in the DELIVERY country the block form asks for.
         app(\App\Settings\Contracts\SiteSettingsRepository::class)->set(\App\Settings\StoreCountry::KEY, 'BG');
 
         SupportAutoInjectedAssets::$hasRenderedAComponentThisRequest = false;
@@ -188,7 +188,7 @@ class OrderBlockAdminTest extends TestCase
     {
         $order = $this->place();
         $this->actingAsStaff('Administrator');
-        app(OrderBlockService::class)->block(OrderBlockType::PHONE, '0888 123 456', 30);
+        app(OrderBlockService::class)->block(OrderBlockType::PHONE, '0888 123 456', 30, country: 'BG');
         app(OrderBlockService::class)->block(OrderBlockType::EMAIL, 'fake@example.com', null);
 
         $page = $this->orderPage($order);
@@ -205,7 +205,7 @@ class OrderBlockAdminTest extends TestCase
     {
         $order = $this->place();
         $this->actingAsStaff('Administrator');
-        app(OrderBlockService::class)->block(OrderBlockType::PHONE, '0888 123 456', 30);
+        app(OrderBlockService::class)->block(OrderBlockType::PHONE, '0888 123 456', 30, country: 'BG');
 
         $this->orderPage($order)->callAction($this->entry('unblock_phone'))->assertNotified(__('blocks.notice.unblocked'));
 
@@ -256,7 +256,7 @@ class OrderBlockAdminTest extends TestCase
     private function seedBlocks(): void
     {
         $service = app(OrderBlockService::class);
-        $service->block(OrderBlockType::PHONE, '0888 123 456', 180, 'phone reason', '12');
+        $service->block(OrderBlockType::PHONE, '0888 123 456', 180, 'phone reason', '12', country: 'BG');
         $service->block(OrderBlockType::EMAIL, 'Maria.Petrova@gmail.com', null);
         $service->block(OrderBlockType::IP, self::IP, 30);
         OrderBlockModel::query()->create(['type' => 'email', 'value_key' => 'old@x.bg', 'value_display' => 'old@x.bg', 'expires_at' => now()->subDay()]);
@@ -341,12 +341,25 @@ class OrderBlockAdminTest extends TestCase
         $this->actingAsStaff('Administrator');
         $list = Livewire::test(ListOrderBlocks::class);
 
-        $list->callAction('add_block', data: ['type' => 'phone', 'value' => '+359 877 000 111', 'duration' => '180', 'reason' => 'known offender'])->assertNotified(__('blocks.notice.blocked'));
+        $list->callAction('add_block', data: ['type' => 'phone', 'value' => '+359 877 000 111', 'country' => 'BG', 'duration' => '180', 'reason' => 'known offender'])->assertNotified(__('blocks.notice.blocked'));
         $block = OrderBlockModel::query()->sole();
         $this->assertSame(['phone', '+359877000111', null], [$block->type, $block->value_key, $block->source_order_id]);
 
-        $list->callAction('add_block', data: ['type' => 'phone', 'value' => '12345', 'duration' => '180'])->assertNotified(__('blocks.notice.cannot_block'));
+        $list->callAction('add_block', data: ['type' => 'phone', 'value' => '12345', 'country' => 'BG', 'duration' => '180'])->assertNotified(__('blocks.notice.cannot_block'));
         $this->assertSame(1, OrderBlockModel::query()->count());
+
+        // VAL-3: a phone typed by hand asks for the country it is delivered to: without one the form is refused, and nothing is written
+        $list->callAction('add_block', data: ['type' => 'phone', 'value' => '0877 000 222', 'duration' => '180'])->assertHasActionErrors(['country']);
+        $this->assertSame(1, OrderBlockModel::query()->count());
+        $list = Livewire::test(ListOrderBlocks::class);
+
+        // the same national number read in two countries is two different keys: the block follows the country that was chosen; one that is no number there is an
+        // UNVERIFIED key (it can only meet an old row that could not be read either, never the E.164 number above)
+        $list->callAction('add_block', data: ['type' => 'phone', 'value' => '0877 000 222', 'country' => 'BG', 'duration' => '180'])->assertNotified(__('blocks.notice.blocked'));
+        $this->assertSame('+359877000222', OrderBlockModel::query()->latest('id')->firstOrFail()->value_key);
+        $list->callAction('add_block', data: ['type' => 'phone', 'value' => '0877 000 222', 'country' => 'GR', 'duration' => '180'])->assertNotified(__('blocks.notice.blocked'));
+        $this->assertSame('u:877000222', OrderBlockModel::query()->latest('id')->firstOrFail()->value_key);
+        $this->assertSame(3, OrderBlockModel::query()->count());
     }
 
     public function test_the_list_reads_the_blocks_in_one_query_whatever_their_number(): void
@@ -374,7 +387,7 @@ class OrderBlockAdminTest extends TestCase
     public function test_a_stored_phone_is_never_shown_in_full_on_an_order_view_either(): void
     {
         $order = $this->place();
-        app(OrderBlockService::class)->block(OrderBlockType::PHONE, '0888 123 456', 30, 'secret reason');
+        app(OrderBlockService::class)->block(OrderBlockType::PHONE, '0888 123 456', 30, 'secret reason', country: 'BG');
         $this->actingAsCustomRole([Permission::ORDER_VIEW]);
 
         $html = $this->get(OrderResource::getUrl('view', ['record' => $order]))->assertOk()->getContent();

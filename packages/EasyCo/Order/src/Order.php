@@ -9,6 +9,7 @@ use EasyCo\Order\Exceptions\InvalidOrderTransitionException;
 use EasyCo\Order\Exceptions\OrderNotEditableException;
 use EasyCo\Pricing\Currency;
 use EasyCo\Pricing\Money;
+use EasyCo\Values\EmailAddress;
 use InvalidArgumentException;
 use LogicException;
 
@@ -863,9 +864,9 @@ final class Order
     /** Trimmed and lower-cased; blank, or equal to the buyer's address (any case), is no recipient at all. */
     private static function normalizedRecipientEmail(?string $recipientEmail, string $buyerEmail): ?string
     {
-        $value = $recipientEmail === null ? '' : mb_strtolower(trim($recipientEmail));
+        $value = $recipientEmail === null ? '' : EmailAddress::normalise($recipientEmail);
 
-        return $value === '' || $value === mb_strtolower(trim($buyerEmail)) ? null : $value;
+        return $value === '' || $value === EmailAddress::normalise($buyerEmail) ? null : $value;
     }
 
     public function currency(): Currency

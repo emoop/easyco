@@ -23,12 +23,13 @@ final class PromotionCustomer
     ) {
     }
 
-    public static function of(?string $accountId, ?string $email = null, ?string $phone = null): self
+    /** @param  string|null  $deliveryCountry  the country the order is delivered to: a national phone is read in it (PhoneKeys); an E.164 phone needs none */
+    public static function of(?string $accountId, ?string $email = null, ?string $phone = null, ?string $deliveryCountry = null): self
     {
         return new self(
             $accountId !== null && $accountId !== '' ? $accountId : null,
             IdentityKeys::email($email),
-            IdentityKeys::phone($phone),
+            PhoneKeys::for($phone, $deliveryCountry),
         );
     }
 

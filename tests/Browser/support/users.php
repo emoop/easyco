@@ -83,7 +83,7 @@ try {
     $makeCustomer = static function (string $name) use ($tag): array {
         $email = "pw-{$name}-{$tag}@example.invalid";
         $password = bin2hex(random_bytes(12));
-        $account = Account::register($email, Hash::make($password));
+        $account = Account::register(\EasyCo\Values\EmailAddress::from($email), Hash::make($password));
         app(AccountRepository::class)->save($account);
         DB::table('accounts')->where('email', $email)->update(['email_verified_at' => now()]);
 

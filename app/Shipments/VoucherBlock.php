@@ -330,8 +330,8 @@ final class VoucherBlock
 
         return [
             'name' => $order->recipientFullName(),
-            'phone' => $parsed !== null ? PhoneNumbers::formatForDisplay($parsed->e164, $order->country()) : $order->phone(),
-            'phoneValid' => $parsed !== null && ! $parsed->isFixedLine,
+            'phone' => $parsed !== null ? PhoneNumbers::formatForDisplay($parsed->e164(), $order->country()) : $order->phone(),
+            'phoneValid' => $parsed !== null && ! $parsed->isFixedLine(),
         ];
     }
 

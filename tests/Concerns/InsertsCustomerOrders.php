@@ -45,7 +45,7 @@ trait InsertsCustomerOrders
                 'status' => $o['status'] ?? 'placed',
                 'placed_at' => $o['placed_at'] ?? now()->subMinutes(10_000 - count($rows))->toDateTimeString(),
                 'delivery_type' => 'street_address',
-                'phone' => $phone, 'phone_key' => array_key_exists('phone_key', $o) ? $o['phone_key'] : IdentityKeys::phone($phone),
+                'phone' => $phone, 'phone_key' => array_key_exists('phone_key', $o) ? $o['phone_key'] : \EasyCo\Values\PhoneKey::forStored($phone),
                 'recipient_first_name' => $first, 'recipient_last_name' => $last,
                 'name_key' => array_key_exists('name_key', $o) ? $o['name_key'] : IdentityKeys::name($first, $last),
                 'account_id' => $o['account_id'] ?? null,

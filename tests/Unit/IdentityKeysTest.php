@@ -2,7 +2,7 @@
 
 namespace Tests\Unit;
 
-use App\Services\PhoneNumbers;
+use App\Services\PhoneKeys;
 use EasyCo\Order\IdentityKeys;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -17,13 +17,14 @@ class IdentityKeysTest extends TestCase
     public static function phones(): array
     {
         return [
-            'national, with spaces' => ['0888 123 456', '888123456'],
-            'international + (PH-1: E.164 is its own key, exact)' => ['+359888123456', '+359888123456'],
-            'international 00' => ['00359888123456', '888123456'],
-            'with dashes and brackets' => ['(0888) 123-456', '888123456'],
-            'international with spaces' => ['+359 888 123456', '888123456'],
-            'exactly nine digits' => ['888123456', '888123456'],
-            'a landline' => ['02 987 65 43', '029876543'],
+            'national, with spaces' => ['0888 123 456', '+359888123456'],
+            'international + (E.164 is its own key, exact)' => ['+359888123456', '+359888123456'],
+            'international 00' => ['00359888123456', '+359888123456'],
+            'with dashes and brackets' => ['(0888) 123-456', '+359888123456'],
+            'international with spaces' => ['+359 888 123456', '+359888123456'],
+            'without the national zero' => ['888123456', '+359888123456'],
+            'a landline' => ['02 987 65 43', '+35929876543'],
+            'nine digits that are no Bulgarian number: an unverified key of their own' => ['123456789', 'u:123456789'],
             'eight digits is too short' => ['8881234', null],
             'seven digits' => ['1234567', null],
             'letters only' => ['call me', null],
@@ -33,17 +34,18 @@ class IdentityKeysTest extends TestCase
     }
 
     #[DataProvider('phones')]
-    public function test_a_phone_is_its_last_nine_digits_or_nothing(?string $phone, ?string $key): void
+    public function test_a_phone_is_its_e164_key_or_an_unverified_key_or_nothing(?string $phone, ?string $key): void
     {
-        $this->assertSame($key, IdentityKeys::phone($phone));
+        // VAL-3: the ONE key (PhoneKeys), read in the country the order is delivered to: here Bulgaria
+        $this->assertSame($key, PhoneKeys::for($phone, 'BG'));
     }
 
     public function test_the_three_ways_to_write_the_same_number_are_one_key(): void
     {
-        // PH-1: the pure normaliser keeps an E.164 string as it is; turning the typed forms INTO E.164 is the app layer's PhoneNumbers.
-        $this->assertSame(PhoneNumbers::identityKey('0888 123 456', 'BG'), PhoneNumbers::identityKey('+359888123456', 'BG'));
-        $this->assertSame(PhoneNumbers::identityKey('0888 123 456', 'BG'), PhoneNumbers::identityKey('00359888123456', 'BG'));
-        $this->assertNotSame(PhoneNumbers::identityKey('0888 123 456', 'BG'), PhoneNumbers::identityKey('0888 123 457', 'BG'));
+        $this->assertSame(PhoneKeys::for('0888 123 456', 'BG'), PhoneKeys::for('+359888123456', 'BG'));
+        $this->assertSame(PhoneKeys::for('0888 123 456', 'BG'), PhoneKeys::for('00359888123456', 'BG'));
+        $this->assertSame(PhoneKeys::for('0888 123 456', 'BG'), PhoneKeys::for('888123456', 'BG'));
+        $this->assertNotSame(PhoneKeys::for('0888 123 456', 'BG'), PhoneKeys::for('0888 123 457', 'BG'));
     }
 
     /** @return array<string, array{0: ?string, 1: ?string}> */
@@ -143,7 +145,7 @@ class IdentityKeysTest extends TestCase
         ];
 
         $this->assertSame([
-            'phone_key' => '888123456', 'email_key' => 'a@b.bg', 'name_key' => 'ana ivanova', 'place_key' => IdentityKeys::place(false, 'BG', 'Sofia', 'Vitosha 1', null, null),
+            'phone_key' => 'u:888123456', 'email_key' => 'a@b.bg', 'name_key' => 'ana ivanova', 'place_key' => IdentityKeys::place(false, 'BG', 'Sofia', 'Vitosha 1', null, null),
         ], IdentityKeys::forRow($row));
         $this->assertSame(IdentityKeys::forRow($row), IdentityKeys::forRow((array) $row));
     }

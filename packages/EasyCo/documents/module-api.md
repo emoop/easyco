@@ -279,6 +279,7 @@ EasyCo\Order\Enums\OrderDeliveryType::PICKUP_POINT
 App\Services\PhoneNumbers
 App\Services\PhoneNumbers::parse
 App\Services\PhoneNumbers::e164
+# PhoneParse is, since VAL-3, an alias of EasyCo\Values\PhoneNumber: the four public properties (e164, region, type, isFixedLine) are unchanged
 App\Services\PhoneParse
 App\Shipments\CollectOnDelivery
 App\Shipments\CollectOnDelivery::minor

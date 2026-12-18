@@ -3,11 +3,13 @@
 namespace EasyCo\Account\Contracts;
 
 use EasyCo\Account\Account;
+use EasyCo\Values\EmailAddress;
 
 interface AccountRepository
 {
     /**
-     * Insert or update. Implementations must throw
+     * Insert or update (an existing account: its email, its password hash and,
+     * only when the entity changed it, `email_verified_at`). Implementations must throw
      * EasyCo\Account\Exceptions\EmailAlreadyRegisteredException on an
      * email UNIQUE-constraint collision, never let a raw QueryException
      * escape (account-domain-design.md §5).
@@ -17,9 +19,9 @@ interface AccountRepository
     public function findById(string $id): ?Account;
 
     /**
-     * Normalizes $email to lowercase before querying — matches
-     * Account's own construction-time normalization, so a lookup with
-     * any casing finds the same row.
+     * Queries by the normal form of the EmailAddress (trimmed, lower-case),
+     * the same form Account keeps, so a lookup typed in any casing finds
+     * the same row.
      */
-    public function findByEmail(string $email): ?Account;
+    public function findByEmail(EmailAddress $email): ?Account;
 }

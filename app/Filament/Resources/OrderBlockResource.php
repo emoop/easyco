@@ -182,13 +182,22 @@ class OrderBlockResource extends Resource
                     ->required()
                     ->maxLength(255)
                     ->rules([new \App\Rules\PlainText()]),
+                // VAL-3: a phone typed by hand is read in the country it is delivered to (a number written with + or 00 needs none, but the field is asked all the same)
+                \Filament\Forms\Components\Select::make('country')
+                    ->label(__('blocks.form.country'))
+                    ->helperText(__('blocks.form.country_help'))
+                    ->options(fn (): array => \App\Settings\CountryNames::forLocale(app(\App\Settings\StoreLocale::class)->current()))
+                    ->searchable()
+                    ->rule(new \App\Rules\KnownCountryCode('delivery.country.invalid'))
+                    ->visible(fn (\Filament\Schemas\Components\Utilities\Get $get): bool => $get('type') === OrderBlockType::PHONE->value)
+                    ->required(fn (\Filament\Schemas\Components\Utilities\Get $get): bool => $get('type') === OrderBlockType::PHONE->value),
                 ...OrderBlockActions::durationFields(),
                 HelpLink::component('block_identifier'),
             ])
             ->visible(fn (): bool => OrderBlockActions::mayManage())
             ->action(function (array $data): void {
                 try {
-                    app(OrderBlockService::class)->block(OrderBlockType::from($data['type']), (string) $data['value'], OrderBlockActions::daysFrom($data), $data['reason'] ?? null);
+                    app(OrderBlockService::class)->block(OrderBlockType::from($data['type']), (string) $data['value'], OrderBlockActions::daysFrom($data), $data['reason'] ?? null, country: $data['country'] ?? null);
                 } catch (\InvalidArgumentException) {
                     Notification::make()->title(__('blocks.notice.cannot_block'))->danger()->send();
 

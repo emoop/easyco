@@ -57,7 +57,7 @@ class AdminPanelGuardTest extends TestCase
 
     private function registerAccount(string $email = 'user@example.com', string $password = 'password123'): void
     {
-        $account = Account::register($email, app(AccountPasswordHasher::class)->hash($password));
+        $account = Account::register(\EasyCo\Values\EmailAddress::from($email), app(AccountPasswordHasher::class)->hash($password));
         app(AccountRepository::class)->save($account);
     }
 

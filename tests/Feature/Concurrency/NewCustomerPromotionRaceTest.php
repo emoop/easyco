@@ -65,9 +65,9 @@ class NewCustomerPromotionRaceTest extends TestCase
     /** One checkout's tail: its own order (inserted in its transaction, as placement does), then the locked redemption. */
     private function checkout(Promotion $promotion, ?int $accountId, string $email, string $phone): void
     {
-        $orderId = (string) $this->insertOrder(['email' => $email, 'phone' => $phone, 'account_id' => $accountId]);
+        $orderId = (string) $this->insertOrder(['email' => $email, 'phone' => $phone, 'phone_key' => \App\Services\PhoneKeys::for($phone, 'BG'), 'account_id' => $accountId]);
 
-        app(PromotionRedeemer::class)->redeemAtomically($promotion, $orderId, PromotionCustomer::of($accountId === null ? null : (string) $accountId, $email, $phone), new DateTimeImmutable());
+        app(PromotionRedeemer::class)->redeemAtomically($promotion, $orderId, PromotionCustomer::of($accountId === null ? null : (string) $accountId, $email, $phone, 'BG'), new DateTimeImmutable());
     }
 
     /** @return ?string A's refusal reason, or null when A also got the discount */
@@ -75,7 +75,7 @@ class NewCustomerPromotionRaceTest extends TestCase
     {
         $this->openSnapshotOnA($repeatableRead);
         // A's soft check, inside A's snapshot: still a new customer
-        $this->assertFalse(app(PromotionCustomerHistory::class)->hasPreviousOrders(PromotionCustomer::of($a[0] === null ? null : (string) $a[0], $a[1], $a[2])));
+        $this->assertFalse(app(PromotionCustomerHistory::class)->hasPreviousOrders(PromotionCustomer::of($a[0] === null ? null : (string) $a[0], $a[1], $a[2], 'BG')));
 
         $this->committedOnB(fn () => $this->checkout($promotion, ...$b));
 

@@ -2,7 +2,7 @@
 
 namespace App\Services;
 
-use EasyCo\Order\IdentityKeys;
+use EasyCo\Values\PhoneNumber;
 use libphonenumber\NumberParseException;
 use libphonenumber\PhoneNumberFormat;
 use libphonenumber\PhoneNumberType;
@@ -17,14 +17,16 @@ use libphonenumber\PhoneNumberUtil;
  *    (vanity numbers) and extensions are refused: the stored value is the bare number a courier dials.
  *  - formatForDisplay(): the national form for a number of the store's country, the international form otherwise. A Bulgarian mobile is written the
  *    way Bulgarians write it, `0888 123 456` (the library's own national grouping is `088 812 3456`); every other national format is Google's.
- *  - identityKey(): the phone key of cod-protection-design.md 2: the E.164 string (exact) when the number is valid, else the old last-9-digits fallback.
+ *  - the KEY of a number is `PhoneNumber::key()` (its E.164 form); a value that cannot be read has the separate `UnverifiedPhone` key. Both are asked through
+ *    `App\Services\PhoneKeys`, never built here (VAL-3).
+ *  - parse() is the ONLY builder of a `PhoneNumber` (`PhoneNumber::fromVerifiedParts`, `@internal`): PhoneNumberDoorTest pins it.
  */
 final class PhoneNumbers
 {
     /** The longest raw input accepted: the same guard the interim `max:32` gave. */
     public const MAX_RAW_LENGTH = 32;
 
-    public static function parse(string $raw, ?string $country): ?PhoneParse
+    public static function parse(string $raw, ?string $country): ?PhoneNumber
     {
         $raw = trim($raw);
 
@@ -58,18 +60,18 @@ final class PhoneNumbers
 
         $type = $util->getNumberType($number);
 
-        return new PhoneParse(
+        return PhoneNumber::fromVerifiedParts(
             e164: $util->format($number, PhoneNumberFormat::E164),
             region: (string) $util->getRegionCodeForNumber($number),
             type: $type->name,
-            isFixedLine: $type === PhoneNumberType::FIXED_LINE,
+            fixedLine: $type === PhoneNumberType::FIXED_LINE,
         );
     }
 
     /** What is stored: the E.164 form, or null when the number is not valid for that country. */
     public static function e164(string $raw, ?string $country): ?string
     {
-        return self::parse($raw, $country)?->e164;
+        return self::parse($raw, $country)?->e164();
     }
 
     public static function formatForDisplay(string $e164, ?string $storeCountry): string
@@ -82,27 +84,17 @@ final class PhoneNumbers
         }
 
         $util = PhoneNumberUtil::getInstance();
-        $number = $util->parse($parsed->e164, null);
+        $number = $util->parse($parsed->e164(), null);
 
-        if ($storeCountry === null || $parsed->region !== strtoupper($storeCountry)) {
+        if ($storeCountry === null || $parsed->region() !== strtoupper($storeCountry)) {
             return $util->format($number, PhoneNumberFormat::INTERNATIONAL);
         }
 
         // A Bulgarian mobile: 0888 123 456 (the library groups it 088 812 3456).
-        if ($parsed->region === 'BG' && $parsed->type === 'MOBILE' && preg_match('/^\+359(\d{3})(\d{3})(\d{3})$/', $parsed->e164, $m) === 1) {
+        if ($parsed->region() === 'BG' && $parsed->type() === 'MOBILE' && preg_match('/^\+359(\d{3})(\d{3})(\d{3})$/', $parsed->e164(), $m) === 1) {
             return '0'.$m[1].' '.$m[2].' '.$m[3];
         }
 
         return $util->format($number, PhoneNumberFormat::NATIONAL);
-    }
-
-    /** The phone key: the exact E.164 string for a valid number, else the old last-9-digits fallback (IdentityKeys). */
-    public static function identityKey(?string $raw, ?string $country): ?string
-    {
-        if ($raw !== null && ($parsed = self::parse($raw, $country)) !== null) {
-            return $parsed->e164;
-        }
-
-        return IdentityKeys::phone($raw);
     }
 }

@@ -500,15 +500,21 @@ final class CoreUseScanner
 
         $declaring = null;
         $isCase = false;
+        $public = true;
 
         if ($kind === 'method' && $reflection->hasMethod($member)) {
-            $declaring = $reflection->getMethod($member)->getDeclaringClass()->getName();
+            $method = $reflection->getMethod($member);
+            $declaring = $method->getDeclaringClass()->getName();
+            $public = $method->isPublic();
         } elseif ($kind === 'property' && $reflection->hasProperty($member)) {
-            $declaring = $reflection->getProperty($member)->getDeclaringClass()->getName();
+            $property = $reflection->getProperty($member);
+            $declaring = $property->getDeclaringClass()->getName();
+            $public = $property->isPublic();
         } elseif ($kind === 'constant' && $reflection->hasConstant($member)) {
             $constant = $reflection->getReflectionConstant($member);
             $declaring = $constant->getDeclaringClass()->getName();
             $isCase = $constant->isEnumCase();
+            $public = $constant->isPublic();
         } elseif ($kind === 'constant' && $reflection->hasMethod($member)) {
             return;
         }
@@ -518,14 +524,19 @@ final class CoreUseScanner
         }
 
         // a member the class does not have is promised by nobody (not even by §4's «public properties»)
-        $listed = $declaring !== null ? $this->isListed($reflection, $member, $kind, $declaring, $isCase) : $this->api->hasMember($class, $member);
+        // (a member that is not public is promised by nobody either: a line cannot make it so)
+        $listed = $declaring !== null ? $public && $this->isListed($reflection, $class, $member, $kind, $declaring, $isCase) : $this->api->hasMember($class, $member);
 
         $this->uses[] = new CoreUse($class, $member, $kind, $line, $inferred, $listed);
     }
 
-    private function isListed(ReflectionClass $reflection, string $member, string $kind, ?string $declaring, bool $isCase): bool
+    /**
+     * @param  string  $written  the name the member was asked of: the module's own (a type, an import, `new`), or, for a value that came out of a listed call, the listed name of its class ({@see self::listedName()}).
+     *                           Under `class_alias` (VAL-3: `App\Services\PhoneParse` is `EasyCo\Values\PhoneNumber`) the reflection only knows the target; the written name is what the list promised.
+     */
+    private function isListed(ReflectionClass $reflection, string $written, string $member, string $kind, ?string $declaring, bool $isCase): bool
     {
-        $candidates = array_values(array_unique(array_filter([$reflection->getName(), $declaring, ...array_values(class_parents($reflection->getName()) ?: []), ...array_values(class_implements($reflection->getName()) ?: [])])));
+        $candidates = array_values(array_unique(array_filter([$written, $reflection->getName(), $declaring, ...array_values(class_parents($reflection->getName()) ?: []), ...array_values(class_implements($reflection->getName()) ?: [])])));
 
         foreach ($candidates as $candidate) {
             if ($this->api->covers($candidate, $member, $kind, $isCase)) {
@@ -715,11 +726,35 @@ final class CoreUseScanner
             }
 
             if (self::isCore($name)) {
-                $classes[] = $name;
+                $classes[] = $this->listedName($name);
             }
         }
 
         return $classes;
+    }
+
+    /**
+     * The module did not write the class of a value that a listed call returned (`PhoneNumbers::parse(…)?->e164`): it is the declared type of the core's method. When that class is
+     * not listed under its own name but IS listed under an alias (`class_alias`), the use is judged under the alias, so the module is held to what the list promised and no further:
+     * a module that names the target class itself (`use EasyCo\Values\PhoneNumber`) still has a class the list does not know, and fails.
+     */
+    private function listedName(string $class): string
+    {
+        if ($this->api->hasClass($class)) {
+            return $class;
+        }
+
+        foreach ($this->api->classes() as $listed) {
+            if (strcasecmp($listed, $class) === 0) {
+                continue;
+            }
+
+            if ((class_exists($listed) || interface_exists($listed)) && strcasecmp((new ReflectionClass($listed))->getName(), $class) === 0) {
+                return $listed;
+            }
+        }
+
+        return $class;
     }
 
     // ---- small things ------------------------------------------------------------------------------------------------------------------

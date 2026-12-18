@@ -112,7 +112,7 @@ final class GuestOrderBandAndEmailCheckTest extends TestCase
 
     private function account(string $email, bool $verified = true): AccountModel
     {
-        $account = Account::register($email, app(PasswordHasher::class)->hash(self::PASSWORD));
+        $account = Account::register(\EasyCo\Values\EmailAddress::from($email), app(PasswordHasher::class)->hash(self::PASSWORD));
         app(AccountRepository::class)->save($account);
         $model = AccountModel::findOrFail($account->id());
 

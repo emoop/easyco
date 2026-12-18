@@ -340,4 +340,108 @@ class CheckModuleCommandTest extends TestCase
             $this->assertStringContainsString('`'.$rule.'`', $api, $rule.' is not described in module-api.md §13');
         }
     }
+
+    // --- VAL-3.1: a name the list promises under an alias --------------------------------------------------------------------------------------
+
+    /**
+     * `App\Services\PhoneParse` is listed (module-api.md) and is a `class_alias` of `EasyCo\Values\PhoneNumber`. A module is held to the list: what it writes under the listed name, and what a
+     * listed call hands it, is judged by the list; the target class is not listed (that needs a version bump), so naming it is still a finding.
+     *
+     * @return list<array{rule: string, line: int, message: string}> the api.* findings of a one-file module
+     */
+    private function apiFindingsOf(string $body, string $imports = ''): array
+    {
+        $dir = sys_get_temp_dir().'/easyco-check-alias-'.bin2hex(random_bytes(4));
+        mkdir($dir.'/src', 0777, true);
+        file_put_contents($dir.'/src/Sample.php', "<?php\nnamespace Vendor\\Mod;\n".$imports."\nfinal class Sample\n{\n".$body."\n}\n");
+
+        try {
+            $findings = $this->checkJson($dir)['json']['findings'];
+        } finally {
+            @unlink($dir.'/src/Sample.php');
+            @rmdir($dir.'/src');
+            @rmdir($dir);
+        }
+
+        return array_values(array_map(
+            static fn (array $f): array => ['rule' => $f['rule'], 'line' => $f['line'], 'message' => $f['message']],
+            array_filter($findings, static fn (array $f): bool => str_starts_with($f['rule'], 'api.')),
+        ));
+    }
+
+    public function test_a_module_reading_the_listed_alias_passes(): void
+    {
+        $found = $this->apiFindingsOf(<<<'PHP'
+            public static function viaTheListedCall(string $raw, ?string $country): array
+            {
+                $parsed = \App\Services\PhoneNumbers::parse($raw, $country);
+
+                return [$parsed?->e164, $parsed?->region, $parsed?->type, $parsed?->isFixedLine];
+            }
+
+            public static function viaTheListedName(\App\Services\PhoneParse $phone): array
+            {
+                return [$phone->e164, $phone->region, $phone->type, $phone->isFixedLine];
+            }
+
+            public static function typed(string $raw): ?\App\Services\PhoneParse
+            {
+                return \App\Services\PhoneNumbers::parse($raw, 'BG');
+            }
+            PHP);
+
+        $this->assertSame([], $found);
+    }
+
+    public function test_a_module_naming_the_target_class_of_the_alias_still_fails(): void
+    {
+        $found = $this->apiFindingsOf(<<<'PHP'
+            public static function direct(\EasyCo\Values\PhoneNumber $phone): string
+            {
+                return $phone->e164;
+            }
+            PHP);
+
+        $rules = array_column($found, 'rule');
+        $this->assertContains('api.class', $rules, 'the class is named under a name the list does not know');
+        $this->assertContains('api.member', $rules);
+        $this->assertStringContainsString('EasyCo\\Values\\PhoneNumber', implode("\n", array_column($found, 'message')), 'the finding keeps the name the module wrote');
+    }
+
+    public function test_the_alias_does_not_promise_more_than_the_list_and_an_unlisted_class_still_fails(): void
+    {
+        $found = $this->apiFindingsOf(<<<'PHP'
+            public static function methodsAreNotPromised(\App\Services\PhoneParse $phone): array
+            {
+                return [$phone->e164(), $phone->key()];
+            }
+
+            public static function noSuchMember(\App\Services\PhoneParse $phone)
+            {
+                return $phone->fixedLine;
+            }
+
+            public static function unlisted(): string
+            {
+                return \EasyCo\Pricing\DefaultCurrency::code();
+            }
+            PHP);
+
+        $messages = implode("\n", array_column($found, 'message'));
+
+        $this->assertStringContainsString('PhoneParse::e164()', $messages, 'a method of the alias is not on the list');
+        $this->assertStringContainsString('PhoneParse::key()', $messages);
+        $this->assertStringContainsString('PhoneParse::fixedLine', $messages, 'a member the class does not have is promised by nobody');
+        $this->assertStringContainsString('EasyCo\\Pricing\\DefaultCurrency', $messages);
+        $this->assertSame(['api.class', 'api.member', 'api.member', 'api.member', 'api.member'], $this->sortedRules($found));
+    }
+
+    /** @param list<array{rule: string}> $found @return list<string> */
+    private function sortedRules(array $found): array
+    {
+        $rules = array_column($found, 'rule');
+        sort($rules);
+
+        return $rules;
+    }
 }

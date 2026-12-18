@@ -115,9 +115,9 @@ class PhoneValidationTest extends TestCase
 
         $this->assertSame('+35921234567', DB::table('orders')->where('id', $id)->value('phone'));
         $parsed = PhoneNumbers::parse('02 123 4567', 'BG');
-        $this->assertSame('FIXED_LINE', $parsed->type);
-        $this->assertTrue($parsed->isFixedLine);
-        $this->assertFalse(PhoneNumbers::parse('0888 123 456', 'BG')->isFixedLine);
+        $this->assertSame('FIXED_LINE', $parsed->type());
+        $this->assertTrue($parsed->isFixedLine());
+        $this->assertFalse(PhoneNumbers::parse('0888 123 456', 'BG')->isFixedLine());
     }
 
     public function test_a_german_number_with_a_plus_is_accepted_for_a_bulgarian_delivery(): void
@@ -181,7 +181,7 @@ class PhoneValidationTest extends TestCase
 
     private function customerLogin(): AccountModel
     {
-        $account = Account::register('phone-'.uniqid().'@example.com', 'hashed-password');
+        $account = Account::register(\EasyCo\Values\EmailAddress::from('phone-'.uniqid().'@example.com'), 'hashed-password');
         app(AccountRepository::class)->save($account);
 
         return AccountModel::findOrFail($account->id());
@@ -205,21 +205,27 @@ class PhoneValidationTest extends TestCase
 
     public function test_the_key_is_exact_so_two_different_numbers_with_the_same_last_nine_digits_do_not_match(): void
     {
-        $this->assertSame('+359888123456', \EasyCo\Order\IdentityKeys::phone('+359888123456'));
-        $this->assertNotSame(\EasyCo\Order\IdentityKeys::phone('+359888123456'), \EasyCo\Order\IdentityKeys::phone('+4915888123456'));
-        $this->assertSame('888123456', \EasyCo\Order\IdentityKeys::phone('0888 123 456'), 'an unparsed old number keeps the old fallback');
-        $this->assertNull(\EasyCo\Order\IdentityKeys::phone('1234567'));
+        $this->assertSame('+359888123456', \App\Services\PhoneKeys::for('+359888123456', 'BG'));
+        $this->assertNotSame(\App\Services\PhoneKeys::for('+359888123456', 'BG'), \App\Services\PhoneKeys::for('+4915888123456', 'BG'));
+        $this->assertSame('u:888123456', \EasyCo\Values\UnverifiedPhone::tryFrom('0888 123 456')->key(), 'an unread old number has the unverified key, never the E.164 one');
+        $this->assertNull(\App\Services\PhoneKeys::for('1234567', 'BG'));
     }
 
-    public function test_the_phone_key_column_accepts_e164_and_the_old_nine_digits_and_refuses_anything_else(): void
+    public function test_the_phone_key_column_accepts_e164_and_the_unverified_key_and_refuses_anything_else(): void
     {
         $id = (string) $this->place('0888123456')->assertStatus(201)->json('order.id');
 
-        DB::table('orders')->where('id', $id)->update(['phone_key' => '888123456']);
+        DB::table('orders')->where('id', $id)->update(['phone_key' => 'u:888123456']);
         DB::table('orders')->where('id', $id)->update(['phone_key' => '+359888123456']);
 
-        $this->expectException(QueryException::class);
-        DB::table('orders')->where('id', $id)->update(['phone_key' => '0888 123']);
+        foreach (['888123456' => 'the old bare nine digits are no key any more', '0888 123' => 'not a key', 'u:12345' => 'too short', 'x:888123456' => 'an unknown type'] as $bad => $why) {
+            try {
+                DB::table('orders')->where('id', $id)->update(['phone_key' => $bad]);
+                $this->fail($why);
+            } catch (QueryException) {
+                $this->addToAssertionCount(1);
+            }
+        }
     }
 
     // ---- display: the admin ---------------------------------------------------------------------------------------------------------
@@ -277,7 +283,7 @@ class PhoneValidationTest extends TestCase
         $c = (string) $this->place('0877 000 111')->assertStatus(201)->json('order.id');
 
         // Old rows, as they were before PH-1: typed text, an old key, one that cannot be read.
-        DB::table('orders')->where('id', $a)->update(['phone' => '0888 123 456', 'phone_key' => '888123456']);
+        DB::table('orders')->where('id', $a)->update(['phone' => '0888 123 456', 'phone_key' => 'u:888123456']);
         DB::table('order_placement_snapshots')->where('order_id', $a)->update(['phone' => '0888 123 456']);
         DB::table('orders')->where('id', $b)->update(['phone' => '1234567', 'phone_key' => null]);
         DB::table('order_placement_snapshots')->where('order_id', $b)->update(['phone' => '1234567']);
@@ -286,7 +292,7 @@ class PhoneValidationTest extends TestCase
         app(AddressRepository::class)->save($address);
         DB::table('addresses')->where('id', $address->id())->update(['phone' => '0888 111 222']);
 
-        OrderBlockModel::query()->create(['type' => 'phone', 'value_key' => '888123456', 'value_display' => '0888 123 456']);
+        OrderBlockModel::query()->create(['type' => 'phone', 'value_key' => 'u:888123456', 'value_display' => '0888 123 456']);
         app(\App\Settings\Contracts\SiteSettingsRepository::class)->set(\App\Settings\StoreCountry::KEY, 'BG');
 
         $migration = require base_path('database/migrations/2026_10_20_000002_normalise_phones_to_e164.php');

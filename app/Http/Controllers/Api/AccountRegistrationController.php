@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Mail\AccountMails;
+use App\Rules\ValidEmailAddress;
 use App\Security\Honeypot;
 use EasyCo\Account\Account;
 use EasyCo\Account\Contracts\AccountRepository;
@@ -11,6 +12,7 @@ use EasyCo\Account\Contracts\PasswordHasher;
 use EasyCo\Account\Exceptions\EmailAlreadyRegisteredException;
 use EasyCo\Account\Persistence\Eloquent\AccountModel;
 use EasyCo\Extensibility\Hook;
+use EasyCo\Values\EmailAddress;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -54,26 +56,27 @@ class AccountRegistrationController extends Controller
         Honeypot::check($request, 'registration', 'email');
 
         $validated = $request->validate([
-            'email' => 'required|email|max:254',
+            'email' => ['required', 'string', new ValidEmailAddress()],
             'password' => 'required|string|confirmed',
         ]);
 
         $this->assertAcceptablePassword($validated['password'], $validated['email']);
 
-        $this->timeboxed(fn () => $this->register($this->normalised($validated['email']), $validated['password']));
+        $this->timeboxed(fn () => $this->register(EmailAddress::from($validated['email']), $validated['password']));
 
         return response()->json(['message' => $this->says('register.accepted')], 202);
     }
 
-    private function register(string $email, string $password): void
+    private function register(EmailAddress $address, string $password): void
     {
+        $email = $address->value();
         $existing = $this->accountOf($email, true);
 
         if ($existing === null) {
             $hash = $this->passwordHasher->hash($password);
 
             try {
-                $account = Account::register($email, $hash);
+                $account = Account::register($address, $hash);
                 $this->accounts->save($account);
 
                 $id = (string) $account->id();

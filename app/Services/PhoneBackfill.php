@@ -3,7 +3,7 @@
 namespace App\Services;
 
 use App\Settings\StoreCountry;
-use EasyCo\Order\IdentityKeys;
+use EasyCo\Values\PhoneKey;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -42,7 +42,7 @@ final class PhoneBackfill
             foreach ($rows as $row) {
                 $phone = (string) $row->phone;
 
-                if (preg_match(IdentityKeys::E164_PATTERN, $phone) === 1) {
+                if (PhoneKey::isE164($phone)) {
                     $counts['already']++;
 
                     continue;
@@ -59,7 +59,7 @@ final class PhoneBackfill
                 $update = ['phone' => $e164];
 
                 if ($table === 'orders') {
-                    $update['phone_key'] = IdentityKeys::phone($e164);
+                    $update['phone_key'] = PhoneKeys::for($e164, null);
                 }
 
                 DB::table($table)->where('id', $row->id)->update($update);
@@ -78,7 +78,7 @@ final class PhoneBackfill
 
         DB::table('order_blocks')->where('type', 'phone')->orderBy('id')->select(['id', 'value_key', 'value_display'])->chunkById(500, function ($rows) use ($country, &$counts): void {
             foreach ($rows as $row) {
-                if (preg_match(IdentityKeys::E164_PATTERN, (string) $row->value_key) === 1) {
+                if (PhoneKey::isE164((string) $row->value_key)) {
                     $counts['already']++;
 
                     continue;

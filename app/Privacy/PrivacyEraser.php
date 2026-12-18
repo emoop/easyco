@@ -160,11 +160,12 @@ final class PrivacyEraser
         $actions = [];
 
         $account = AccountModel::withTrashed()->where('email', $emailKey)->first();
-        $phones = $this->collectPhones($emailKey, $account);
+        $phoneCountries = $this->collectPhones($emailKey, $account);
+        $phones = array_map('strval', array_keys($phoneCountries));
         $phoneHashes = [];
 
         foreach ($phones as $phone) {
-            $hash = $this->hash->phone($phone);
+            $hash = $this->hash->phone($phone, $phoneCountries[$phone]);
 
             if ($hash !== null) {
                 $phoneHashes[$phone] = $hash;
@@ -226,7 +227,7 @@ final class PrivacyEraser
         }
 
         // 6. active COD blocks stay (D7); only the latest expiry is recorded
-        $kept = $this->keptBlocksUntil($emailKey, $phones, $now);
+        $kept = $this->keptBlocksUntil($emailKey, $phoneCountries, $now);
         $kept !== null && $actions[PrivacyActions::COD_BLOCKS_KEPT] = $kept;
 
         // 7. the log row
@@ -239,34 +240,43 @@ final class PrivacyEraser
         return [$request, $phones];
     }
 
-    /** @return list<string> every distinct phone of this person: the account's addresses first, then the orders of this email */
+    /**
+     * @return array<string, string|null> every distinct phone of this person, with the country it is delivered to (the one a national number is read in): the
+     *                                   account's addresses first, then the orders of this email; the first country seen for a phone wins
+     */
     private function collectPhones(string $emailKey, ?AccountModel $account): array
     {
-        $phones = [];
+        $rows = [];
 
         if ($account !== null) {
-            $phones = DB::table('addresses')->where('account_id', $account->getKey())->orderBy('id')->pluck('phone')->all();
+            $rows = DB::table('addresses')->where('account_id', $account->getKey())->orderBy('id')->get(['phone', 'country'])->all();
         }
 
-        $phones = array_merge($phones, DB::table('orders')->where('email_key', $emailKey)->orderBy('id')->pluck('phone')->all());
+        $rows = array_merge($rows, DB::table('orders')->where('email_key', $emailKey)->orderBy('id')->get(['phone', 'country'])->all());
 
         $clean = [];
 
-        foreach ($phones as $phone) {
-            $phone = is_string($phone) ? trim($phone) : '';
+        foreach ($rows as $row) {
+            $phone = is_string($row->phone) ? trim($row->phone) : '';
 
-            if ($phone !== '' && mb_strlen($phone) <= 32 && ! in_array($phone, $clean, true)) {
-                $clean[] = $phone;
+            if ($phone !== '' && mb_strlen($phone) <= 32 && ! array_key_exists($phone, $clean)) {
+                $clean[$phone] = is_string($row->country) && $row->country !== '' ? $row->country : null;
             }
         }
 
         return $clean;
     }
 
-    /** The latest expiry (`Y-m-d H:i:s`, or `permanent`) of the ACTIVE blocks on this email or these phones; null when none is active. @param list<string> $phones */
+    /** The latest expiry (`Y-m-d H:i:s`, or `permanent`) of the ACTIVE blocks on this email or these phones; null when none is active. @param array<string, string|null> $phones phone => its delivery country */
     private function keptBlocksUntil(string $emailKey, array $phones, \Illuminate\Support\Carbon $now): ?string
     {
-        $phoneKeys = array_values(array_filter(array_map(static fn (string $phone): ?string => OrderBlockService::keyFor(OrderBlockType::PHONE, $phone), $phones)));
+        $phoneKeys = [];
+
+        foreach ($phones as $phone => $country) {
+            $phoneKeys[] = OrderBlockService::keyFor(OrderBlockType::PHONE, (string) $phone, $country);
+        }
+
+        $phoneKeys = array_values(array_filter($phoneKeys));
 
         $blocks = OrderBlockModel::query()->active($now)->where(function ($query) use ($emailKey, $phoneKeys): void {
             $query->where(fn ($inner) => $inner->where('type', OrderBlockType::EMAIL->value)->where('value_key', $emailKey));

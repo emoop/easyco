@@ -457,7 +457,9 @@ class PrivacyEraserTest extends TestCase
 
         $this->assertTrue($list->isSuppressed('ME@example.com'));
         $this->assertTrue($list->isSuppressed(null, '+359888111111'));
-        $this->assertTrue($list->isSuppressed(null, '0888 000 000'), 'a phone of an order, in its national form');
+        $this->assertTrue($list->isSuppressed(null, '0888 000 000', 'BG'), 'a phone of an order, in its national form, read in the country it is delivered to');
+        $this->assertTrue($list->isPhoneSuppressed('00359 888 000 000'), 'the phone check alone, written internationally');
+        $this->assertFalse($list->isPhoneSuppressed('0888 000 000'), 'a national number with no country is not read as that number');
         $this->assertTrue($list->isSuppressed('nobody@example.com', '+359888111111'), 'either one is enough');
         $this->assertFalse($list->isSuppressed('other@example.com', '+359888999999'));
         $this->assertFalse($list->isSuppressed(null, null));

@@ -96,7 +96,7 @@ class CheckoutPostalCodeTest extends TestCase
 
     public function test_a_saved_street_address_without_a_postcode_is_refused_and_one_with_it_is_accepted(): void
     {
-        $account = Account::register('postal@example.com', 'hashed-password');
+        $account = Account::register(\EasyCo\Values\EmailAddress::from('postal@example.com'), 'hashed-password');
         app(AccountRepository::class)->save($account);
         $this->actingAs(AccountModel::findOrFail($account->id()), 'customer');
 
@@ -117,8 +117,8 @@ class CheckoutPostalCodeTest extends TestCase
 
     public function test_another_accounts_saved_address_is_still_the_same_404_and_not_a_postcode_hint(): void
     {
-        $owner = Account::register('owner@example.com', 'hashed-password');
-        $other = Account::register('other@example.com', 'hashed-password');
+        $owner = Account::register(\EasyCo\Values\EmailAddress::from('owner@example.com'), 'hashed-password');
+        $other = Account::register(\EasyCo\Values\EmailAddress::from('other@example.com'), 'hashed-password');
         app(AccountRepository::class)->save($owner);
         app(AccountRepository::class)->save($other);
         $address = Address::create(AddressDeliveryType::STREET_ADDRESS, 'Ana', 'Testov', '+359888111222', (string) $owner->id(), 'BG', 'Sofia', null, 'V 1');

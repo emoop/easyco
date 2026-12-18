@@ -2,10 +2,10 @@
 
 namespace App\Customers;
 
-use App\Services\PhoneNumbers;
+use App\Services\PhoneKeys;
 use App\Settings\StoreCountry;
 use EasyCo\Order\Enums\OrderStatus;
-use EasyCo\Order\IdentityKeys;
+use EasyCo\Values\UnverifiedPhone;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
@@ -119,11 +119,12 @@ final class CustomerListQuery
             }
 
             if ($phoneSearch) {
-                // `phone_key` is the E.164 number (or, for an old unreadable one, its digits): the typed number is reduced by the SAME normaliser (exact match, index), and the digits
-                // typed are also looked for inside a key (a part of a number)
+                // `phone_key` is the E.164 number (or `u:` and nine digits for an old unreadable one): the typed number is read in the STORE's country (a search box has no
+                // delivery country) and reduced by the SAME key builder (exact match, index); the unverified key of the same digits is asked too, so an old row is found; the
+                // digits typed are also looked for inside a key (a part of a number)
                 $keys = array_values(array_unique(array_filter([
-                    PhoneNumbers::identityKey($term, app(StoreCountry::class)->currentOrNull()),
-                    IdentityKeys::phone($term),
+                    PhoneKeys::for($term, app(StoreCountry::class)->currentOrNull()),
+                    UnverifiedPhone::tryFrom($term)?->key(),
                 ])));
 
                 $where->orWhereIn('customers.email_key', function ($sub) use ($keys, $digits): void {

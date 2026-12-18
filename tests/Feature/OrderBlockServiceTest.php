@@ -38,7 +38,7 @@ class OrderBlockServiceTest extends TestCase
         // BEFORE the fixtures below: what they write and a DDL later commits is a difference to restore, not part of the baseline.
         $this->captureDatabaseFingerprint();
 
-        // PH-1: a phone typed by hand is read with the STORE's country (a configured shop always has one).
+        // VAL-3: a phone typed by hand is read in the DELIVERY country staff name (not the store's): the tests below pass 'BG' where they type a national number.
         app(\App\Settings\Contracts\SiteSettingsRepository::class)->set(\App\Settings\StoreCountry::KEY, 'BG');
 
         $this->now = Carbon::parse('2026-10-19 12:00:00');
@@ -63,7 +63,7 @@ class OrderBlockServiceTest extends TestCase
 
     public function test_a_block_stores_the_key_what_staff_saw_the_reason_and_the_end(): void
     {
-        $block = $this->service()->block(OrderBlockType::PHONE, '0888 123 456', 180, 'never collected', '77');
+        $block = $this->service()->block(OrderBlockType::PHONE, '0888 123 456', 180, 'never collected', '77', country: 'BG');
 
         $this->assertSame('phone', $block->type);
         $this->assertSame('+359888123456', $block->value_key); // PH-1: the exact E.164 form (was the last nine digits)
@@ -114,7 +114,7 @@ class OrderBlockServiceTest extends TestCase
 
     public function test_blocking_an_identifier_that_is_already_blocked_extends_it_and_never_adds_a_row(): void
     {
-        $first = $this->service()->block(OrderBlockType::PHONE, '0888 123 456', 30, 'first reason');
+        $first = $this->service()->block(OrderBlockType::PHONE, '0888 123 456', 30, 'first reason', country: 'BG');
         Carbon::setTestNow($this->now->copy()->addDays(10));
 
         // Typed differently, same key: the same block.
@@ -125,7 +125,7 @@ class OrderBlockServiceTest extends TestCase
         $this->assertEquals($this->now->copy()->addDays(10 + 180), $again->fresh()->expires_at, 'the new duration wins');
         $this->assertSame('first reason', $again->fresh()->reason, 'the reason stays unless a new one is given');
 
-        $this->service()->block(OrderBlockType::PHONE, '0888123456', null, 'now permanent');
+        $this->service()->block(OrderBlockType::PHONE, '0888123456', null, 'now permanent', country: 'BG');
         $this->assertSame(1, OrderBlockModel::query()->count());
         $this->assertNull($again->fresh()->expires_at);
         $this->assertSame('now permanent', $again->fresh()->reason);
@@ -146,7 +146,7 @@ class OrderBlockServiceTest extends TestCase
 
     public function test_revoking_ends_a_block_at_once_and_is_idempotent(): void
     {
-        $block = $this->service()->block(OrderBlockType::PHONE, '0888 123 456', null);
+        $block = $this->service()->block(OrderBlockType::PHONE, '0888 123 456', null, country: 'BG');
 
         $this->service()->revoke($block);
         $stamp = $block->fresh()->revoked_at;
@@ -179,11 +179,11 @@ class OrderBlockServiceTest extends TestCase
 
     public function test_an_expired_or_revoked_block_is_never_active_and_a_permanent_one_always_is(): void
     {
-        $expired = $this->service()->block(OrderBlockType::PHONE, '0888 111 111', 1);
-        $revoked = $this->service()->block(OrderBlockType::PHONE, '0888 222 222', 100);
+        $expired = $this->service()->block(OrderBlockType::PHONE, '0888 111 111', 1, country: 'BG');
+        $revoked = $this->service()->block(OrderBlockType::PHONE, '0888 222 222', 100, country: 'BG');
         $this->service()->revoke($revoked);
-        $this->service()->block(OrderBlockType::PHONE, '0888 333 333', null);
-        $live = $this->service()->block(OrderBlockType::PHONE, '0888 444 444', 100);
+        $this->service()->block(OrderBlockType::PHONE, '0888 333 333', null, country: 'BG');
+        $live = $this->service()->block(OrderBlockType::PHONE, '0888 444 444', 100, country: 'BG');
         Carbon::setTestNow($this->now->copy()->addDays(2));
 
         $active = $this->service()->activeFor(null, null, null);
@@ -201,7 +201,7 @@ class OrderBlockServiceTest extends TestCase
     public function test_one_query_finds_a_block_by_any_of_the_three_keys_and_none_without_a_key(): void
     {
         $this->service()->block(OrderBlockType::IP, '203.0.113.5', null);
-        $this->service()->block(OrderBlockType::PHONE, '0888 123 456', null);
+        $this->service()->block(OrderBlockType::PHONE, '0888 123 456', null, country: 'BG');
         $this->service()->block(OrderBlockType::EMAIL, 'a@b.bg', null);
         $queries = [];
         DB::listen(function ($query) use (&$queries): void {
@@ -278,7 +278,7 @@ class OrderBlockServiceTest extends TestCase
 
         $ip = $this->service()->block(OrderBlockType::IP, '203.0.113.77', 180, 'abuse');
         $phone = $this->service()->block(OrderBlockType::PHONE, '+359 888 123 456', null);
-        $this->service()->block(OrderBlockType::PHONE, '0888123456', 30);
+        $this->service()->block(OrderBlockType::PHONE, '0888123456', 30, country: 'BG');
         $this->service()->revoke($ip);
 
         $rows = DB::table('activity_log')->where('entity_type', 'order_block')->orderBy('id')->get();

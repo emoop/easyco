@@ -14,6 +14,7 @@ use App\Services\Staff\StaffAdministration;
 use BackedEnum;
 use EasyCo\Staff\Enums\Permission;
 use EasyCo\Staff\Persistence\Eloquent\StaffModel;
+use EasyCo\Values\EmailAddress;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -108,7 +109,8 @@ class StaffResource extends Resource
             TextInput::make('email')
                 ->label(__('staff.fields.email'))
                 ->required()
-                ->email()
+                ->type('email')
+                ->maxLength(EmailAddress::MAX_LENGTH)
                 ->rules(StaffAccountFields::email())
                 // Same reasoning as name — no Staff::changeEmail()
                 // mutator exists either.

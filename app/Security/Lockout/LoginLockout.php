@@ -3,6 +3,7 @@
 namespace App\Security\Lockout;
 
 use App\Security\SecurityMode;
+use EasyCo\Values\EmailAddress;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
@@ -34,7 +35,7 @@ class LoginLockout
 
     public static function normalise(string $email): string
     {
-        return mb_strtolower(trim($email));
+        return EmailAddress::normalise($email);
     }
 
     public static function hash(string $email): string
