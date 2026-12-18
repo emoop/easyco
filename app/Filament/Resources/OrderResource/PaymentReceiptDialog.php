@@ -136,12 +136,15 @@ final class PaymentReceiptDialog
         return self::bankPayment($record)?->isConfirmable() ?? false;
     }
 
-    /** Accept: a bank payment that is partial or over, for a staff member the service itself would let through. */
+    /** Accept: a bank payment that is partial or over, for a staff member the service itself would let through (ORDER_MANAGE and payment_reconcile, SEC-5e). */
     public static function canAccept(OrderModel $record): bool
     {
         $view = self::view($record);
 
-        return $view !== null && $view['status']->isUnreconciled() && app(PaymentReconcilePolicy::class)->mayReconcile();
+        return $view !== null
+            && $view['status']->isUnreconciled()
+            && OrderResource::staffHasPermission(Permission::ORDER_MANAGE)
+            && app(PaymentReconcilePolicy::class)->mayReconcile();
     }
 
     /** Correct: ORDER_MANAGE and at least one effective receipt. */

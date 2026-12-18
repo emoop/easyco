@@ -569,6 +569,30 @@ class OrderEditActionTest extends TestCase
      * refuses the shape now, and the mapper refuses it independently, because a
      * form value is only ever a request (see OrderEditFormMapperTest).
      */
+    /**
+     * SEC-5e (F-007): a Livewire value that is not text at all (a discount sent as a list, a map, a boolean) used to reach the amount rule and the mapper
+     * as an array and end in a 500. It is a message on the cell now, nothing is written, and the order's revision does not move.
+     */
+    public function test_a_tampered_discount_that_is_not_text_is_a_validation_message_and_never_a_500(): void
+    {
+        $this->actingAsStaffRole('Administrator');
+        $order = $this->place();
+
+        foreach (['a list' => ['1', '2'], 'a map' => ['x' => ['y' => 'z']], 'a boolean' => true, 'an empty list' => []] as $what => $tampered) {
+            $component = $this->mount($order);
+            $this->submitLines($component, ['Beta' => ['discount' => $tampered]]);
+
+            $row = $this->row($order->id());
+            $this->assertSame(0, (int) $row->discount_minor, $what.': nothing written');
+            $this->assertSame(0, (int) $row->edit_revision, $what.': the revision did not move');
+        }
+
+        $component = $this->mount($order);
+        $this->submitLines($component, ['Beta' => ['discount' => ['1', '2']]]);
+        $component->assertHasFormErrors();
+        $this->assertContains(__('orders.actions.edit_invalid_discount'), collect($component->instance()->getErrorBag()->all())->flatten()->all());
+    }
+
     public function test_a_discount_the_app_cannot_read_is_a_field_error_and_the_order_is_untouched(): void
     {
         $this->actingAsStaffRole('Administrator');

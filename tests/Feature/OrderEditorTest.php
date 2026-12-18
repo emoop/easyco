@@ -338,6 +338,43 @@ class OrderEditorTest extends TestCase
         $this->assertSame((string) $events[0]->transaction_id, (string) DB::table('operational_sales_transactions')->max('id'));
     }
 
+    /** SEC-5e (F-006): the service prices an added line itself; what the caller carried for price, cost, name and sku is replaced. */
+    public function test_an_added_line_is_priced_by_the_service_whatever_the_caller_carried(): void
+    {
+        $order = $this->place();
+        $change = $this->addChange('C', 1);
+        $change['pricedLine']['regularUnitPrice'] = $this->money(1);
+        $change['pricedLine']['finalUnitPrice'] = $this->money(1);
+        $change['pricedLine']['unitCost'] = $this->money(1);
+        $change['pricedLine']['productName'] = 'Something else';
+        $change['pricedLine']['sku'] = 'FORGED';
+
+        $this->edit($order, [$change]);
+
+        $this->assertSame(['subtotal' => 4300, 'discount' => 0, 'total' => 4300, 'revision' => 1, 'code' => null], $this->orderRow($order->id()));
+        $this->assertSame(['A' => [2, 2000], 'B' => [3, 1500], 'C' => [1, 800]], $this->state($order->id()));
+        $this->assertSame(0, DB::table('operational_sales_sale_lines')->where('sku', 'FORGED')->count());
+    }
+
+    /** SEC-5e (F-006): a variation that cannot be sold now refuses the whole edit before anything is written. */
+    public function test_an_added_variation_that_does_not_exist_refuses_the_edit_and_writes_nothing(): void
+    {
+        $order = $this->place();
+        $before = $this->counts();
+        $change = $this->addChange('C', 1);
+        $change['pricedLine']['variationId'] = '999999999';
+
+        try {
+            $this->edit($order, [$change]);
+            $this->fail('an unknown variation was added to an order.');
+        } catch (\App\Services\Exceptions\OrderAddLineRefusedException) {
+            // refused by the service itself
+        }
+
+        $this->assertSame($before, $this->counts());
+        $this->assertSame(0, (int) $this->orderRow($order->id())['revision']);
+    }
+
     public function test_removing_a_line(): void
     {
         $order = $this->place();

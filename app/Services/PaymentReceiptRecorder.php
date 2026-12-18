@@ -17,6 +17,7 @@ use EasyCo\Payment\Contracts\PaymentRepository;
 use EasyCo\Payment\Payment;
 use EasyCo\Payment\PaymentReceipt;
 use EasyCo\Pricing\Money;
+use EasyCo\Staff\Enums\Permission;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -47,8 +48,10 @@ use InvalidArgumentException;
  * HOOKS, after the commit, never for a replay or a refusal: `order.payment_receipt_recorded (Order,
  * Payment, PaymentReceipt)`, and — when it settled — the existing `order.payment_confirmed (Payment)`.
  *
- * NO PERMISSION CHECK here, like every app service: the action that calls this is what is authorized
- * (ORDER_MANAGE, §5). The staff member is resolved inside, from the panel guard.
+ * record() and correct() take no permission of their own: the action that calls them is what is authorized (ORDER_MANAGE, §5). The two
+ * decisions that settle a payment which did NOT add up check their rights HERE, whatever the screen shows (SEC-5e): acceptMismatch() needs
+ * `order_manage` and `payment_reconcile`; a correct() that turns the mismatch into a settled payment needs `payment_reconcile`. The staff
+ * member is resolved inside, from the panel guard.
  */
 final class PaymentReceiptRecorder
 {
@@ -74,6 +77,7 @@ final class PaymentReceiptRecorder
         private readonly StoreTimezone $storeTimezone,
         private readonly PanelStaffActor $staffActor,
         private readonly PaymentReconcilePolicy $reconcilePolicy,
+        private readonly StaffPermissionPolicy $staffPermissions,
     ) {
     }
 
@@ -238,6 +242,7 @@ final class PaymentReceiptRecorder
      * @param  Money  $acceptedAmount  the sum the merchant saw; it must still be the current effective sum (`accepted_amount_changed` otherwise: a receipt arrived or was corrected in between)
      *
      * @throws PaymentReconcilePermissionDeniedException without the permission, or without an acting staff member
+     * @throws \App\Services\Exceptions\StaffPermissionDeniedException without `order_manage` (SEC-5e), or without an acting staff member
      * @throws Refused not a bank transfer, settled, voided, unanswered, no effective receipt, nothing to accept (the sum equals the expected amount), accepted_amount_changed, a blank / over-long / invisible-character reason
      * @throws OperationKeyReusedException the same key with other contents
      * @throws InvalidArgumentException an unknown payment id, a bad operation key
@@ -252,6 +257,8 @@ final class PaymentReceiptRecorder
         $this->assertIdAndKey($paymentId, 'paymentId', $operationKey);
 
         $this->reconcilePolicy->assertMayReconcile();
+        // SEC-5e (F8): accepting a short or over transfer is an order page action: the order manager's right as well as the reconcile one.
+        $this->staffPermissions->assert(Permission::ORDER_MANAGE);
 
         $reason = self::cleanReason($reason);
         $hash = $operationKey !== null
@@ -329,9 +336,11 @@ final class PaymentReceiptRecorder
      * Same shape as record(): receipt -> payment -> order found outside the transaction, the order lock
      * first, the replay by key, then everything re-read under the lock. The new values are validated
      * exactly like record()'s. The 50-rows-per-payment limit applies; the 20-effective limit is not
-     * re-checked (a correction never raises the effective count). No permission check here: ORDER_MANAGE
-     * is the action's, exactly as for record().
+     * re-checked (a correction never raises the effective count). ORDER_MANAGE is the action's, exactly as for record(); but a
+     * correction that SETTLES the payment (the receipts did not add up before, they do now) is the very decision acceptMismatch() takes
+     * with `payment_reconcile`, so it needs that permission too, checked here under the lock (SEC-5e, F5): without it nothing is written.
      *
+     * @throws PaymentReconcilePermissionDeniedException the correction would settle the payment and the acting staff member lacks `payment_reconcile` (or there is none)
      * @throws Refused receipt_unknown, receipt_not_effective, not a bank transfer, voided, receipt_amount_change_after_settlement, nothing_to_correct, too_many_receipt_rows, and every amount / day / reference / reason refusal of record()
      * @throws OperationKeyReusedException the same key with other contents
      * @throws InvalidArgumentException a bad id or operation key, a payment whose order does not exist
@@ -400,6 +409,9 @@ final class PaymentReceiptRecorder
 
                 $settlesNow = ! $settled
                     && $this->reader->forPayment($payment)->withReceiptReplaced($old->amount(), $amount)->matches();
+
+                // SEC-5e (F5): turning a mismatch into a settled payment is a reconcile decision; thrown before the first write, the transaction rolls back
+                $settlesNow && $this->reconcilePolicy->assertMayReconcile();
 
                 $staff = $this->staffActor->current();
                 $new = PaymentReceipt::create(

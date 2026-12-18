@@ -95,6 +95,11 @@ final class OrderEditFormMapper
         $seen = [];
 
         foreach ($rows as $row) {
+            // SEC-5e (F-007): a form value is only a request: a row that is not a list of fields, or a cell that is not text or a number, is refused before anything is cast
+            if (! is_array($row) || ! self::isTextOrNumber($row['line_id'] ?? null) || ! self::isTextOrNumber($row['discount'] ?? null)) {
+                throw new InvalidArgumentException('OrderEditFormMapper: a row of the dialog carries a value that is not text or a number.');
+            }
+
             $id = (string) ($row['line_id'] ?? '');
 
             if (! isset($currentLinesById[$id])) {
@@ -193,6 +198,12 @@ final class OrderEditFormMapper
         }
 
         return ['variationId' => trim($variationId), 'quantity' => $quantity];
+    }
+
+    /** null, a string, an integer or a float: what a form cell may hold (never a list, a map, an object or a boolean) */
+    private static function isTextOrNumber(mixed $value): bool
+    {
+        return $value === null || is_string($value) || is_int($value) || is_float($value);
     }
 
     /**

@@ -62,9 +62,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // THE CLIENT IP BEHIND A REVERSE PROXY (order-context-design.md section 7.4). Laravel's global TrustProxies middleware believes the
         // forwarded headers ONLY from the proxies named in `config('trustedproxy.proxies')` (env TRUSTED_PROXIES, config/trustedproxy.php):
         // none by default (the direct peer is the client, a forged X-Forwarded-For is never recorded) and never a wildcard. The headers
-        // honoured from a trusted proxy are listed here, explicitly, instead of inheriting the framework's wider default.
+        // honoured from a trusted proxy are listed here, explicitly, instead of inheriting the framework's wider default. The host is NOT among
+        // them (SEC-5e): every absolute URL takes its scheme and host from APP_URL (App\Http\UrlScheme), so no header names the site's address.
         $middleware->trustProxies(headers: Request::HEADER_X_FORWARDED_FOR
-            | Request::HEADER_X_FORWARDED_HOST
             | Request::HEADER_X_FORWARDED_PORT
             | Request::HEADER_X_FORWARDED_PROTO);
 

@@ -301,6 +301,34 @@ class PaymentMismatchAcceptanceTest extends TestCase
         $this->assertTrue($this->freshPayment($order['payment'])->isSettled());
     }
 
+    /** SEC-5e (F8): the reconcile permission alone is not enough, the order page's money actions are the order manager's */
+    public function test_a_staff_member_with_payment_reconcile_but_without_order_manage_is_refused_by_the_service_itself(): void
+    {
+        $order = $this->bankOrder();
+        $this->receive($order, 9000);
+        $before = $this->snapshot($order);
+
+        $role = \EasyCo\Staff\Role::create('Reconcile only '.Str::uuid(), [\EasyCo\Staff\Enums\Permission::ORDER_VIEW, \EasyCo\Staff\Enums\Permission::PAYMENT_RECONCILE]);
+        app(RoleRepository::class)->save($role);
+        $staff = Staff::create('rec-'.Str::uuid().'@example.com', app(PasswordHasher::class)->hash('irrelevant'), 'Reconcile Tester', $role);
+        app(StaffRepository::class)->save($staff);
+        $this->actingAs(StaffModel::find($staff->id()), 'staff');
+
+        try {
+            $this->accept($order, 9000);
+            $this->fail('accepting a mismatch needs order_manage as well.');
+        } catch (\App\Services\Exceptions\StaffPermissionDeniedException $exception) {
+            $this->assertSame(\EasyCo\Staff\Enums\Permission::ORDER_MANAGE, $exception->permission);
+        }
+
+        $this->assertSame($before, $this->snapshot($order));
+        $this->assertFalse($this->freshPayment($order['payment'])->isSettled());
+
+        $this->actingAsRole('Administrator');
+        $this->accept($order, 9000);
+        $this->assertTrue($this->freshPayment($order['payment'])->isSettled());
+    }
+
     public function test_the_refusal_is_in_bulgarian_in_bg_and_without_any_acting_staff_member_it_fails_closed(): void
     {
         $order = $this->bankOrder();

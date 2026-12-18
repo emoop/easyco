@@ -20,6 +20,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The Address HTTP surface — see address-domain-design.md §1/§2.
@@ -56,13 +57,29 @@ class AddressController extends Controller
     {
         $validated = $this->validatedInput($request);
 
-        // ACC-2b: at most SAVED_LIMIT saved addresses per account. Only here: checkout never refuses, it just stops saving.
         $accountId = $this->currentAccountId();
 
-        if ($accountId !== null && count(AddressResolver::streetOnly($this->addresses->findByAccountId($accountId))) >= AddressResolver::SAVED_LIMIT) {
-            throw ValidationException::withMessages(['address_limit' => __('account.addresses.limit', ['max' => AddressResolver::SAVED_LIMIT], app(StoreLocale::class)->current())]);
-        }
+        // ACC-2b: at most SAVED_LIMIT saved addresses per account. Only here: checkout never refuses, it just stops saving.
+        // SEC-5e: the count and the insert are ONE unit of work under a lock on the account's row (the first statement of the transaction, so the
+        // count that follows reads what every earlier request committed): two requests of one account queue up, and the second one counts the first one's address.
+        $address = DB::transaction(function () use ($validated, $accountId): Address {
+            if ($accountId !== null) {
+                DB::table('accounts')->where('id', $accountId)->lockForUpdate()->value('id');
 
+                if (count(AddressResolver::streetOnly($this->addresses->findByAccountId($accountId))) >= AddressResolver::SAVED_LIMIT) {
+                    throw ValidationException::withMessages(['address_limit' => __('account.addresses.limit', ['max' => AddressResolver::SAVED_LIMIT], app(StoreLocale::class)->current())]);
+                }
+            }
+
+            return $this->createAddress($validated, $accountId);
+        });
+
+        return response()->json($this->toArray($address), 201);
+    }
+
+    /** @param  array<string, mixed>  $validated */
+    private function createAddress(array $validated, ?string $accountId): Address
+    {
         $address = Address::create(
             deliveryType: AddressDeliveryType::from($validated['delivery_type']),
             recipientFirstName: $validated['recipient_first_name'],
@@ -79,7 +96,7 @@ class AddressController extends Controller
 
         $this->addresses->save($address);
 
-        return response()->json($this->toArray($address), 201);
+        return $address;
     }
 
     public function index(Request $request): JsonResponse

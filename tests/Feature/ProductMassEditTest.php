@@ -323,9 +323,48 @@ class ProductMassEditTest extends TestCase
         $staff = $this->staff('Administrator');
         \Filament\Facades\Filament::auth()->logout();
 
-        (new ProductMassEditChunk(ProductMassEditor::ADD_CATEGORY, '1', ['1'], (string) $staff->id))->handle($this->editor());
+        (new ProductMassEditChunk(ProductMassEditor::ADD_CATEGORY, '1', ['1'], (string) $staff->id))->handle($this->editor(), app(\App\Services\QueuedActorGuard::class));
 
         $this->assertSame((int) $staff->id, (int) DB::table('activity_log')->where('field', 'categories')->value('staff_id'));
+    }
+
+    /**
+     * SEC-5e (F16): when a queued chunk runs it asks whether the staff member who started it is still active and still holds the operation's permissions;
+     * if not it skips, writes nothing, and its log line carries codes only.
+     */
+    public function test_a_queued_chunk_skips_when_the_staff_member_is_gone_inactive_or_lost_the_permission(): void
+    {
+        $inactive = $this->staff('Administrator');
+        \EasyCo\Staff\Persistence\Eloquent\StaffModel::query()->whereKey($inactive->id)->update(['is_active' => false]);
+        $withoutRight = $this->staff('No product right', []);
+        $managerOnly = $this->staff('Only product manage', [\EasyCo\Staff\Enums\Permission::PRODUCT_MANAGE]);
+        \Filament\Facades\Filament::auth()->logout();
+
+        $cases = [
+            'nobody' => [null, ProductMassEditor::ADD_CATEGORY],
+            'a staff member that never existed' => ['999999', ProductMassEditor::ADD_CATEGORY],
+            'inactive' => [(string) $inactive->id, ProductMassEditor::ADD_CATEGORY],
+            'no product permission' => [(string) $withoutRight->id, ProductMassEditor::ADD_CATEGORY],
+            'the reset needs price_manage too' => [(string) $managerOnly->id, ProductMassEditor::RESET_MANUAL_PRICES],
+        ];
+
+        \Illuminate\Support\Facades\Log::spy();
+        $round = 0;
+
+        foreach ($cases as $why => [$staffId, $operation]) {
+            $round++;
+            $before = [DB::table('catalog_product_categories')->count(), DB::table('activity_log')->count()];
+
+            (new ProductMassEditChunk($operation, '1', ['1'], $staffId))->handle($this->editor(), app(\App\Services\QueuedActorGuard::class));
+
+            $this->assertSame($before, [DB::table('catalog_product_categories')->count(), DB::table('activity_log')->count()], $why.': nothing was written');
+            \Illuminate\Support\Facades\Log::shouldHaveReceived('warning')->withArgs(fn (string $m, array $c = []): bool => $m === 'Product mass edit chunk skipped.' && ($c['code'] ?? null) === 'actor_not_allowed' && array_keys($c) === ['code', 'operation', 'products'])->times($round);
+            \Illuminate\Support\Facades\Log::shouldNotHaveReceived('info');
+        }
+
+        // the staff member who may does it
+        (new ProductMassEditChunk(ProductMassEditor::ADD_CATEGORY, '1', ['1'], (string) $managerOnly->id))->handle($this->editor(), app(\App\Services\QueuedActorGuard::class));
+        $this->assertNotSame([], $this->categoriesOf());
     }
 
     // ---- query counts ------------------------------------------------------------------------------------------------------------

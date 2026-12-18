@@ -235,6 +235,37 @@ class RefundStatusChangerTest extends TestCase
         $this->transitions()->markPaidOut($bank->id(), $this->t('2026-09-27 10:00:00'), 'REF', null, $this->at());
     }
 
+    /** SEC-5e (F8): the channel's permission (and refund_cancel) alone is not enough: the order page's money actions need order_manage, in the service */
+    public function test_paying_out_and_cancelling_need_order_manage_even_with_the_channel_and_cancel_permissions(): void
+    {
+        ['order' => $order, 'refund' => $cash] = $this->owedRefund('cash_on_delivery');
+        ['refund' => $second] = $this->owedRefund('cash_on_delivery');
+
+        $this->actingAsCustomRole([Permission::ORDER_VIEW, Permission::REFUND_CASH, Permission::REFUND_CANCEL]);
+
+        foreach ([
+            'paying out' => fn () => $this->transitions()->markPaidOut($cash->id(), $this->t('2026-09-27 10:00:00'), null, null, $this->at()),
+            'cancelling' => fn () => $this->transitions()->cancelOwed($second->id(), 'customer changed their mind', $this->at()),
+        ] as $what => $call) {
+            try {
+                $call();
+                $this->fail($what.' needs order_manage');
+            } catch (\App\Services\Exceptions\StaffPermissionDeniedException $e) {
+                $this->assertSame(Permission::ORDER_MANAGE, $e->permission, $what);
+            }
+        }
+
+        $this->assertSame(PaymentRefundStatus::OWED, $this->reload($cash->id())->status());
+        $this->assertSame(PaymentRefundStatus::OWED, $this->reload($second->id())->status());
+        $this->assertSame([], $this->events($order['orderId'], 'refund_paid_out'));
+        $this->assertSame([], $this->events($order['orderId'], 'refund_cancelled'));
+
+        // with order_manage added, the same staff member may
+        $this->actingAsCustomRole([Permission::ORDER_VIEW, Permission::ORDER_MANAGE, Permission::REFUND_CASH, Permission::REFUND_CANCEL]);
+        $this->transitions()->markPaidOut($cash->id(), $this->t('2026-09-27 10:00:00'), null, null, $this->at());
+        $this->assertSame(PaymentRefundStatus::PAID_OUT, $this->reload($cash->id())->status());
+    }
+
     // --- OWED -> CANCELLED ----------------------------------------------------------------------------------------------------
 
     public function test_cancelling_an_owed_refund_frees_its_room_in_every_cap_so_the_same_amount_can_be_recorded_again(): void

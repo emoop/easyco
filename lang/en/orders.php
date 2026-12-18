@@ -283,6 +283,7 @@ return [
 
     // SEC-4b: an action whose right the service itself checks (StaffPermissionPolicy), whoever calls it.
     'staff_permission_denied' => [
+        'order_manage' => 'This action on an order needs the "manage orders" permission, which you do not have. Nothing was recorded.',
         'refund_cancel' => 'Cancelling an owed refund needs the "cancel an owed refund" permission, which you do not have. Nothing was recorded.',
         'order_discount' => 'A manual discount on an order line needs the "give order lines a manual discount" permission, which you do not have. Nothing was recorded.',
     ],

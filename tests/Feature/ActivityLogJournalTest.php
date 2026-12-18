@@ -86,6 +86,35 @@ class ActivityLogJournalTest extends TestCase
         $this->get(ActivityLogJournal::getUrl())->assertForbidden();
     }
 
+    /** SEC-5e (F13): the journal's setting and permission were checked only when the page was opened; every later request of the open page checks them again */
+    public function test_a_later_request_of_the_open_journal_is_refused_once_the_setting_is_off(): void
+    {
+        $this->actingAsStaffRole('Administrator');
+        app(SiteSettingsRepository::class)->set('admin.activity_log_enabled', '1');
+
+        $component = Livewire::test(ActivityLogJournal::class);
+        $component->call('sortTable', 'occurred_at')->assertSuccessful();
+
+        app(SiteSettingsRepository::class)->set('admin.activity_log_enabled', '0');
+
+        $component->call('sortTable', 'occurred_at')->assertForbidden();
+    }
+
+    public function test_a_later_request_of_the_open_journal_is_refused_once_the_permission_is_gone(): void
+    {
+        $this->actingAsStaffRole('Administrator');
+        app(SiteSettingsRepository::class)->set('admin.activity_log_enabled', '1');
+
+        $component = Livewire::test(ActivityLogJournal::class);
+
+        // the open page now driven by a staff member without SETTINGS_MANAGE
+        $this->actingAs($this->staffWithRole('Manager'), 'staff');
+        session()->forget('password_hash_staff');
+        $this->app->forgetScopedInstances();
+
+        $component->call('sortTable', 'occurred_at')->assertForbidden();
+    }
+
     public function test_the_table_shows_rows_across_every_entity_type(): void
     {
         app(SiteSettingsRepository::class)->set('admin.activity_log_enabled', '1');

@@ -51,12 +51,13 @@ class HoneypotAndModeTest extends TestCase
 
     // ---- the mode ---------------------------------------------------------------------------------------------------------------------
 
-    public function test_the_mode_helper_blocks_only_in_block_mode_and_a_typo_means_log(): void
+    public function test_the_mode_helper_logs_only_when_set_to_log_explicitly_and_anything_else_blocks(): void
     {
         Log::spy();
         $logged = 0;
 
-        foreach (['block' => true, 'log' => false, 'Block' => false, 'on' => false, '' => false] as $mode => $blocks) {
+        // SEC-5e: the default is `block`; only the exact word `log` switches the blocking rules to log-only
+        foreach (['block' => true, 'log' => false, 'Block' => true, 'on' => true, '' => true] as $mode => $blocks) {
             config(['security.mode' => (string) $mode]);
 
             $this->assertSame($blocks, SecurityMode::decide('test_rule', ['k' => 'v']), "mode «{$mode}»");

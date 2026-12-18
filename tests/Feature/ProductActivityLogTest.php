@@ -325,6 +325,23 @@ class ProductActivityLogTest extends TestCase
         $this->get(ProductResource::getUrl('activity-log', ['record' => $product->id]))->assertForbidden();
     }
 
+    /** SEC-5e (F13): the page checked COST_VIEW only when it was opened; a later request of the same page (sort, search, page) checks it again */
+    public function test_a_later_request_of_the_open_history_page_is_refused_once_cost_view_is_gone(): void
+    {
+        $this->actingAsPanelAdministrator();
+        $product = $this->createSimpleProduct('Open Page Product', 'open-page-product');
+
+        $component = Livewire::test(ProductActivityLog::class, ['record' => $product->id]);
+        $component->call('sortTable', 'occurred_at')->assertSuccessful();
+
+        // the same open page, now driven by a staff member who holds PRODUCT_VIEW but not COST_VIEW
+        $this->actingAs($this->staffWithRole('Product Entry'), 'staff');
+        session()->forget('password_hash_staff');
+        $this->app->forgetScopedInstances();
+
+        $component->call('sortTable', 'action')->assertForbidden();
+    }
+
     /**
      * The real, direct scenario this task closes: History is correctly
      * hidden from the live Cost field for a COST_VIEW-less staff member

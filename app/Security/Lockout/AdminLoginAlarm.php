@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * P8d: the account-wide ALARM (never a lock: the owner's IP is dynamic, so an account-wide lock would let anyone lock him out). `alarm.failures` (20) failed submits for
+ * P8d: the account-wide ALARM (the alarm itself never locks; the per-account lock is LoginLockout's, SEC-5e). `alarm.failures` (20) failed submits for
  * one account from ANY IP inside `alarm.window` (1 h) → ONE `warning` log line and ONE mail to the shop owner, at most one mail per account per `alarm.mail_every` (1 h).
  * It works in both security modes and never blocks anything. The owner's address is the shop's «reply-to» (the contact address), else the transactional sender.
  */

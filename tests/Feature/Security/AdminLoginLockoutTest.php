@@ -147,7 +147,8 @@ class AdminLoginLockoutTest extends TestCase
     }
 
     /** the account-wide alarm: 20 failures from 20 IPs → one log line and one mail, never a second in the hour, never a lock */
-    public function test_the_account_wide_alarm_mails_once_and_locks_nobody(): void
+    /** SEC-5e: the alarm still mails once; what holds the account after the 20th failure is the per-account lock (AccountLockoutCounterTest), not the alarm */
+    public function test_the_account_wide_alarm_mails_once_however_many_failures_follow(): void
     {
         Mail::fake();
         Log::spy();
@@ -169,8 +170,9 @@ class AdminLoginLockoutTest extends TestCase
 
         Mail::assertSent(RenderedMailable::class, 1); // ★ a mail on every failure would be 21 here
 
+        // every address failed once: no PAIR is locked, only the account (SEC-5e), which the alarm does not decide
         for ($i = 1; $i <= 40; $i++) {
-            $this->assertSame(0, $lockout->lockedFor('owner@example.com', "10.0.1.{$i}"), "10.0.1.{$i} failed once: no lock");
+            $this->assertGreaterThan(0, $lockout->lockedFor('owner@example.com', "10.0.1.{$i}"), "10.0.1.{$i}: the account lock holds");
         }
 
         // an hour later the alarm may speak again

@@ -315,7 +315,7 @@ class RightsAndOrderPageTest extends TestCase
     public function test_a_line_added_with_a_manual_discount_is_refused_without_order_discount(): void
     {
         $order = $this->editableOrder();
-        $variationId = $this->variationWithStock(10);
+        $variationId = $this->pageVariation(); // SEC-5e: the editor prices an added line itself, so the variation needs a price
         $this->actingAsCustomRole([Permission::ORDER_VIEW, Permission::ORDER_MANAGE]);
 
         $this->expectException(StaffPermissionDeniedException::class);

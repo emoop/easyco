@@ -68,6 +68,19 @@ final class ProductMassEditor
 
     public const OPERATIONS = [self::ADD_CATEGORY, self::REMOVE_CATEGORY, self::ADD_TAG, self::REMOVE_TAG, self::ADD_COLLECTION, self::REMOVE_COLLECTION, self::SET_SEASON, self::SET_GROUP, self::RESET_MANUAL_PRICES];
 
+    /**
+     * The permissions an operation needs from the staff member who starts it: the panel checks them when the action is submitted (ProductResource::runMassEdit()), and the
+     * queued chunk (ProductMassEditChunk) checks them again when it runs.
+     *
+     * @return list<\EasyCo\Staff\Enums\Permission>
+     */
+    public static function permissionsFor(string $operation): array
+    {
+        return $operation === self::RESET_MANUAL_PRICES
+            ? [\EasyCo\Staff\Enums\Permission::PRODUCT_MANAGE, \EasyCo\Staff\Enums\Permission::PRICE_MANAGE]
+            : [\EasyCo\Staff\Enums\Permission::PRODUCT_MANAGE];
+    }
+
     public function __construct(
         private readonly ProductRepository $products,
         private readonly ProductCategoryRepository $categories,

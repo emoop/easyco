@@ -2983,7 +2983,7 @@ class ProductResource extends Resource
                     ->required(! $mayClear()),
             ])
             ->action(function (array $data, $livewire) use ($operation): void {
-                static::runMassEdit($livewire, $operation, filled($data['value'] ?? null) ? (string) $data['value'] : null, [Permission::PRODUCT_MANAGE]);
+                static::runMassEdit($livewire, $operation, filled($data['value'] ?? null) ? (string) $data['value'] : null, ProductMassEditor::permissionsFor($operation));
             })
             ->deselectRecordsAfterCompletion();
     }
@@ -3013,7 +3013,7 @@ class ProductResource extends Resource
             ->modalCancelActionLabel(__('products.deletion.confirm_cancel'))
             ->modalSubmitAction(fn ($livewire, Action $action): Action|false => static::massIsAllowed($resolve($livewire)) ? $action : false)
             ->action(function ($livewire): void {
-                static::runMassEdit($livewire, ProductMassEditor::RESET_MANUAL_PRICES, null, [Permission::PRODUCT_MANAGE, Permission::PRICE_MANAGE]);
+                static::runMassEdit($livewire, ProductMassEditor::RESET_MANUAL_PRICES, null, ProductMassEditor::permissionsFor(ProductMassEditor::RESET_MANUAL_PRICES));
             })
             ->deselectRecordsAfterCompletion();
     }

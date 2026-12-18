@@ -16,6 +16,9 @@ final class OwnPasswordLockout extends LoginLockout
     /** the IP part of the key: the same for every address */
     public const ANY_ADDRESS = '-';
 
+    /** the key is the staff id already: a second, per-account counter would only repeat it with other numbers */
+    protected const COUNTS_PER_ACCOUNT = false;
+
     public function __construct()
     {
         parent::__construct('staff_password');
