@@ -472,7 +472,7 @@ final class CheckoutOrchestrator
     /** SEC-4a (owner decision 1): the customer a promotion's per-customer rules count — the account OR the order's email OR its phone (already E.164: CheckoutController parsed it). */
     private function promotionCustomer(CheckoutInput $input): PromotionCustomer
     {
-        return PromotionCustomer::of($input->accountId, $input->email, $input->phone);
+        return PromotionCustomer::of($input->accountId, $input->email, $input->phone, $input->country);
     }
 
     /**
@@ -854,7 +854,7 @@ final class CheckoutOrchestrator
 
         $matches = $this->blocks->activeFor(
             IdentityKeys::ip($input->requestFacts?->ip),
-            IdentityKeys::phone($order->phone()),
+            PhoneKeys::for($order->phone(), $order->country()),
             IdentityKeys::email($order->email()),
             \Illuminate\Support\Carbon::instance($placedAt),
         );

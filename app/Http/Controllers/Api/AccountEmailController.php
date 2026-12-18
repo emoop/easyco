@@ -4,11 +4,15 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Mail\AccountMails;
+use App\Rules\ValidEmailAddress;
 use App\Services\GuestOrderAttacher;
+use EasyCo\Account\Contracts\AccountRepository;
+use EasyCo\Account\Exceptions\EmailAlreadyRegisteredException;
 use EasyCo\Account\Persistence\Eloquent\AccountModel;
 use EasyCo\Account\Security\AccountSessionVersion;
 use EasyCo\Account\Security\SignedLink;
 use EasyCo\Extensibility\Hook;
+use EasyCo\Values\EmailAddress;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -36,6 +40,7 @@ class AccountEmailController extends Controller
     public function __construct(
         private readonly AccountMails $mails,
         private readonly GuestOrderAttacher $attacher,
+        private readonly AccountRepository $accounts,
     ) {
     }
 
@@ -43,7 +48,7 @@ class AccountEmailController extends Controller
     {
         $data = $request->validate([
             'current_password' => 'required|string|max:255',
-            'email' => 'required|email|max:254',
+            'email' => ['required', 'string', new ValidEmailAddress()],
         ]);
 
         /** @var AccountModel $account */
@@ -53,7 +58,7 @@ class AccountEmailController extends Controller
             return response()->json(['message' => $this->says('password.current_wrong'), 'errors' => ['current_password' => [$this->says('password.current_wrong')]]], 422);
         }
 
-        $new = $this->normalised($data['email']);
+        $new = EmailAddress::from($data['email'])->value();
 
         $this->timeboxed(function () use ($account, $new): void {
             if ($this->overBudget('email-change.'.$account->getKey(), $account->email) || $new === $account->email || $this->accountOf($new, true) !== null) {
@@ -104,7 +109,24 @@ class AccountEmailController extends Controller
             return $generic;
         }
 
-        $account->forceFill(['email' => $change->new_email, 'email_verified_at' => now()])->save();
+        // SEC-ACC: the new address is written through the Account domain (changeEmail + the repository); losing a race for the address is the same generic answer.
+        $domain = $this->accounts->findById((string) $account->getKey());
+        $new = EmailAddress::tryFrom((string) $change->new_email);
+
+        if ($domain === null || $new === null) {
+            return $generic;
+        }
+
+        try {
+            $domain->changeEmail($new, now()->toDateTimeImmutable());
+            $this->accounts->save($domain);
+        } catch (EmailAlreadyRegisteredException) {
+            DB::table('account_email_changes')->where('account_id', $account->getKey())->delete();
+
+            return $generic;
+        }
+
+        $account->refresh();
         DB::table('account_email_changes')->where('account_id', $account->getKey())->delete();
 
         // the browser that confirms keeps its login only if it already was this account's

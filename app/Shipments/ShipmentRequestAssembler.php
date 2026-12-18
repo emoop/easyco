@@ -51,7 +51,7 @@ final class ShipmentRequestAssembler implements ShipmentDraftAssembler
 
         $phone = PhoneNumbers::parse($order->phone(), $order->country());
 
-        if ($phone === null || $phone->isFixedLine) {
+        if ($phone === null || $phone->isFixedLine()) {
             throw new ShipmentRefusedException(ShipmentResult::REFUSAL_PHONE_INVALID);
         }
 
@@ -68,7 +68,7 @@ final class ShipmentRequestAssembler implements ShipmentDraftAssembler
             carrierCode: $carrierCode,
             currency: $order->currency()->code(),
             recipientName: $order->recipientFullName(),
-            recipientPhone: $phone->e164,
+            recipientPhone: $phone->e164(),
             recipientEmail: $order->recipientEmail() ?? $order->email(),
             countryCode: $country,
             settlement: $settlement,

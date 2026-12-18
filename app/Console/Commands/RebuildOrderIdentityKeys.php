@@ -2,7 +2,7 @@
 
 namespace App\Console\Commands;
 
-use App\Services\PhoneNumbers;
+use App\Services\PhoneKeys;
 use EasyCo\Order\IdentityKeys;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -34,8 +34,8 @@ class RebuildOrderIdentityKeys extends Command
                 foreach ($rows as $row) {
                     $seen++;
                     $keys = IdentityKeys::forRow($row);
-                    // A phone that parses with the order's own country is keyed by its E.164 form, whatever way it was stored (stage PH-1).
-                    $keys['phone_key'] = PhoneNumbers::identityKey($row->phone, $row->country);
+                    // A phone that parses in the order's DELIVERY country is keyed by its E.164 form, whatever way it was stored (VAL-3); one that does not, by its unverified key.
+                    $keys['phone_key'] = PhoneKeys::for($row->phone, $row->country);
 
                     if ($keys !== ['phone_key' => $row->phone_key, 'email_key' => $row->email_key, 'name_key' => $row->name_key, 'place_key' => $row->place_key]) {
                         DB::table('orders')->where('id', $row->id)->update($keys);

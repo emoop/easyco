@@ -21,12 +21,18 @@ final class SuppressionList
     ) {
     }
 
-    /** Is this email, or this phone, on the list (and not lifted)? Blank or unreadable values are never suppressed. @throws PrivacyNotConfigured */
-    public function isSuppressed(?string $email, ?string $phone = null): bool
+    /**
+     * Is this email, or this phone, on the list (and not lifted)? Blank values are never suppressed. The phone is checked as its IDENTITY KEY in the country it is
+     * delivered to (`$phoneCountry`): a person who was forgotten stays suppressed whichever way a later order spells the number (VAL-3: the phone hash was written
+     * by the eraser and is now asked here too, and by `isPhoneSuppressed()` on its own).
+     *
+     * @throws PrivacyNotConfigured
+     */
+    public function isSuppressed(?string $email, ?string $phone = null, ?string $phoneCountry = null): bool
     {
         $pairs = array_filter([
             PrivacySuppressionModel::KIND_EMAIL => $this->hash->email($email),
-            PrivacySuppressionModel::KIND_PHONE => $this->hash->phone($phone),
+            PrivacySuppressionModel::KIND_PHONE => $this->hash->phone($phone, $phoneCountry),
         ], static fn (?string $hash): bool => $hash !== null);
 
         if ($pairs === []) {
@@ -43,12 +49,18 @@ final class SuppressionList
             ->exists();
     }
 
-    /** Suppresses an email or a phone (the raw value). False when the value has no hash (blank, or a phone that cannot be read). @throws PrivacyNotConfigured */
-    public function suppress(string $kind, string $value, int $requestId): bool
+    /** A phone on its own: is it on the list (and not lifted)? @throws PrivacyNotConfigured */
+    public function isPhoneSuppressed(?string $phone, ?string $deliveryCountry = null): bool
+    {
+        return $this->isSuppressed(null, $phone, $deliveryCountry);
+    }
+
+    /** Suppresses an email or a phone (the raw value). False when the value has no hash (blank). @throws PrivacyNotConfigured */
+    public function suppress(string $kind, string $value, int $requestId, ?string $phoneCountry = null): bool
     {
         $hash = match ($kind) {
             PrivacySuppressionModel::KIND_EMAIL => $this->hash->email($value),
-            PrivacySuppressionModel::KIND_PHONE => $this->hash->phone($value),
+            PrivacySuppressionModel::KIND_PHONE => $this->hash->phone($value, $phoneCountry),
             default => throw new InvalidArgumentException('A suppression is of kind email or phone.'),
         };
 

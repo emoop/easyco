@@ -103,7 +103,11 @@ return new class extends Migration
             ->select(['id', 'email', 'phone', 'recipient_first_name', 'recipient_last_name', 'delivery_type', 'country', 'city', 'address_line_1', 'carrier_code', 'pickup_point_address'])
             ->chunkById(500, function ($rows): void {
                 foreach ($rows as $row) {
-                    DB::table('orders')->where('id', $row->id)->update(IdentityKeys::forRow($row));
+                    // VAL-3: an unread phone is keyed `u:` + nine digits now; the CHECK this migration adds below is the one of its time (the bare nine digits), so it is written
+                    // in that form here and the later migration (rekey_phone_identity_keys) moves it to the one key
+                    $keys = IdentityKeys::forRow($row);
+                    $keys['phone_key'] = is_string($keys['phone_key']) && str_starts_with($keys['phone_key'], 'u:') ? substr($keys['phone_key'], 2) : $keys['phone_key'];
+                    DB::table('orders')->where('id', $row->id)->update($keys);
                 }
             });
     }

@@ -50,7 +50,7 @@
                     <p class="sf-order-as" data-sf-order-as hidden>{{ __('storefront.checkout_account.order_as') }} <strong data-sf-order-as-email></strong> · {{ __('storefront.checkout_account.not_you') }} <button class="sf-link-button" type="button" data-sf-logout>{{ __('storefront.checkout_account.logout') }}</button></p>
                     <div class="sf-field sf-float" data-sf-email-field>
                         <label for="sf-email">{{ __('storefront.checkout_email') }} <span class="sf-required" data-sf-marker="true" aria-hidden="true">*</span></label>
-                        <input id="sf-email" name="email" type="email" autocomplete="email" inputmode="email" required aria-required="true" maxlength="255" placeholder=" ">
+                        <input id="sf-email" name="email" type="email" autocomplete="email" inputmode="email" required aria-required="true" maxlength="{{ \EasyCo\Values\EmailAddress::MAX_LENGTH }}" placeholder=" ">
                         <p class="sf-field-error" id="sf-err-email" data-sf-error-for="email" hidden></p>
                     </div>
                     {{-- SEC-4a.1: a GUEST typed the email of an existing account (POST /api/checkout/email-check). A calm notice, never a block: «Вход» signs in HERE
@@ -78,7 +78,7 @@
                     <p class="sf-recipient-toggle"><button class="sf-link-button" type="button" aria-expanded="false" aria-controls="sf-recipient-field" data-sf-recipient-toggle>{{ __('storefront.checkout_account.send_other') }}</button></p>
                     <div class="sf-field sf-float" id="sf-recipient-field" data-sf-recipient-field hidden>
                         <label for="sf-recipient-email">{{ __('storefront.checkout_account.recipient_email') }}</label>
-                        <input id="sf-recipient-email" name="recipient_email" type="email" autocomplete="off" inputmode="email" maxlength="254" placeholder=" ">
+                        <input id="sf-recipient-email" name="recipient_email" type="email" autocomplete="off" inputmode="email" maxlength="{{ \EasyCo\Values\EmailAddress::MAX_LENGTH }}" placeholder=" ">
                         <p class="sf-field-error" id="sf-err-recipient_email" data-sf-error-for="recipient_email" hidden></p>
                     </div>
                     {{-- First and last name, side by side from a tablet up, stacked on a phone (checkout form v2, D1). --}}
@@ -288,7 +288,7 @@
                             </div>
                             <div class="sf-field">
                                 <label for="sf-invoice-email"><span data-sf-label-text>{{ __('storefront.checkout_invoice_email') }}</span></label>
-                                <input id="sf-invoice-email" name="invoice_email" type="email" autocomplete="off" maxlength="255">
+                                <input id="sf-invoice-email" name="invoice_email" type="email" autocomplete="off" maxlength="{{ \EasyCo\Values\EmailAddress::MAX_LENGTH }}">
                                 <p class="sf-field-error" id="sf-err-invoice_email" data-sf-error-for="invoice_email" hidden></p>
                             </div>
                         </fieldset>

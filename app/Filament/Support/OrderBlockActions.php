@@ -61,7 +61,7 @@ final class OrderBlockActions
                         throw new InvalidArgumentException('no value');
                     }
 
-                    app(OrderBlockService::class)->block($type, $value, self::daysFrom($data), $data['reason'] ?? null, (string) $record->id);
+                    app(OrderBlockService::class)->block($type, $value, self::daysFrom($data), $data['reason'] ?? null, (string) $record->id, country: $type === OrderBlockType::PHONE ? $record->country : null);
                 } catch (InvalidArgumentException) {
                     Notification::make()->title(__('blocks.notice.cannot_block'))->danger()->send();
 

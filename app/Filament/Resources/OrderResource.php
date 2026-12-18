@@ -1263,7 +1263,7 @@ class OrderResource extends Resource
         $stored = (string) $stored;
         $text = e(PhoneNumbers::formatForDisplay($stored, $homeCountry));
 
-        if (PhoneNumbers::parse($stored, null)?->isFixedLine === true) {
+        if (PhoneNumbers::parse($stored, null)?->isFixedLine() === true) {
             $text .= ' <span style="display: inline-block; padding: 0 0.4rem; border-radius: 0.375rem; font-size: 0.825rem; background: rgba(120, 120, 120, 0.18);" data-phone-fixed-line>'.e(__('orders.fields.phone_fixed_line')).'</span>';
         }
 

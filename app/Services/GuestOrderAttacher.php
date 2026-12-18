@@ -85,7 +85,7 @@ final class GuestOrderAttacher
     public function afterGuestPlacement(string $orderId, string $email): bool
     {
         try {
-            $account = AccountModel::query()->where('email', mb_strtolower(trim($email)))->whereNotNull('email_verified_at')->first();
+            $account = AccountModel::query()->where('email', IdentityKeys::email($email))->whereNotNull('email_verified_at')->first();
 
             if ($account === null || $account->trashed()) {
                 return false;

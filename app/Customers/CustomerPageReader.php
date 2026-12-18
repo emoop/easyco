@@ -163,21 +163,24 @@ final class CustomerPageReader
      * Every phone of the person, deduplicated by the KEY the blocks use (OrderBlockService::keyFor): the phones of the account's addresses and of the orders with this email key, in ONE query.
      * A phone with no usable key is shown (key null) and cannot be blocked.
      *
-     * @return list<array{display: string, key: ?string}>
+     * @return list<array{display: string, key: ?string, country: ?string}>
      */
     public function phones(string $emailKey, ?int $accountId): array
     {
-        $query = DB::table('orders')->where('email_key', $emailKey)->whereNotNull('phone')->where('phone', '!=', '')->select('phone')->distinct();
+        // each phone with the country it is delivered to: the key of a number written without an international prefix is made in that country (VAL-3)
+        $query = DB::table('orders')->where('email_key', $emailKey)->whereNotNull('phone')->where('phone', '!=', '')->select(['phone', 'country'])->distinct();
 
         if ($accountId !== null) {
-            $query->union(DB::table('addresses')->where('account_id', $accountId)->whereNotNull('phone')->where('phone', '!=', '')->select('phone')->distinct());
+            $query->union(DB::table('addresses')->where('account_id', $accountId)->whereNotNull('phone')->where('phone', '!=', '')->select(['phone', 'country'])->distinct());
         }
 
         $phones = [];
 
-        foreach ($query->limit(self::PHONES_SHOWN)->pluck('phone') as $value) {
-            $key = OrderBlockService::keyFor(OrderBlockType::PHONE, (string) $value);
-            $phones[$key ?? 'raw:'.$value] ??= ['display' => (string) $value, 'key' => $key];
+        foreach ($query->limit(self::PHONES_SHOWN)->get() as $row) {
+            $value = (string) $row->phone;
+            $country = is_string($row->country) && $row->country !== '' ? $row->country : null;
+            $key = OrderBlockService::keyFor(OrderBlockType::PHONE, $value, $country);
+            $phones[$key ?? 'raw:'.$value] ??= ['display' => $value, 'key' => $key, 'country' => $country];
         }
 
         return array_values($phones);

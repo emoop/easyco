@@ -521,7 +521,7 @@ class RightsAndOrderPageTest extends TestCase
 
     public function test_the_owner_still_sees_everything_in_the_account(): void
     {
-        $account = Account::register('private.buyer@example.com', app(AccountPasswordHasher::class)->hash('Sec4b-pass-1234'));
+        $account = Account::register(\EasyCo\Values\EmailAddress::from('private.buyer@example.com'), app(AccountPasswordHasher::class)->hash('Sec4b-pass-1234'));
         app(AccountRepository::class)->save($account);
         $owner = AccountModel::findOrFail($account->id());
         $owner->forceFill(['email_verified_at' => now()])->save();

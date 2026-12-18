@@ -24,7 +24,7 @@ class AddressResolverTest extends TestCase
 
     private function accountId(string $email): string
     {
-        $account = Account::register($email, 'hashed-password');
+        $account = Account::register(\EasyCo\Values\EmailAddress::from($email), 'hashed-password');
         app(AccountRepository::class)->save($account);
 
         return $account->id();

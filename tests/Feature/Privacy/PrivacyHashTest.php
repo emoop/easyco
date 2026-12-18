@@ -34,15 +34,28 @@ class PrivacyHashTest extends TestCase
         $this->assertNull($hash->email(null));
     }
 
-    public function test_a_national_and_an_international_phone_give_the_same_hash_and_an_unreadable_one_none(): void
+    public function test_a_national_and_an_international_phone_give_the_same_hash_in_the_delivery_country_and_a_blank_one_none(): void
     {
         $hash = app(PrivacyHash::class);
 
-        $this->assertSame($hash->phone('+359888123456'), $hash->phone('0888 123 456'));
+        // VAL-3: the hash is the hash of the phone's identity key, read in the country it is delivered to
+        $this->assertSame($hash->phone('+359888123456'), $hash->phone('0888 123 456', 'BG'));
+        $this->assertSame($hash->phone('+359888123456'), $hash->phone('00359888123456'), 'an international number needs no country');
         $this->assertNotNull($hash->phone('+359888123456'));
         $this->assertNotSame($hash->phone('+359888123456'), $hash->phone('+359888123457'));
+        $this->assertNotSame($hash->phone('+359888123456'), $hash->phone('0888 123 456'), 'a national number with no country is not read as that number');
         $this->assertNull($hash->phone('abc'));
         $this->assertNull($hash->phone(''));
+        $this->assertNull($hash->phone(null));
+    }
+
+    public function test_an_unreadable_old_phone_has_the_hash_of_its_unverified_key_so_it_still_erases_and_matches(): void
+    {
+        $hash = app(PrivacyHash::class);
+
+        $this->assertNotNull($hash->phone('123456789', 'BG'), 'nine digits that are no Bulgarian number');
+        $this->assertSame($hash->phone('123456789', 'BG'), $hash->phone('123-456-789', null), 'the same old value, however it is written');
+        $this->assertNull($hash->phone('1234567', 'BG'), 'fewer than nine digits and unreadable has no key');
     }
 
     public function test_a_different_key_gives_a_different_hash_and_the_kinds_never_collide(): void

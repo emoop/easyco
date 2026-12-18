@@ -6,6 +6,7 @@ use App\Settings\StoreLocale;
 use Closure;
 use EasyCo\Account\Persistence\Eloquent\AccountModel;
 use EasyCo\Account\Security\PasswordPolicy;
+use EasyCo\Values\EmailAddress;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
@@ -29,9 +30,10 @@ trait AccountApi
         return app(Timebox::class)->call(static fn (): mixed => $work(), (int) config('auth.account_timebox_duration', 400_000));
     }
 
+    /** the normal form of a typed address (trimmed, lower-case): the ONE form, EasyCo\Values\EmailAddress::normalise */
     protected function normalised(string $email): string
     {
-        return mb_strtolower(trim($email));
+        return EmailAddress::normalise($email);
     }
 
     /** the account of an address (a soft-deleted one only when asked: its email stays reserved by the unique index) */

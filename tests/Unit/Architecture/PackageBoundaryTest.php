@@ -21,13 +21,16 @@ class PackageBoundaryTest extends TestCase
      * - Shipping: the carrier adapters are plugins of Shipping; they talk to it through its Carrier and Contracts ports.
      * - Inventory: Cart reads stock through StockLevelRepository: allowed, to be reviewed.
      * - Shipping: Shipments names the ONE tracking-number rule (a pure value class, like Pricing's Money), so the aggregate and the courier answers cannot disagree on what a number is (SEC-5d).
+     * - Values: the shared value objects (VAL-3, validation-architecture.md §3.1). Account, Staff, Order and the BOX NOW adapter name EmailAddress, the one email rule; nothing else of Values is named by a package.
      */
     private const ALLOWED = [
+        'Account' => ['Values' => ['EmailAddress']],
+        'Staff' => ['Values' => ['EmailAddress']],
         'OperationalSales' => ['Pricing' => ['Money', 'Currency', 'DefaultCurrency']],
-        'Order' => ['Pricing' => ['Money', 'Currency', 'DefaultCurrency']],
+        'Order' => ['Pricing' => ['Money', 'Currency', 'DefaultCurrency'], 'Values' => ['EmailAddress', 'PhoneKey', 'UnverifiedPhone']],
         'Payment' => ['Pricing' => ['Money', 'Currency', 'DefaultCurrency']],
         'Promotions' => ['Pricing' => ['Money', 'Currency', 'DefaultCurrency']],
-        'CourierBoxNow' => ['Shipping' => null],
+        'CourierBoxNow' => ['Shipping' => null, 'Values' => ['EmailAddress']],
         'CourierEcont' => ['Shipping' => null],
         'CourierSpeedy' => ['Shipping' => null],
         'Cart' => ['Inventory' => ['Contracts\\StockLevelRepository']],

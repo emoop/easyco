@@ -2,6 +2,8 @@
 
 namespace EasyCo\Account\Security;
 
+use EasyCo\Values\EmailAddress;
+
 /**
  * ACC-1: the ONE password rule of the storefront accounts (register, reset, change): at least 8 CHARACTERS, at most 72 BYTES (bcrypt reads no
  * more than 72), not the email, not in the small local list of common passwords (resources/security/common-passwords.txt; checked
@@ -33,7 +35,7 @@ final class PasswordPolicy
             return 'too_long';
         }
 
-        if ($email !== '' && mb_strtolower($password) === mb_strtolower(trim($email))) {
+        if ($email !== '' && mb_strtolower($password) === EmailAddress::normalise($email)) {
             return 'same_as_email';
         }
 

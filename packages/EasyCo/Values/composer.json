@@ -1,0 +1,23 @@
+{
+    "name": "easyco/values",
+    "description": "EasyCo Values package — the shared value objects every package and module may depend on: EmailAddress, PhoneNumber and its identity key, PostalCode (validation-architecture.md §3.1). Pure PHP, no framework.",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "php": "^8.3",
+        "ext-mbstring": "*"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "EasyCo\\Values\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "EasyCo\\Values\\Tests\\": "tests/"
+        }
+    }
+}

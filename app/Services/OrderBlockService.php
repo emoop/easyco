@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Enums\OrderBlockType;
 use App\Models\OrderBlockModel;
-use App\Settings\StoreCountry;
 use App\Support\Database\RepeatableRead;
 use Carbon\CarbonInterface;
 use EasyCo\Order\IdentityKeys;
@@ -44,12 +43,15 @@ final class OrderBlockService
     ) {
     }
 
-    /** The key of a raw identifier of this type, or null when it has none (and so cannot be blocked or matched). */
-    public static function keyFor(OrderBlockType $type, ?string $value): ?string
+    /**
+     * The key of a raw identifier of this type, or null when it has none (and so cannot be blocked or matched). A PHONE is keyed by `PhoneKeys` in the country
+     * it is delivered to (`$country`: the order's delivery country, or the one staff pick when they type a number by hand); a number written with `+` or `00`
+     * needs none (VAL-3).
+     */
+    public static function keyFor(OrderBlockType $type, ?string $value, ?string $country = null): ?string
     {
         return match ($type) {
-            // A phone typed by hand is read with the STORE's country (an order's own phone is already E.164): stage PH-1.
-            OrderBlockType::PHONE => $value === null ? null : PhoneNumbers::identityKey($value, app(StoreCountry::class)->currentOrNull()),
+            OrderBlockType::PHONE => PhoneKeys::for($value, $country),
             OrderBlockType::EMAIL => IdentityKeys::email($value),
             OrderBlockType::IP => IdentityKeys::ip($value),
         };
@@ -58,12 +60,13 @@ final class OrderBlockService
     /**
      * Blocks an identifier (or extends the block it already has). `$days` NULL = permanent.
      *
+     * @param  string|null  $country  a PHONE only: the delivery country its national form is read in
      * @throws InvalidArgumentException the value has no key, or the duration is out of range
      */
-    public function block(OrderBlockType $type, string $value, ?int $days, ?string $reason = null, ?string $sourceOrderId = null, ?CarbonInterface $now = null): OrderBlockModel
+    public function block(OrderBlockType $type, string $value, ?int $days, ?string $reason = null, ?string $sourceOrderId = null, ?CarbonInterface $now = null, ?string $country = null): OrderBlockModel
     {
         $now ??= Date::now();
-        $key = self::keyFor($type, $value);
+        $key = self::keyFor($type, $value, $country);
 
         if ($key === null) {
             throw new InvalidArgumentException('That value cannot be blocked: it has no usable key.');

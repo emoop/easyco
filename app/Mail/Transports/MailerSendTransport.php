@@ -3,6 +3,7 @@
 namespace App\Mail\Transports;
 
 use App\Mail\Check\TransportVerification;
+use EasyCo\Values\EmailAddress;
 use Symfony\Component\Mailer\Bridge\MailerSend\Transport\MailerSendApiTransport;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
@@ -102,7 +103,7 @@ final class MailerSendTransport extends ApiMailTransport
             $identities = $this->tryRead($client, self::API.'/identities?limit=10&query='.rawurlencode($fromAddress), $options);
 
             foreach ((array) ($identities['data'] ?? []) as $identity) {
-                if (strtolower((string) ($identity['email'] ?? '')) === strtolower($fromAddress) && ($identity['is_verified'] ?? false) === true) {
+                if (EmailAddress::normalise((string) ($identity['email'] ?? '')) === EmailAddress::normalise($fromAddress) && ($identity['is_verified'] ?? false) === true) {
                     $verified = true;
                 }
             }

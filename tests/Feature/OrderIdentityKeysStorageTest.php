@@ -123,7 +123,7 @@ class OrderIdentityKeysStorageTest extends TestCase
         );
 
         $after = $this->keys($order);
-        $this->assertSame('877654321', $after->phone_key, 'the new phone');
+        $this->assertSame('+359877654321', $after->phone_key, 'the new phone, in the one key');
         $this->assertSame('new recipient', $after->name_key, 'the new name');
         $this->assertSame(IdentityKeys::place(false, 'BG', 'Plovdiv', 'Main Street 5', null, null), $after->place_key, 'the new place');
         $this->assertSame($before->email_key, $after->email_key, 'the email cannot be edited and its key is unchanged');

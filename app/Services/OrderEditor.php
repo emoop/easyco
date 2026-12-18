@@ -322,7 +322,7 @@ final class OrderEditor
         }
 
         if ($plan['redeem'] !== null) {
-            $this->promotionRedeemer->redeemAtomically($plan['redeem'], $orderId, PromotionCustomer::of($order->accountId(), $order->email(), $order->phone()), $occurredAt);
+            $this->promotionRedeemer->redeemAtomically($plan['redeem'], $orderId, PromotionCustomer::of($order->accountId(), $order->email(), $order->phone(), $order->country()), $occurredAt);
         }
 
         // 9. THE MONEY CONSEQUENCE (§6). Compared against the pending
@@ -409,7 +409,7 @@ final class OrderEditor
             // This order itself must not count as the customer's "previous
             // order" for a new-customers-only code.
             // SEC-4a: the customer is the order's account OR its email OR its phone.
-            $usage = $this->usageContextAssembler->assemble($promotion, PromotionCustomer::of($order->accountId(), $order->email(), $order->phone()), $order->id());
+            $usage = $this->usageContextAssembler->assemble($promotion, PromotionCustomer::of($order->accountId(), $order->email(), $order->phone(), $order->country()), $order->id());
         } elseif ($applied !== null) {
             $promotion = $this->promotions->findByCode($applied)
                 ?? throw new PromotionNoLongerValidException($applied, 'not_found');

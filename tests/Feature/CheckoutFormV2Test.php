@@ -65,7 +65,7 @@ class CheckoutFormV2Test extends TestCase
 
     private function loggedInAccount(): AccountModel
     {
-        $account = Account::register('user@example.com', 'hashed-password');
+        $account = Account::register(\EasyCo\Values\EmailAddress::from('user@example.com'), 'hashed-password');
         app(AccountRepository::class)->save($account);
         $model = AccountModel::findOrFail($account->id());
         $this->actingAs($model, 'customer');

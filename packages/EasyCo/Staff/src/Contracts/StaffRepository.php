@@ -15,7 +15,7 @@ interface StaffRepository
 
     public function findById(string $id): ?Staff;
 
-    /** Normalizes $email to lowercase before querying. */
+    /** Queries by the normal form of $email (EmailAddress::normalise: trimmed, lower-case). */
     public function findByEmail(string $email): ?Staff;
 
     /**

@@ -7,6 +7,7 @@ use App\Security\Lockout\CustomerLoginLockout;
 use App\Security\SecurityMode;
 use EasyCo\Account\Persistence\Eloquent\AccountModel;
 use EasyCo\Account\Security\AccountSessionVersion;
+use EasyCo\Values\EmailAddress;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -37,7 +38,7 @@ class AccountSessionController extends Controller
     public function store(Request $request): JsonResponse
     {
         $credentials = $request->validate([
-            'email' => 'required|string|max:255',
+            'email' => ['required', 'string', 'max:'.EmailAddress::MAX_LENGTH],
             'password' => 'required|string|max:255',
             'remember' => 'sometimes|boolean',
         ]);

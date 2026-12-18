@@ -67,13 +67,13 @@ final class ShipmentDraftVerifier
 
         $own = PhoneNumbers::parse($order->phone(), $order->country());
 
-        if ($own === null || $own->isFixedLine) {
+        if ($own === null || $own->isFixedLine()) {
             throw new ShipmentRefusedException(ShipmentResult::REFUSAL_PHONE_INVALID);
         }
 
         $sent = PhoneNumbers::parse($request->recipientPhone, $order->country());
 
-        if ($sent === null || $sent->e164 !== $own->e164) {
+        if ($sent === null || $sent->e164() !== $own->e164()) {
             throw new ShipmentRefusedException(ShipmentResult::REFUSAL_DRAFT_PHONE_MISMATCH);
         }
 

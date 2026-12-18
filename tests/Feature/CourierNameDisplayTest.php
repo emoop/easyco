@@ -95,7 +95,7 @@ class CourierNameDisplayTest extends TestCase
     #[DataProvider('stored')]
     public function test_a_stored_pick_up_row_is_not_listed_in_the_account_address_book(string $stored, string $bg, string $en): void
     {
-        $account = Account::register('courier-name@example.com', 'hashed-password');
+        $account = Account::register(\EasyCo\Values\EmailAddress::from('courier-name@example.com'), 'hashed-password');
         app(AccountRepository::class)->save($account);
         $this->actingAs(AccountModel::findOrFail($account->id()), 'customer');
         app(AddressRepository::class)->save(Address::create(

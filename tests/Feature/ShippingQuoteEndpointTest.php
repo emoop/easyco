@@ -122,7 +122,7 @@ class ShippingQuoteEndpointTest extends TestCase
 
     private function account(string $email = 'buyer@example.com'): AccountModel
     {
-        $account = Account::register($email, 'hashed-password');
+        $account = Account::register(\EasyCo\Values\EmailAddress::from($email), 'hashed-password');
         app(AccountRepository::class)->save($account);
 
         return AccountModel::findOrFail($account->id());

@@ -236,7 +236,7 @@ class CartReadCharacterizationTest extends TestCase
     /** ★ an ACCOUNT cart with a new-customers-only code and a per-customer limit (the usage context is read for the account) */
     public function test_the_account_cart_json_is_identical(): void
     {
-        $account = Account::register('p5-char@example.com', 'hashed-password');
+        $account = Account::register(\EasyCo\Values\EmailAddress::from('p5-char@example.com'), 'hashed-password');
         app(AccountRepository::class)->save($account);
         $this->actingAs(AccountModel::findOrFail($account->id()), 'customer');
 

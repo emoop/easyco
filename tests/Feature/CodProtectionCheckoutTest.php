@@ -98,7 +98,7 @@ class CodProtectionCheckoutTest extends TestCase
 
     public function test_a_customer_who_matches_no_block_orders_cash_on_delivery_as_before(): void
     {
-        $this->blocks()->block(OrderBlockType::PHONE, '0877 000 111', null);
+        $this->blocks()->block(OrderBlockType::PHONE, '0877 000 111', null, country: 'BG');
         $this->blocks()->block(OrderBlockType::EMAIL, 'someone.else@example.com', null);
         $this->blocks()->block(OrderBlockType::IP, '198.51.100.1', null);
 
@@ -131,7 +131,7 @@ class CodProtectionCheckoutTest extends TestCase
 
     public function test_a_revoked_block_refuses_nothing_and_a_permanent_one_always_does(): void
     {
-        $block = $this->blocks()->block(OrderBlockType::PHONE, self::PHONE, null);
+        $block = $this->blocks()->block(OrderBlockType::PHONE, self::PHONE, null, country: 'BG');
         $this->order()->assertStatus(422);
 
         $this->blocks()->revoke($block);
@@ -166,7 +166,7 @@ class CodProtectionCheckoutTest extends TestCase
 
     public function test_the_refused_cart_is_not_claimed_and_can_be_ordered_by_another_method(): void
     {
-        $this->blocks()->block(OrderBlockType::PHONE, self::PHONE, null);
+        $this->blocks()->block(OrderBlockType::PHONE, self::PHONE, null, country: 'BG');
         $payload = $this->regionPayload($this->regionCart(), $this->streetFields('BG'), ['payment_method' => 'cash_on_delivery', 'phone' => self::PHONE, 'email' => self::EMAIL]);
 
         $this->postJson('/api/checkout', $payload)->assertStatus(422)->assertJsonPath('reason', 'payment_method_blocked');
@@ -181,7 +181,7 @@ class CodProtectionCheckoutTest extends TestCase
         $payload = $this->regionPayload($this->regionCart(), $this->streetFields('BG'), ['payment_method' => 'cash_on_delivery', 'phone' => self::PHONE, 'email' => self::EMAIL]);
         $first = $this->postJson('/api/checkout', $payload)->assertStatus(201);
 
-        $this->blocks()->block(OrderBlockType::PHONE, self::PHONE, null);
+        $this->blocks()->block(OrderBlockType::PHONE, self::PHONE, null, country: 'BG');
         $this->blocks()->block(OrderBlockType::EMAIL, self::EMAIL, null);
 
         $replay = $this->postJson('/api/checkout', $payload)->assertStatus(201);
@@ -206,7 +206,7 @@ class CodProtectionCheckoutTest extends TestCase
     {
         app(PaymentMethodRegistry::class)->register(new PaymentMethodDescriptor(code: 'pay_later', label: fn (string $l): string => 'Pay later', sortOrder: 30, blockable: true));
         $this->app->bind('payment.adapter.pay_later', \EasyCo\Payment\Adapters\CashOnDeliveryPaymentMethodAdapter::class);
-        $this->blocks()->block(OrderBlockType::PHONE, self::PHONE, null);
+        $this->blocks()->block(OrderBlockType::PHONE, self::PHONE, null, country: 'BG');
 
         $this->order('pay_later')->assertStatus(422)->assertJsonPath('reason', 'payment_method_blocked');
     }
@@ -221,7 +221,7 @@ class CodProtectionCheckoutTest extends TestCase
         $this->order('bank_transfer')->assertStatus(201);
         $this->assertSame(0, $lookups, 'a method that is not blockable asks nothing');
 
-        $this->blocks()->block(OrderBlockType::PHONE, '0877 000 111', null);
+        $this->blocks()->block(OrderBlockType::PHONE, '0877 000 111', null, country: 'BG');
         $lookups = 0;
         $this->order('cash_on_delivery')->assertStatus(201);
         $this->assertSame(1, $lookups, 'ONE lookup of the three keys together');

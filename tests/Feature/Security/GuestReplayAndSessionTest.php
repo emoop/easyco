@@ -243,7 +243,7 @@ final class GuestReplayAndSessionTest extends TestCase
     public function test_a_logged_in_customer_is_unchanged(): void
     {
         $this->stateful();
-        $account = Account::register('sec3@example.com', 'hashed-password');
+        $account = Account::register(\EasyCo\Values\EmailAddress::from('sec3@example.com'), 'hashed-password');
         app(AccountRepository::class)->save($account);
         $this->actingAs(AccountModel::findOrFail($account->id()), 'customer');
 

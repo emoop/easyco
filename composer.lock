@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "aa81d6198e002a1a7031ab20fb0c91c6",
+    "content-hash": "9969710547a33ffa04701e2a259340d4",
     "packages": [
         {
             "name": "anourvalar/eloquent-serialize",
@@ -1076,9 +1076,10 @@
             "dist": {
                 "type": "path",
                 "url": "packages/EasyCo/Account",
-                "reference": "1e9dd3a14978b66e3837ba5e7b3ba97d35974fe8"
+                "reference": "4232f279481dd45e0e39c582d7fe32858766a902"
             },
             "require": {
+                "easyco/values": "@dev",
                 "php": "^8.3"
             },
             "require-dev": {
@@ -1237,10 +1238,11 @@
             "dist": {
                 "type": "path",
                 "url": "packages/EasyCo/CourierBoxNow",
-                "reference": "9c5b1d0728e821f82323b10a66a068b8e1e49aac"
+                "reference": "05f534e6f01608b4af22303e8863238d8d194ab5"
             },
             "require": {
                 "easyco/shipping": "@dev",
+                "easyco/values": "@dev",
                 "php": "^8.3"
             },
             "require-dev": {
@@ -1563,10 +1565,11 @@
             "dist": {
                 "type": "path",
                 "url": "packages/EasyCo/Order",
-                "reference": "ae67374528505a463c4a9b6c2fe2b68249394c6a"
+                "reference": "c91cb9715d31b39bca44f5ef2b16e3e6a0c14405"
             },
             "require": {
                 "easyco/pricing": "@dev",
+                "easyco/values": "@dev",
                 "php": "^8.3"
             },
             "require-dev": {
@@ -1809,9 +1812,10 @@
             "dist": {
                 "type": "path",
                 "url": "packages/EasyCo/Staff",
-                "reference": "81ce4604aa698edfc9a5d67d5686eeb3786c1a74"
+                "reference": "ff1e8890fe5b66800383809bf0b13f090853de0f"
             },
             "require": {
+                "easyco/values": "@dev",
                 "php": "^8.3"
             },
             "require-dev": {
@@ -1839,6 +1843,40 @@
                 "MIT"
             ],
             "description": "EasyCo Staff domain package — Permission vocabulary, Role (a named, data-driven bundle of permissions), and Staff (a merchant-surface identity, structurally separate from Account) — see staff-access-domain-design.md.",
+            "transport-options": {
+                "relative": true
+            }
+        },
+        {
+            "name": "easyco/values",
+            "version": "dev-main",
+            "dist": {
+                "type": "path",
+                "url": "packages/EasyCo/Values",
+                "reference": "3ff9124ab5c316da9e22eb12b91e762aaeaa6a49"
+            },
+            "require": {
+                "ext-mbstring": "*",
+                "php": "^8.3"
+            },
+            "require-dev": {
+                "phpunit/phpunit": "^11.0"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "EasyCo\\Values\\": "src/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "EasyCo\\Values\\Tests\\": "tests/"
+                }
+            },
+            "license": [
+                "MIT"
+            ],
+            "description": "EasyCo Values package — the shared value objects every package and module may depend on: EmailAddress, PhoneNumber and its identity key, PostalCode (validation-architecture.md §3.1). Pure PHP, no framework.",
             "transport-options": {
                 "relative": true
             }
@@ -12516,7 +12554,8 @@
         "easyco/promotions": 20,
         "easyco/shipments": 20,
         "easyco/shipping": 20,
-        "easyco/staff": 20
+        "easyco/staff": 20,
+        "easyco/values": 20
     },
     "prefer-stable": true,
     "prefer-lowest": false,

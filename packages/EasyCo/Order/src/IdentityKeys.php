@@ -2,6 +2,9 @@
 
 namespace EasyCo\Order;
 
+use EasyCo\Values\EmailAddress;
+use EasyCo\Values\PhoneKey;
+
 /**
  * THE ONE NORMALISER of the identifiers two orders may share (cod-protection-design.md section 2, stage C2-B): the phone, the email, the
  * client address, the name and the delivery place are each reduced to a KEY, so that the same person typing the same thing in different ways
@@ -10,11 +13,11 @@ namespace EasyCo\Order;
  * PURE PHP (CLAUDE.md rule 1): no framework, no database, no clock. The keys are DERIVED data stored on `orders` (phone_key, email_key,
  * name_key, place_key); changing a rule here means re-computing them with `orders:rebuild-identity-keys`, never a hand edit.
  *
- *  - PHONE (stage PH-1): a phone that is ALREADY E.164 (`+359888123456`: what checkout, the address book and the order editor store once the number
- *    is validated with libphonenumber) is its own key, exact; any other text (an old row that could not be parsed) falls back to the digits only,
- *    then the LAST 9 digits when there are at least 9 (`0888 123 456` is `888123456`). Fewer than 9 digits is NO key (an odd or short number never
- *    matches and is never blocked). The pure-PHP domain does not parse numbers: the app layer's PhoneNumbers turns a raw number into E.164 first.
- *  - EMAIL: trimmed and lower-cased. NO provider-specific tricks (dots and plus-tags are NOT stripped: too clever, false positives).
+ *  - PHONE (VAL-3): NOT built here any more. The key of a phone is `EasyCo\Values\PhoneKey` (`PhoneNumber::key()`: the E.164 form; `UnverifiedPhone::key()`:
+ *    `u:` and the last nine digits of a legacy value); the app resolves a stored phone with the delivery country (`App\Services\PhoneKeys`) and the order
+ *    repository asks it through the `PhoneKeyReader` contract. `forRow()` below uses the pure-PHP fallback `PhoneKey::forStored()`.
+ *  - EMAIL: `EasyCo\Values\EmailAddress` (trimmed and lower-cased, no provider-specific tricks: dots and plus-tags are NOT stripped: too clever, false
+ *    positives). The key is the whole normal form, never cut.
  *  - IP: the canonical text form; an IPv4 address is compared exactly; an IPv6 address is compared as its /64 prefix (one household or device
  *    rotates inside it); an IPv4-mapped IPv6 address is the IPv4 address. Not a matching key for orders, only for blocks.
  *  - NAME (weak): first + last, lower-cased, inner whitespace collapsed. Only ever a "possible match", never a block.
@@ -23,31 +26,11 @@ namespace EasyCo\Order;
  */
 final class IdentityKeys
 {
-    public const PHONE_DIGITS = 9;
-
-    /** The shape of a stored phone: E.164, a plus and 7 to 15 digits. */
-    public const E164_PATTERN = '/^\+[1-9][0-9]{6,14}$/';
-
-    public static function phone(?string $phone): ?string
-    {
-        if ($phone !== null && preg_match(self::E164_PATTERN, $phone) === 1) {
-            return $phone;
-        }
-
-        $digits = preg_replace('/\D+/', '', (string) $phone);
-
-        if ($digits === null || strlen($digits) < self::PHONE_DIGITS) {
-            return null;
-        }
-
-        return substr($digits, -self::PHONE_DIGITS);
-    }
-
     public static function email(?string $email): ?string
     {
-        $key = mb_strtolower(trim((string) $email));
+        $key = EmailAddress::normalise((string) $email);
 
-        return $key === '' ? null : mb_substr($key, 0, 255);
+        return $key === '' ? null : $key;
     }
 
     public static function ip(?string $ip): ?string
@@ -111,7 +94,7 @@ final class IdentityKeys
         $get = static fn (string $column): ?string => is_array($row) ? ($row[$column] ?? null) : ($row->{$column} ?? null);
 
         return [
-            'phone_key' => self::phone($get('phone')),
+            'phone_key' => PhoneKey::forStored($get('phone')),
             'email_key' => self::email($get('email')),
             'name_key' => self::name($get('recipient_first_name'), $get('recipient_last_name')),
             'place_key' => self::place($get('delivery_type') === 'pickup_point', $get('country'), $get('city'), $get('address_line_1'), $get('carrier_code'), $get('pickup_point_address')),

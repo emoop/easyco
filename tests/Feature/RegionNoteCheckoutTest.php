@@ -112,7 +112,7 @@ class RegionNoteCheckoutTest extends TestCase
     public function test_a_saved_address_without_a_region_still_checks_out_under_a_required_country(): void
     {
         $this->regionRule('required');
-        $account = Account::register('region@example.com', 'hashed-password');
+        $account = Account::register(\EasyCo\Values\EmailAddress::from('region@example.com'), 'hashed-password');
         app(AccountRepository::class)->save($account);
         $this->actingAs(AccountModel::findOrFail($account->id()), 'customer');
         $address = Address::create(AddressDeliveryType::STREET_ADDRESS, 'Ana', 'Testov', '+359888111222', (string) $account->id(), 'BG', 'Sofia', '1000', 'V 1');
@@ -124,7 +124,7 @@ class RegionNoteCheckoutTest extends TestCase
 
     public function test_a_saved_address_brings_its_own_region(): void
     {
-        $account = Account::register('region2@example.com', 'hashed-password');
+        $account = Account::register(\EasyCo\Values\EmailAddress::from('region2@example.com'), 'hashed-password');
         app(AccountRepository::class)->save($account);
         $this->actingAs(AccountModel::findOrFail($account->id()), 'customer');
         $address = Address::create(AddressDeliveryType::STREET_ADDRESS, 'Ana', 'Testov', '+359888111222', (string) $account->id(), 'BG', 'Sofia', '1000', 'V 1', null, null, null, null, null, null, null, 'Sofia-city');
@@ -217,7 +217,7 @@ class RegionNoteCheckoutTest extends TestCase
 
     public function test_the_address_api_update_changes_and_clears_the_region(): void
     {
-        $account = Account::register('region3@example.com', 'hashed-password');
+        $account = Account::register(\EasyCo\Values\EmailAddress::from('region3@example.com'), 'hashed-password');
         app(AccountRepository::class)->save($account);
         $this->actingAs(AccountModel::findOrFail($account->id()), 'customer');
 

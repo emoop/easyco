@@ -34,6 +34,7 @@ Domains (packages/EasyCo/*), one line each:
 - Shipping: zones, classes, methods, rates, pick-up points, settlements, carrier contracts.
 - Shipments: waybills (shipment, parcels, events).
 - CourierBoxNow / CourierEcont / CourierSpeedy: one courier adapter each, on Shipping.
+- Values: shared pure-PHP value objects (`EmailAddress`, `PhoneNumber`, the phone keys), used by the domain packages and the app.
 - Extensibility: WordPress-style Hook actions/filters.
 - Modules: module manifest, registry, gate, licence (paid modules, module-api.md; writing a module: module-guide.md, starter in examples/module-skeleton/, not loaded by the core).
 

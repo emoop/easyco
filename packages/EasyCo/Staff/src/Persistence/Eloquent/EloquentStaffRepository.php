@@ -6,6 +6,7 @@ use EasyCo\Staff\Contracts\RoleRepository;
 use EasyCo\Staff\Contracts\StaffRepository;
 use EasyCo\Staff\Exceptions\StaffEmailAlreadyRegisteredException;
 use EasyCo\Staff\Staff;
+use EasyCo\Values\EmailAddress;
 use Illuminate\Database\QueryException;
 use RuntimeException;
 
@@ -53,7 +54,7 @@ final class EloquentStaffRepository implements StaffRepository
 
     public function findByEmail(string $email): ?Staff
     {
-        $model = StaffModel::where('email', strtolower($email))->first();
+        $model = StaffModel::where('email', EmailAddress::normalise($email))->first();
 
         return $model !== null ? $this->toDomainStaff($model) : null;
     }

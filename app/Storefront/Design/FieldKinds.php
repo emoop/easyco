@@ -5,9 +5,11 @@ namespace App\Storefront\Design;
 use App\Rules\PlainText;
 use App\Rules\ValidPhone;
 use App\Settings\AppearanceSettings;
+use App\Settings\StoreCountry;
 use App\Storefront\Footer\FooterCatalog;
 use App\Storefront\Header\HeaderCatalog;
 use App\Storefront\Support\DescriptionSanitizer;
+use EasyCo\Values\EmailAddress;
 
 /**
  * THE ONE VALIDATION PER FIELD KIND (DS-1, design-screen-design.md section 2). The header (D2) and the footer (FT-1) used to carry two near-copies of the same code; both validators now
@@ -247,7 +249,7 @@ final class FieldKinds
             return '';
         }
 
-        if (mb_strlen($value) > $max || filter_var($value, FILTER_VALIDATE_EMAIL) === false || ! self::isPlain($value)) {
+        if (mb_strlen($value) > $max || EmailAddress::tryFrom($value) === null || ! self::isPlain($value)) {
             $fail($path, 'bad_email', []);
 
             return '';
@@ -401,15 +403,14 @@ final class FieldKinds
             return '';
         }
 
-        $failed = false;
-        ValidPhone::forCountry(isset($spec['country']) ? (string) $spec['country'] : null)->validate($path, $value, static function () use (&$failed) {
-            $failed = true;
+        // a design phone is the shop's own contact number: a national number with no country in the spec is read in the STORE's country. That country is a settings read, so it is
+        // asked only when the number turns out to be national (ValidPhone says so with `phone_needs_country`): an international number, the usual one, costs no query.
+        $country = isset($spec['country']) ? (string) $spec['country'] : null;
+        $failed = self::phoneFails($value, $path, $country, $needsCountry);
 
-            return new class
-            {
-                public function translate(): void {}
-            };
-        });
+        if ($failed && $needsCountry && $country === null) {
+            $failed = self::phoneFails($value, $path, app(StoreCountry::class)->currentOrNull(), $needsCountry);
+        }
 
         if ($failed || mb_strlen($value) > 32) {
             $fail($path, 'bad_phone', []);
@@ -418,6 +419,25 @@ final class FieldKinds
         }
 
         return $value;
+    }
+
+    /** Does ValidPhone refuse `$value` read in `$country`? `$needsCountry` is set when the only reason is that a national number has no country. */
+    private static function phoneFails(string $value, string $path, ?string $country, ?bool &$needsCountry): bool
+    {
+        $failed = false;
+        $needsCountry = false;
+
+        ValidPhone::forCountry($country)->validate($path, $value, static function (string $message) use (&$failed, &$needsCountry) {
+            $failed = true;
+            $needsCountry = $message === 'checkout.phone_needs_country';
+
+            return new class
+            {
+                public function translate(): void {}
+            };
+        });
+
+        return $failed;
     }
 
     /** The code of an attribute (a stable slug, never its label): `^[a-z][a-z0-9_-]{0,63}$`; whether it exists and is filterable is checked later. @param  callable(string, string, array<string, mixed>=): void  $fail */

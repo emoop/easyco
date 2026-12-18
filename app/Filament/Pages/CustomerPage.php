@@ -387,7 +387,7 @@ class CustomerPage extends Page
 
                 try {
                     $target === null && throw new InvalidArgumentException('not this customer\'s value');
-                    app(OrderBlockService::class)->block($target['type'], $target['value'], OrderBlockActions::daysFrom($data), $data['reason'] ?? null, $target['order']);
+                    app(OrderBlockService::class)->block($target['type'], $target['value'], OrderBlockActions::daysFrom($data), $data['reason'] ?? null, $target['order'], country: $target['country'] ?? null);
                 } catch (InvalidArgumentException) {
                     Notification::make()->title(__('blocks.notice.cannot_block'))->danger()->send();
 
@@ -435,7 +435,7 @@ class CustomerPage extends Page
      * What the client asked to block, checked against THIS customer: the email (the person's own) or a phone whose key is one of the person's phones. Anything else is null.
      *
      * @param  array<string, mixed>  $arguments
-     * @return array{type: OrderBlockType, key: string, value: string, order: ?string}|null
+     * @return array{type: OrderBlockType, key: string, value: string, order: ?string, country?: ?string}|null
      */
     private function blockTarget(array $arguments): ?array
     {
@@ -453,7 +453,7 @@ class CustomerPage extends Page
                 if ($phone['key'] !== null && $phone['key'] === $arguments['key']) {
                     $order = DB::table('orders')->where('email_key', $emailKey)->where('phone_key', $phone['key'])->orderByDesc('id')->value('id');
 
-                    return ['type' => OrderBlockType::PHONE, 'key' => $phone['key'], 'value' => $phone['display'], 'order' => $order === null ? null : (string) $order];
+                    return ['type' => OrderBlockType::PHONE, 'key' => $phone['key'], 'value' => $phone['display'], 'order' => $order === null ? null : (string) $order, 'country' => $phone['country'] ?? null];
                 }
             }
         }

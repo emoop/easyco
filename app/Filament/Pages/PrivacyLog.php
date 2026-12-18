@@ -12,7 +12,7 @@ use App\Privacy\PrivacySettings;
 use App\Privacy\SuppressionList;
 use App\Services\PanelStaffActor;
 use BackedEnum;
-use EasyCo\Order\IdentityKeys;
+use EasyCo\Values\EmailAddress;
 use EasyCo\Staff\Enums\Permission;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\EmbeddedTable;
@@ -31,7 +31,7 @@ use Illuminate\Support\Facades\DB;
  * ACC-4e-2 (acc-4-gdpr-design.md D6, section 7): «Поверителност → Дневник». `/admin/privacy-log`, PRIVACY_MANAGE (Administrator only by default), checked at canAccess(), on EVERY Livewire request (`boot()`)
  * and again inside each action.
  *
- *  - LOOKUP: an email, normalised (IdentityKeys), hashed (PrivacyHash), looked up by `email_hash` over `kind = erase` AND `status = done`. The typed email is NEVER stored, logged or put in the URL: it
+ *  - LOOKUP: an email, normalised and checked (EmailAddress), hashed (PrivacyHash), looked up by `email_hash` over `kind = erase` AND `status = done`. The typed email is NEVER stored, logged or put in the URL: it
  *    lives only in the form's own field; the answer holds dates and states, never the email.
  *  - TABLE: the erase requests `done`, `processing` or `failed` (never the confirmation rows), newest first, 25 a page. Email and phone only while the clear view lasts (decided on READ, ForgetLogPresenter);
  *    no «Източник» column (owner 2026-11-23). A constant number of queries: the page, the count and the settings list of steps.
@@ -121,7 +121,7 @@ class PrivacyLog extends Page implements HasTable
         abort_unless(static::canAccess(), 403);
 
         $email = trim($this->lookupEmail);
-        $emailKey = filter_var($email, FILTER_VALIDATE_EMAIL) === false ? null : IdentityKeys::email($email);
+        $emailKey = EmailAddress::tryFrom($email)?->key();
 
         if ($emailKey === null) {
             $this->lookupResult = ['state' => 'invalid'];

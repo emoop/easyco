@@ -19,7 +19,7 @@ class AddressControllerTest extends TestCase
 
     private function loggedInAccount(string $email = 'user@example.com'): AccountModel
     {
-        $account = Account::register($email, 'hashed-password');
+        $account = Account::register(\EasyCo\Values\EmailAddress::from($email), 'hashed-password');
         app(AccountRepository::class)->save($account);
         $model = AccountModel::findOrFail($account->id());
 
@@ -206,7 +206,7 @@ class AddressControllerTest extends TestCase
         $this->postJson('/api/addresses', $this->streetAddressPayload(['address_line_1' => 'Vitosha Blvd 2']))->assertStatus(201);
 
         // Another account's address must not leak into this listing.
-        $otherAccount = Account::register('other@example.com', 'hashed-password');
+        $otherAccount = Account::register(\EasyCo\Values\EmailAddress::from('other@example.com'), 'hashed-password');
         app(AccountRepository::class)->save($otherAccount);
         $otherAddress = Address::create(
             deliveryType: AddressDeliveryType::STREET_ADDRESS,
@@ -255,7 +255,7 @@ class AddressControllerTest extends TestCase
 
     public function test_updating_another_accounts_address_returns_404_and_changes_nothing(): void
     {
-        $owner = Account::register('owner@example.com', 'hashed-password');
+        $owner = Account::register(\EasyCo\Values\EmailAddress::from('owner@example.com'), 'hashed-password');
         app(AccountRepository::class)->save($owner);
         $address = Address::create(
             deliveryType: AddressDeliveryType::STREET_ADDRESS,

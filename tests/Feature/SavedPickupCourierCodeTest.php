@@ -20,7 +20,7 @@ class SavedPickupCourierCodeTest extends TestCase
 
     private function signIn(): void
     {
-        $account = Account::register('courier-code@example.com', 'hashed-password');
+        $account = Account::register(\EasyCo\Values\EmailAddress::from('courier-code@example.com'), 'hashed-password');
         app(AccountRepository::class)->save($account);
         $this->actingAs(AccountModel::findOrFail($account->id()), 'customer');
         $this->withHeader('Referer', 'http://localhost/');

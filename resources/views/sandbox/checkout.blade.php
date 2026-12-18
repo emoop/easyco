@@ -14,7 +14,7 @@
 
     <form id="checkout-form">
         <h2>Contact</h2>
-        <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" required></div>
+        <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" maxlength="{{ \EasyCo\Values\EmailAddress::MAX_LENGTH }}" required></div>
         <div class="field"><label for="recipient_first_name">First name</label><input id="recipient_first_name" name="recipient_first_name" type="text" required></div>
         <div class="field"><label for="recipient_last_name">Last name</label><input id="recipient_last_name" name="recipient_last_name" type="text" required></div>
         <div class="field"><label for="phone">Phone</label><input id="phone" name="phone" type="text" required></div>

@@ -8,7 +8,9 @@ use App\Services\GuestOrderAttacher;
 use EasyCo\Account\Contracts\PasswordHasher;
 use EasyCo\Account\Persistence\Eloquent\AccountModel;
 use EasyCo\Account\Security\AccountSessionVersion;
+use EasyCo\Account\Contracts\AccountRepository;
 use EasyCo\Extensibility\Hook;
+use EasyCo\Values\EmailAddress;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -34,12 +36,13 @@ class AccountPasswordController extends Controller
         private readonly AccountMails $mails,
         private readonly PasswordHasher $passwordHasher,
         private readonly GuestOrderAttacher $attacher,
+        private readonly AccountRepository $accounts,
     ) {
     }
 
     public function forgot(Request $request): JsonResponse
     {
-        $data = $request->validate(['email' => 'required|string|max:254']);
+        $data = $request->validate(['email' => ['required', 'string', 'max:'.EmailAddress::MAX_LENGTH]]);
 
         $this->timeboxed(function () use ($data): void {
             $over = $this->overBudget('password-forgot', $data['email']);
@@ -58,7 +61,7 @@ class AccountPasswordController extends Controller
     public function reset(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'email' => 'required|string|max:254',
+            'email' => ['required', 'string', 'max:'.EmailAddress::MAX_LENGTH],
             'token' => 'required|string|max:200',
             'password' => 'required|string|confirmed',
         ]);
@@ -71,12 +74,12 @@ class AccountPasswordController extends Controller
             return response()->json(['message' => $this->says('password.reset_invalid')], 422);
         }
 
-        $firstVerification = $account->email_verified_at === null;
-
-        $account->forceFill([
-            'password' => $this->passwordHasher->hash($data['password']),
-            'email_verified_at' => $account->email_verified_at ?? now(),
-        ])->save();
+        // SEC-ACC: the password (and the first proof of the mailbox) is written through the Account domain, not on the model.
+        $domain = $this->accounts->findById((string) $account->getKey()) ?? abort(422);
+        $domain->changePasswordHash($this->passwordHasher->hash($data['password']));
+        $firstVerification = $domain->verifyEmail(now()->toDateTimeImmutable());
+        $this->accounts->save($domain);
+        $account->refresh();
 
         AccountSessionVersion::bump($account);
         $this->mails->passwordChanged($account->email);
@@ -125,7 +128,11 @@ class AccountPasswordController extends Controller
 
         $this->assertAcceptablePassword($data['password'], $account->email);
 
-        $account->forceFill(['password' => $this->passwordHasher->hash($data['password'])])->save();
+        // SEC-ACC: through the Account domain (its method and repository); the model is only re-read, so the session keeps the NEW hash below.
+        $domain = $this->accounts->findById((string) $account->getKey()) ?? abort(422);
+        $domain->changePasswordHash($this->passwordHasher->hash($data['password']));
+        $this->accounts->save($domain);
+        $account->refresh();
         AccountSessionVersion::bump($account, $request->hasSession() ? $request->session() : null);
         $this->keepCurrentSession($request, $account);
 

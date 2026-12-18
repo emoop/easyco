@@ -3,7 +3,7 @@
     <p class="sf-ft-heading" id="sf-ft-h-{{ $uid }}">{{ $settings['heading'] !== '' ? $settings['heading'] : __('footer.shop.newsletter_heading') }}</p>
     <form class="sf-ft-form" method="post" action="{{ route(\App\Storefront\Footer\FooterCatalog::NEWSLETTER_ROUTE, [], false) }}" aria-labelledby="sf-ft-h-{{ $uid }}">
         <label class="sf-sr-only" for="sf-ft-email-{{ $uid }}">{{ __('footer.shop.newsletter_email') }}</label>
-        <input class="sf-ft-input" id="sf-ft-email-{{ $uid }}" name="email" type="email" maxlength="120" required autocomplete="email" placeholder="{{ $settings['placeholder'] !== '' ? $settings['placeholder'] : __('footer.shop.newsletter_placeholder') }}">
+        <input class="sf-ft-input" id="sf-ft-email-{{ $uid }}" name="email" type="email" maxlength="{{ \EasyCo\Values\EmailAddress::MAX_LENGTH }}" required autocomplete="email" placeholder="{{ $settings['placeholder'] !== '' ? $settings['placeholder'] : __('footer.shop.newsletter_placeholder') }}">
         <button class="sf-ft-button" type="submit">{{ $settings['button'] !== '' ? $settings['button'] : __('footer.shop.newsletter_button') }}</button>
     </form>
     @if ($settings['consent'] !== '')

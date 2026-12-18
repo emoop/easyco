@@ -4,6 +4,7 @@ namespace EasyCo\Order\Persistence\Eloquent;
 
 use DateTimeImmutable;
 use EasyCo\Order\Contracts\OrderRepository;
+use EasyCo\Order\Contracts\PhoneKeyReader;
 use EasyCo\Order\Enums\OrderDeliveryType;
 use EasyCo\Order\Enums\OrderStatus;
 use EasyCo\Order\IdentityKeys;
@@ -16,6 +17,10 @@ use EasyCo\Pricing\Money;
  */
 final class EloquentOrderRepository implements OrderRepository
 {
+    public function __construct(private readonly PhoneKeyReader $phoneKeys)
+    {
+    }
+
     public function save(Order $order): void
     {
         $model = $order->id() !== null
@@ -76,7 +81,7 @@ final class EloquentOrderRepository implements OrderRepository
         if ($order->isAnonymised()) {
             $model->phone_key = $model->email_key = $model->name_key = $model->place_key = null;
         } else {
-            $model->phone_key = IdentityKeys::phone($order->phone());
+            $model->phone_key = $this->phoneKeys->key($order->phone(), $order->country());
             $model->email_key = IdentityKeys::email($order->email());
             $model->name_key = IdentityKeys::name($order->recipientFirstName(), $order->recipientLastName());
             $model->place_key = IdentityKeys::place(

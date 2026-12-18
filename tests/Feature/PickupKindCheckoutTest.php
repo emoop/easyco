@@ -160,7 +160,7 @@ class PickupKindCheckoutTest extends TestCase
 
     private function loggedInAccount(): AccountModel
     {
-        $account = Account::register('kind@example.com', 'hashed-password');
+        $account = Account::register(\EasyCo\Values\EmailAddress::from('kind@example.com'), 'hashed-password');
         app(AccountRepository::class)->save($account);
         $model = AccountModel::findOrFail($account->id());
         $this->actingAs($model, 'customer');

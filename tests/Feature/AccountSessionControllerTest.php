@@ -24,7 +24,7 @@ class AccountSessionControllerTest extends TestCase
 
     private function registerAccount(string $email = 'user@example.com', string $password = 'password123'): void
     {
-        $account = Account::register($email, app(PasswordHasher::class)->hash($password));
+        $account = Account::register(\EasyCo\Values\EmailAddress::from($email), app(PasswordHasher::class)->hash($password));
         app(AccountRepository::class)->save($account);
 
         // ACC-1: login needs a VERIFIED account (an unverified one is a 403 `email_unverified`, tested in AccountSecurityLoginTest)

@@ -6,6 +6,7 @@ use EasyCo\Shipping\Carrier\CourierRedactor;
 use EasyCo\Shipping\Carrier\ParcelSpec;
 use EasyCo\Shipping\Carrier\ShipmentError;
 use EasyCo\Shipping\Carrier\ShipmentRequest;
+use EasyCo\Values\EmailAddress;
 
 /**
  * Builds the body of `POST /api/v1/delivery-requests` from a ShipmentRequest (courier-integration-design.md §15.3 D2-D4) and the
@@ -95,7 +96,7 @@ final class BoxNowDeliveryRequest
             throw new BoxNowLocalRefusal(ShipmentError::PHONE_INVALID);
         }
 
-        if ($request->recipientEmail === null || filter_var($request->recipientEmail, FILTER_VALIDATE_EMAIL) === false) {
+        if ($request->recipientEmail === null || EmailAddress::tryFrom($request->recipientEmail) === null) {
             throw new BoxNowLocalRefusal(ShipmentError::REJECTED, 'recipient_email');
         }
 

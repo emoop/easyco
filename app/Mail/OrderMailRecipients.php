@@ -3,6 +3,7 @@
 namespace App\Mail;
 
 use EasyCo\Order\Order;
+use EasyCo\Values\EmailAddress;
 
 /**
  * ACC-3c: who receives which ORDER mail. The one place that decides it.
@@ -33,7 +34,7 @@ final class OrderMailRecipients
         $unique = [];
 
         foreach ($recipients as $address) {
-            $key = mb_strtolower(trim($address));
+            $key = EmailAddress::normalise($address);
 
             if ($key !== '' && ! isset($seen[$key])) {
                 $seen[$key] = true;

@@ -25,6 +25,7 @@ use EasyCo\Shipping\Carrier\CourierField;
 use EasyCo\Shipping\Carrier\CourierOption;
 use EasyCo\Shipping\Contracts\CourierDescriptor;
 use EasyCo\Shipping\Contracts\CourierHttp;
+use EasyCo\Values\EmailAddress;
 use EasyCo\Staff\Enums\Permission;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
@@ -554,7 +555,13 @@ class CouriersSettings extends Page
         }
 
         if ($field->kind === CourierField::EMAIL) {
-            $input->email()->validationMessages(['email' => __('couriers.validation.sender_email')]);
+            $input->type('email')->rules([
+                static fn (): \Closure => static function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (is_string($value) && trim($value) !== '' && EmailAddress::tryFrom($value) === null) {
+                        $fail(__('couriers.validation.sender_email'));
+                    }
+                },
+            ]);
         }
 
         if ($field->kind === CourierField::PHONE) {
@@ -573,7 +580,7 @@ class CouriersSettings extends Page
     /** The sender's phone as E.164 (a valid number of the store's country, or written with + / 00), or null. */
     private static function phoneE164(string $value): ?string
     {
-        return PhoneNumbers::parse($value, app(StoreCountry::class)->currentOrNull())?->e164;
+        return PhoneNumbers::parse($value, app(StoreCountry::class)->currentOrNull())?->e164();
     }
 
     public function save(): void

@@ -6,7 +6,7 @@ use App\Mail\AccountMails;
 use App\Privacy\Persistence\PrivacyRequestModel;
 use App\Settings\StoreLocale;
 use EasyCo\Account\Security\SignedLink;
-use EasyCo\Order\IdentityKeys;
+use EasyCo\Values\EmailAddress;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -53,11 +53,7 @@ final class PrivacyConfirmationRequester
     {
         in_array($kind, self::KINDS, true) || throw new InvalidArgumentException('The kind is export or erase.');
 
-        $emailKey = IdentityKeys::email($email);
-
-        if ($emailKey === null || filter_var($emailKey, FILTER_VALIDATE_EMAIL) === false) {
-            throw new InvalidArgumentException('A valid email is required.');
-        }
+        $emailKey = EmailAddress::tryFrom($email)?->key() ?? throw new InvalidArgumentException('A valid email is required.');
 
         $emailHash = (string) $this->hash->email($emailKey);
 

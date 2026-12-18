@@ -50,6 +50,7 @@
 | CourierBoxNow / CourierEcont / CourierSpeedy | one courier adapter each | the descriptors and gateways, registered through `CarrierRegistration` | none |
 | Extensibility | hooks (actions and filters) | `HookRegistry`, `Hook` | none |
 | Modules | module manifest, registry, gate, licence, module points | `ModuleRegistry`, `ModuleGate`, `ModulePoints`, `ModuleSettings` | none |
+| Values | shared value objects, pure PHP (VAL-3): the email address, the phone number and the keys of both | `EmailAddress`, `PhoneNumber`, `PhoneKey`, `UnverifiedPhone`, `InvalidValue` | none |
 
 The package tables are exactly the tables a migration under `packages/EasyCo/*/database/migrations` creates (62 today; `RawTableWriteTest` derives and counts them).
 
@@ -118,6 +119,9 @@ A door is the one place that changes its state. The last column names the archit
 | Absolute URLs | `UrlScheme::pinRootFromAppUrl()`: scheme and host of every generated URL are APP_URL's; `X-Forwarded-Host` is not trusted and the Varnish template unsets it (SEC-5e) | `tests/Feature/Security/ForwardedHostTest.php`, `docker/varnish/tests/forwarded_host.vtc` |
 | Order editor: added line | `OrderEditor` resolves every added line through `OrderAddLinePricer` itself (live price, sellable now); an unreadable discount is a validation message (SEC-5e) | `OrderEditorTest`, `OrderEditActionTest` (`tests/Feature/`) |
 | Saved addresses (the limit of 20) | `AddressController::store()`: lock on the account's row, count and write in one transaction (SEC-5e) | `tests/Feature/Concurrency/AddressLimitRaceTest.php` |
+| Email address (VAL-3) | `EasyCo\Values\EmailAddress` (trim, `mb_strtolower`, max 254, one validator); the form / API rule is `App\Rules\ValidEmailAddress` | `EmailAddressDoorTest` |
+| Phone number and its key (VAL-3) | `PhoneNumbers::parse(raw, country)` builds the one `PhoneNumber`; `PhoneKeys::for(raw, deliveryCountry)` is the one key (E.164, or `u:` + nine digits for a value that cannot be read); `PhoneKeyReader` is how the Order package asks it; the stored keys are rebuilt by `PhoneKeyRebuild` (the migration `2026_12_18_000001_rekey_phone_identity_keys`, `orders:rebuild-identity-keys`) | `PhoneNumberDoorTest`, `tests/Unit/PhoneKeyFormsTest.php` |
+| Account row writes (SEC-ACC) | `Account` (`changeEmail`, `changePasswordHash`, `verifyEmail`) + `AccountRepository::save()`; the email change and the password change use them | `AccountWriteDoorTest`, `RawTableWriteTest` |
 | Mail | `MailDispatcher` + `SendMailJob`; `AccountMails` + `SendAccountMailJob`; `MailConfigurator`; `MailSetupCheck` | `MailLogSendDoorTest`, `MailProviderDoorTest` |
 | Media / upload | `UploadedFileType` via `MediaStorageAdapter::store()` | `UploadedFileDoorTest` |
 | Media rights | `MediaRights`: upload for content, catalog or taxonomy (picker and library); alt text and delete need the permission of every place that uses the picture (`MediaRights::USAGE_PERMISSIONS`, by usage kind; a module's use needs content); an unused picture follows the library rule (content or catalog), and its uploader may also set its alt text while nothing uses it (SEC-5f.1). Asked by the picker, the library actions and `DeleteUnusedMediaJob` (SEC-5f) | `tests/Feature/Media/MediaRightsTest.php`, `MediaRightsMapTest.php` |

@@ -1,0 +1,197 @@
+<?php
+
+namespace Tests\Unit\Architecture;
+
+use PhpToken;
+
+/**
+ * VAL-3: finds the ways around the three doors of §3.1 and §3.3 (the email value object, the phone number and its key, and the writes to an account row) in a PHP source.
+ * Used by EmailAddressDoorTest, PhoneNumberDoorTest and AccountWriteDoorTest, and tested by them (each with its own cases).
+ *
+ * PHP is read with the tokenizer: the text of a comment or a docblock is never a hit. Heuristics are on purpose narrow and named in each method; a hit is a LINE and a short
+ * description, never a judgement, so a new one fails a test until somebody looks at it.
+ */
+final class ValueDoorScanner
+{
+    /** @return list<PhpToken> the tokens without whitespace and comments */
+    private static function tokens(string $source): array
+    {
+        return array_values(array_filter(
+            PhpToken::tokenize($source),
+            static fn (PhpToken $t): bool => ! in_array($t->id, [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT, T_OPEN_TAG, T_INLINE_HTML], true),
+        ));
+    }
+
+    /**
+     * EMAIL: `FILTER_VALIDATE_EMAIL`; `strtolower(` / `mb_strtolower(` whose argument mentions an email (`$email`, `'email'`, `->email`, `$mail`); Laravel's bare `email` rule
+     * (a string rule list with an `email` segment, or an `'email'` element of a rule array on a line that also names `required` / `nullable` / `string`); Filament's `->email()` on a
+     * form field (a statement with `::make(`, or on `$input` / `$field` / `$component`).
+     *
+     * @return list<array{line: int, what: string}>
+     */
+    public static function email(string $source): array
+    {
+        $t = self::tokens($source);
+        $lines = explode("\n", $source);
+        $hits = [];
+
+        foreach ($t as $i => $token) {
+            if ($token->id === T_STRING && $token->text === 'FILTER_VALIDATE_EMAIL') {
+                $hits[] = ['line' => $token->line, 'what' => 'FILTER_VALIDATE_EMAIL'];
+            }
+
+            if ($token->id === T_STRING && in_array(strtolower($token->text), ['strtolower', 'mb_strtolower'], true) && ($t[$i + 1]->text ?? '') === '(' && ! in_array($t[$i - 1]->text ?? '', ['->', '::'], true)) {
+                if (preg_match('/mail/i', self::arguments($t, $i + 1)) === 1) {
+                    $hits[] = ['line' => $token->line, 'what' => 'lower-case of an email'];
+                }
+            }
+
+            if ($token->id === T_CONSTANT_ENCAPSED_STRING) {
+                $value = substr($token->text, 1, -1);
+
+                if ($value !== 'email' && preg_match('/(^|\|)email(:[^|]*)?(\||$)/', $value) === 1) {
+                    $hits[] = ['line' => $token->line, 'what' => "the email rule in a rule string ($value)"];
+                }
+
+                if ($value === 'email' && in_array($t[$i - 1]->text ?? '', ['[', ','], true) && in_array($t[$i + 1]->text ?? '', [',', ']'], true)
+                    && preg_match('/[\'"](required|nullable|string)[\'"]/', $lines[$token->line - 1] ?? '') === 1) {
+                    $hits[] = ['line' => $token->line, 'what' => "the email rule as an element of a rule array"];
+                }
+            }
+
+            if ($token->id === T_STRING && $token->text === 'email' && ($t[$i - 1]->text ?? '') === '->' && ($t[$i + 1]->text ?? '') === '(' && ($t[$i + 2]->text ?? '') === ')'
+                && self::isFormField($t, $i)) {
+                $hits[] = ['line' => $token->line, 'what' => "Filament's ->email()"];
+            }
+        }
+
+        return $hits;
+    }
+
+    /**
+     * PHONE: `IdentityKeys::phone(` (gone); a `preg_replace(` that strips the non-digits (`\D`, `[^0-9]`, `[^\d]`) in a statement that names a phone; `new PhoneNumber(` and
+     * `PhoneNumber::fromVerifiedParts(` (the one builder); `PhoneKey::forE164(` / `forUnverifiedDigits(` (the two internal key builders).
+     *
+     * @return list<array{line: int, what: string}>
+     */
+    public static function phone(string $source): array
+    {
+        $t = self::tokens($source);
+        $hits = [];
+
+        foreach ($t as $i => $token) {
+            if ($token->id === T_STRING && $token->text === 'IdentityKeys' && ($t[$i + 1]->text ?? '') === '::' && ($t[$i + 2]->text ?? '') === 'phone' && ($t[$i + 3]->text ?? '') === '(') {
+                $hits[] = ['line' => $token->line, 'what' => 'IdentityKeys::phone('];
+            }
+
+            if ($token->id === T_STRING && strtolower($token->text) === 'preg_replace' && ($t[$i + 1]->text ?? '') === '(' && ! in_array($t[$i - 1]->text ?? '', ['->', '::'], true)) {
+                $first = $t[$i + 2] ?? null;
+
+                if ($first !== null && $first->id === T_CONSTANT_ENCAPSED_STRING && preg_match('/\\\\D|\[\^0-9\]|\[\^\\\\d\]/', $first->text) === 1 && preg_match('/phone|tel\b|digits/i', self::statement($t, $i)) === 1) {
+                    $hits[] = ['line' => $token->line, 'what' => 'a phone stripped to its digits'];
+                }
+            }
+
+            if ($token->id === T_NEW && ($t[$i + 1]->text ?? '') === 'PhoneNumber' && ($t[$i + 2]->text ?? '') === '(') {
+                $hits[] = ['line' => $token->line, 'what' => 'new PhoneNumber('];
+            }
+
+            if ($token->id === T_STRING && $token->text === 'PhoneNumber' && ($t[$i + 1]->text ?? '') === '::' && ($t[$i + 2]->text ?? '') === 'fromVerifiedParts') {
+                $hits[] = ['line' => $token->line, 'what' => 'PhoneNumber::fromVerifiedParts('];
+            }
+
+            if ($token->id === T_STRING && $token->text === 'PhoneKey' && ($t[$i + 1]->text ?? '') === '::' && in_array($t[$i + 2]->text ?? '', ['forE164', 'forUnverifiedDigits'], true)) {
+                $hits[] = ['line' => $token->line, 'what' => 'PhoneKey::'.$t[$i + 2]->text.'('];
+            }
+        }
+
+        return $hits;
+    }
+
+    /**
+     * ACCOUNT ROW WRITES: in a source that names `AccountModel` — `forceFill(`; an empty-argument `->save()` / `->push()` in a statement that names `AccountModel` or a variable called
+     * `$account` / `$customer`; a write method (`update`, `delete`, `forceDelete`, `restore`, `create`, `insert`, `upsert`, `increment`, `decrement`, `fill`) in a statement that names
+     * `AccountModel`. A repository's `->save($entity)` with an argument is the door, not a hit.
+     *
+     * @return list<array{line: int, what: string}>
+     */
+    public static function accountWrites(string $source): array
+    {
+        if (! str_contains($source, 'AccountModel')) {
+            return [];
+        }
+
+        $t = self::tokens($source);
+        $hits = [];
+
+        foreach ($t as $i => $token) {
+            if ($token->id !== T_STRING || ! in_array($t[$i - 1]->text ?? '', ['->', '::'], true) || ($t[$i + 1]->text ?? '') !== '(') {
+                continue;
+            }
+
+            $statement = self::statement($t, $i);
+            $name = $token->text;
+
+            if ($name === 'forceFill') {
+                $hits[] = ['line' => $token->line, 'what' => 'forceFill'];
+            } elseif (in_array($name, ['save', 'push'], true) && ($t[$i + 2]->text ?? '') === ')' && preg_match('/AccountModel|\$account\b|\$customer\b/', $statement) === 1) {
+                $hits[] = ['line' => $token->line, 'what' => '->'.$name.'() on the account model'];
+            } elseif (in_array($name, ['update', 'delete', 'forceDelete', 'restore', 'create', 'insert', 'upsert', 'increment', 'decrement', 'fill'], true) && str_contains($statement, 'AccountModel')) {
+                $hits[] = ['line' => $token->line, 'what' => '->'.$name.'( on AccountModel'];
+            }
+        }
+
+        return $hits;
+    }
+
+    /** The text of the arguments of the call whose opening bracket is `$open`. */
+    private static function arguments(array $t, int $open): string
+    {
+        $depth = 0;
+        $text = '';
+
+        for ($k = $open; $k < count($t); $k++) {
+            if ($t[$k]->text === '(') {
+                $depth++;
+            } elseif ($t[$k]->text === ')') {
+                $depth--;
+
+                if ($depth === 0) {
+                    break;
+                }
+            }
+
+            $text .= $t[$k]->text.' ';
+        }
+
+        return $text;
+    }
+
+    /** The text of the statement that holds token `$i`: from the previous `;`, `{` or `}` to the next `;`. */
+    private static function statement(array $t, int $i): string
+    {
+        $from = $i;
+
+        while ($from > 0 && ! in_array($t[$from - 1]->text, [';', '{', '}'], true)) {
+            $from--;
+        }
+
+        $to = $i;
+
+        while ($to < count($t) - 1 && $t[$to]->text !== ';') {
+            $to++;
+        }
+
+        return implode(' ', array_map(static fn (PhpToken $x): string => $x->text, array_slice($t, $from, $to - $from + 1)));
+    }
+
+    /** Is the `->email()` at `$i` called on a form field: its statement holds `::make(`, or the variable before the chain is `$input`, `$field` or `$component`. */
+    private static function isFormField(array $t, int $i): bool
+    {
+        if (str_contains(self::statement($t, $i), ':: make (')) {
+            return true;
+        }
+
+        return in_array($t[$i - 2]->text ?? '', ['$input', '$field', '$component'], true);
+    }
+}

@@ -3,6 +3,7 @@
 namespace App\Mail\Transports;
 
 use App\Mail\Check\TransportVerification;
+use EasyCo\Values\EmailAddress;
 use Symfony\Component\Mailer\Bridge\Brevo\Transport\BrevoApiTransport;
 use Symfony\Component\Mailer\Transport\TransportInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
@@ -61,7 +62,7 @@ final class BrevoTransport extends ApiMailTransport
             return $this->providerError($status);
         }
 
-        $from = strtolower($fromAddress);
+        $from = EmailAddress::normalise($fromAddress);
         $domain = self::domainOf($fromAddress);
         $senders = $this->tryRead($client, self::API.'/senders', $options);
         $domains = $this->tryRead($client, self::API.'/senders/domains', $options);
@@ -69,7 +70,7 @@ final class BrevoTransport extends ApiMailTransport
         $verified = false;
 
         foreach ((array) ($senders['senders'] ?? []) as $sender) {
-            if (strtolower((string) ($sender['email'] ?? '')) === $from && ($sender['active'] ?? false) === true) {
+            if (EmailAddress::normalise((string) ($sender['email'] ?? '')) === $from && ($sender['active'] ?? false) === true) {
                 $verified = true;
             }
         }

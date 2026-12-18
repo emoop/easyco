@@ -3,6 +3,7 @@
 namespace EasyCo\Staff;
 
 use EasyCo\Staff\Enums\Permission;
+use EasyCo\Values\EmailAddress;
 use InvalidArgumentException;
 use LogicException;
 
@@ -54,13 +55,8 @@ final class Staff
 
     private static function normalizeAndValidateEmail(string $email): string
     {
-        $normalized = strtolower($email);
-
-        if (filter_var($normalized, FILTER_VALIDATE_EMAIL) === false) {
-            throw new InvalidArgumentException("Staff email \"{$email}\" is not a valid email address.");
-        }
-
-        return $normalized;
+        // VAL-3: the one email value object trims, lower-cases and validates; a refusal is an InvalidArgumentException (InvalidValue is one).
+        return EmailAddress::from($email)->value();
     }
 
     private static function assertValidPasswordHash(string $passwordHash): void
