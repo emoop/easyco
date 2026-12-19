@@ -21,7 +21,7 @@
             "product_name": "P5 Product 1",
             "sku": "P5-1",
             "attributes": [],
-            "product_url": null,
+            "product_url": "/product/p5-product-1",
             "image": null
         },
         {
@@ -44,7 +44,7 @@
             "product_name": "P5 Product 2",
             "sku": "P5-2",
             "attributes": [],
-            "product_url": null,
+            "product_url": "/product/p5-product-2",
             "image": null
         },
         {
@@ -95,7 +95,7 @@
             "product_name": "P5 Product 4",
             "sku": "P5-4",
             "attributes": [],
-            "product_url": null,
+            "product_url": "/product/p5-product-4",
             "image": null
         },
         {
@@ -118,7 +118,7 @@
             "product_name": "P5 Product 5",
             "sku": "P5-5",
             "attributes": [],
-            "product_url": null,
+            "product_url": "/product/p5-product-5",
             "image": null
         },
         {
@@ -141,7 +141,7 @@
             "product_name": "P5 Product 6",
             "sku": "P5-6",
             "attributes": [],
-            "product_url": null,
+            "product_url": "/product/p5-product-6",
             "image": null
         },
         {
@@ -164,7 +164,7 @@
             "product_name": "P5 Product 7",
             "sku": "P5-7",
             "attributes": [],
-            "product_url": null,
+            "product_url": "/product/p5-product-7",
             "image": null
         },
         {
@@ -181,7 +181,7 @@
             "product_name": "P5 Product 8",
             "sku": "P5-8",
             "attributes": [],
-            "product_url": null,
+            "product_url": "/product/p5-product-8",
             "image": null
         },
         {
@@ -204,7 +204,7 @@
             "product_name": "P5 Product 9",
             "sku": "P5-9",
             "attributes": [],
-            "product_url": null,
+            "product_url": "/product/p5-product-9",
             "image": null
         },
         {
@@ -227,7 +227,7 @@
             "product_name": "P5 Product 10",
             "sku": "P5-10",
             "attributes": [],
-            "product_url": null,
+            "product_url": "/product/p5-product-10",
             "image": null
         }
     ],

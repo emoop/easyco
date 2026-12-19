@@ -17,14 +17,14 @@ use Illuminate\Support\Collection;
  * one image. App-layer, built on the read layer's own pieces (StorefrontVisibility, StorefrontUrls, ImageSetBuilder);
  * CartController calls it ONCE per serialised cart and merges the result by variation id.
  *
- * `product_url`  the url the read layer builds (StorefrontUrls) for the product's CURRENT slug, or null when the product
- *                is not shown: hidden, draft, archived or soft-deleted, decided by StorefrontVisibility::isProductVisible()
- *                (the ONE rule; the cart never decides visibility itself).
+ * `product_url`  the url the read layer builds (StorefrontUrls) for the product's CURRENT slug, or null when the product's
+ *                page does not open: draft, archived or soft-deleted, decided by StorefrontVisibility::isProductReachable()
+ *                (the ONE rule; the cart never decides visibility itself). A HIDDEN product keeps its link (VAL-4a.3).
  * `image`        null, or {src, srcset, sizes, width, height, alt}: the variation's own first image if it has one, else the
  *                product's first image. Only READY IMAGE assets and only the customer tiers (ImageSetBuilder's rules:
  *                `admin_grid` never); `src`/`width`/`height` are the `thumbnail` rendition (the largest ready one when a
  *                thumbnail is missing), `srcset` lists every ready customer width. `alt` is the asset's alt text, else the
- *                product name. A line whose product is not shown still gets its image: the customer put it in the cart.
+ *                product name. A line whose product is not reachable still gets its image: the customer put it in the cart.
  *
  * QUERY COST: FOUR reads for the whole cart, whatever the number of lines or images: the variations (-> product ids),
  * the products (slug, name and the visibility columns), the variations' own images, the products' images.
@@ -75,7 +75,7 @@ final class CartLineEnricher
             $asset = $assets[$variationId] ?? null;
 
             $result[$variationId] = [
-                'product_url' => $product !== null && $this->visibility->isProductVisible($product) ? $this->urls->product((string) $product->slug) : null,
+                'product_url' => $product !== null && $this->visibility->isProductReachable($product) ? $this->urls->product((string) $product->slug) : null,
                 'image' => $asset === null ? null : $this->imageOf($asset, $product?->name === null ? '' : (string) $product->name),
             ];
         }

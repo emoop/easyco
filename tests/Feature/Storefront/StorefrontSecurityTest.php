@@ -76,7 +76,10 @@ class StorefrontSecurityTest extends TestCase
             DB::table('catalog_products')->where('id', 1)->update($change);
 
             $reader = $this->reader();
-            $this->assertNull($reader->product('only-one'), "{$label}: product()");
+            // VAL-4a.3: a hidden product's page still opens by its link, marked as not listed; every LIST below is as empty as for the others
+            $label === 'hidden'
+                ? $this->assertTrue($reader->product('only-one')->hidden, "{$label}: product()")
+                : $this->assertNull($reader->product('only-one'), "{$label}: product()");
 
             foreach ([[], ['category' => '1'], ['brand' => '1'], ['tag' => '1']] as $request) {
                 $this->assertSame(0, $reader->listing(ListingQuery::fromRequestArray($request))->total, "{$label}: listing ".json_encode($request));

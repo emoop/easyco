@@ -23,10 +23,11 @@ final class SeoMeta
 {
     public const DESCRIPTION_LENGTH = 160;
 
-    /** @return array{title: string, description: string, canonical: ?string, og: array, ld: ?string} */
+    /** @return array{title: string, description: string, canonical: ?string, og?: array, ld?: ?string, noindex?: bool, robots?: string, share?: bool} */
     public function forProduct(ProductPage $product): array
     {
         $description = $this->plain($product->shortDescription ?? $product->description ?? '');
+
         $canonical = $this->absolute($product->url);
         $pictures = $this->pictures($product);
         $main = $pictures === [] ? null : SeoImage::closest($pictures[0]);
@@ -35,11 +36,19 @@ final class SeoMeta
             'currency' => $product->price->currency,
         ];
 
-        return [
+        $seo = [
             'title' => $this->title($product->name),
             'description' => $description,
             'canonical' => $canonical,
             'og' => $this->og('product', $product->name, $description, $canonical, $main, $main === null ? null : $pictures[0]->alt, $price),
+        ];
+
+        // VAL-4a.3: a hidden product opens by its link and must not be found: `noindex, nofollow`, no canonical, no structured data. It keeps the share tags, so a link sent in a chat previews
+        if ($product->hidden) {
+            return ['canonical' => null, 'noindex' => true, 'robots' => 'noindex, nofollow', 'share' => true] + $seo;
+        }
+
+        return $seo + [
             'ld' => StructuredData::encode(StructuredData::product($product, $canonical, $description, array_map(SeoImage::largest(...), $pictures))),
         ];
     }

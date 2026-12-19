@@ -3,7 +3,9 @@
 namespace App\Storefront\ReadModels;
 
 /**
- * A visible product, complete. Text fields are RAW.
+ * A reachable product (StorefrontVisibility REACHABLE), complete. Text fields are RAW.
+ *
+ * VAL-4a.3: `hidden` = the product is not LISTED (catalog_visibility hidden): its page is noindex and has no structured data. NOT in toArray() (the JSON contract is unchanged).
  *
  * `short_description` and `description` are stored exactly as the admin saved them. The admin edits `description` in a
  * RICH-TEXT editor, so it may contain HTML: it is NOT plain text and must be sanitised by whoever renders it as markup
@@ -51,6 +53,7 @@ final readonly class ProductPage
         public ?int $brandId = null,
         /** P7-3: the product's conditions context the reader already built (the badges' custom conditions used it): the page's HTML blocks and sections reuse the SAME instance, so nothing is read twice. NOT in toArray(). */
         public ?\App\Storefront\Conditions\ProductContext $context = null,
+        public bool $hidden = false,
     ) {
     }
 

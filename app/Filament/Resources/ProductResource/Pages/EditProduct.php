@@ -57,6 +57,12 @@ class EditProduct extends EditRecord
     use SyncsProductPhotos;
 
     /** «Виж в магазина» beside the title (ML-3 §4): the saved product's storefront page in a new tab. */
+    /** VAL-4a.3: a hidden product says so under the title, with its storefront link. */
+    public function getSubheading(): string|\Illuminate\Contracts\Support\Htmlable|null
+    {
+        return ProductResource::hiddenLinkHint($this->getRecord());
+    }
+
     protected function getHeaderActions(): array
     {
         return [ProductResource::viewInStoreAction()];

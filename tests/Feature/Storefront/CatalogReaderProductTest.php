@@ -132,16 +132,19 @@ class CatalogReaderProductTest extends TestCase
         $this->assertNull($page->variations[0]->price);
     }
 
-    public function test_a_hidden_draft_archived_or_deleted_product_is_not_found(): void
+    public function test_a_draft_archived_or_deleted_product_is_not_found_and_a_hidden_one_is(): void
     {
         $this->makeProduct(801, ['slug' => 'hidden', 'visibility' => 'hidden']);
         $this->makeProduct(802, ['slug' => 'draft', 'status' => 'draft']);
         $this->makeProduct(803, ['slug' => 'archived', 'status' => 'archived']);
         $this->makeProduct(804, ['slug' => 'deleted', 'deleted' => true]);
 
-        foreach (['hidden', 'draft', 'archived', 'deleted', 'never-existed'] as $slug) {
+        foreach (['draft', 'archived', 'deleted', 'never-existed'] as $slug) {
             $this->assertNull($this->reader()->product($slug), $slug);
         }
+
+        // VAL-4a.3: a hidden product's page opens by its link, marked as not listed
+        $this->assertTrue($this->reader()->product('hidden')->hidden);
     }
 
     public function test_the_breadcrumb_follows_the_deepest_shown_category(): void

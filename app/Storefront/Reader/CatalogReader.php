@@ -95,9 +95,11 @@ final class CatalogReader
             return null;
         }
 
-        $product = $this->visibility->products(ProductModel::query())
+        // VAL-4a.3: REACHABLE, not LISTED: a hidden product's page opens by its link
+        $product = $this->visibility->reachable(ProductModel::query())
             ->where('catalog_products.slug', $slug)
-            ->select(['id', 'type', 'name', 'slug', 'short_description', 'description', 'brand_id', 'base_sku', 'season_id', 'created_at'])
+            // status, visibility and deleted_at: for the LISTED predicate below
+            ->select(['id', 'type', 'name', 'slug', 'short_description', 'description', 'brand_id', 'base_sku', 'season_id', 'created_at', 'status', 'catalog_visibility', 'deleted_at'])
             ->with('brand:id,name,slug')
             ->first();
 
@@ -210,6 +212,7 @@ final class CatalogReader
             optionDisplay: $optionDisplay,
             brandId: $product->brand_id === null ? null : (int) $product->brand_id,
             context: $context,
+            hidden: ! $this->visibility->isProductListed($product),
         );
     }
 

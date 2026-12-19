@@ -38,7 +38,7 @@ Product rule = `p{id}` + every subject key of the product (categories with ances
 
 | Change | Keys | Where it is collected |
 |---|---|---|
-| Product save / delete / restore / status / visibility / brand / season | product rule (+ old and new `b` / `s`) | `ProductModel` events (`CachePurgeListeners`) |
+| Product save / delete / restore / status / visibility / brand / season | product rule (+ old and new `b` / `s`; a status or visibility change, a delete and a restore also `idx-brand` / `idx-collection`) | `ProductModel` events (`CachePurgeListeners`) |
 | Category / tag / collection assignment | product rule + the pivot's subject key | pivot model events |
 | Variation save / delete | product rule | `VariationModel` events; `CatalogDeletion` (raw deletes) |
 | Variation reorder | product rule | event `catalog.variation.order_changed` from `EloquentVariationRepository::updateSortOrders` (a bulk update fires no model event) |

@@ -28,7 +28,7 @@ What the storefront gives search engines and link previews. No admin fields: tho
 
 ## Open Graph and Twitter cards
 
-`SeoMeta::og()` builds the tags from data the read models already hold; `App\Storefront\Seo\SeoHead` prints them (each value escaped with `e()`; the layout prints the result through one `@php echo` line) **only when the page has a canonical and is not noindex**: never on a filtered listing, a 404, a preview, the cart, the checkout, a search or a `noindex` content page.
+`SeoMeta::og()` builds the tags from data the read models already hold; `App\Storefront\Seo\SeoHead` prints them (each value escaped with `e()`; the layout prints the result through one `@php echo` line) **only when the page has a canonical and is not noindex**: never on a filtered listing, a 404, a preview, the cart, the checkout, a search or a `noindex` content page. The one exception (VAL-4a.3): a HIDDEN product's page is `noindex, nofollow` with no canonical and no JSON-LD, yet prints the share tags (`og:url` is its own address), so a link sent in a chat previews.
 
 `og:type` (`product` / `website`), `og:title`, `og:description` (when not empty), `og:url`, `og:site_name` (the shop name), `og:locale` (`bg` → `bg_BG`, `en` → `en_US`, a short closed map), for a product also `og:image` (+ width, height, alt: the first gallery image, the stored size closest to 1200 px wide) and `product:price:amount` / `product:price:currency` (the current "from" price). `twitter:card` is `summary_large_image` with an image, else `summary`; plus `twitter:title`, `twitter:description`, `twitter:image`. No `twitter:site` (SEO-2). Categories, the home page and content pages have no image in SEO-1.
 

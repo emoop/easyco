@@ -21,7 +21,7 @@
             "product_name": "P5 Product 11",
             "sku": "P5-11",
             "attributes": [],
-            "product_url": null,
+            "product_url": "/product/p5-product-11",
             "image": null
         },
         {
@@ -72,7 +72,7 @@
             "product_name": "P5 Product 13",
             "sku": "P5-13",
             "attributes": [],
-            "product_url": null,
+            "product_url": "/product/p5-product-13",
             "image": null
         }
     ],

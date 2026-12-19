@@ -45,6 +45,11 @@ final class CachePurgeListeners
         ProductModel::saved(static function (ProductModel $product) use ($c): void {
             $c()->addProducts([$product->id]);
 
+            // VAL-4a.3: a product that becomes (or stops being) listed changes which brands and collections the index pages hold, and the picture of a collection's tile
+            if ($product->wasChanged(['status', 'catalog_visibility'])) {
+                $c()->add('idx-brand', 'idx-collection');
+            }
+
             // the OLD brand / season too: a product that moves out of a brand or a season shifts that page's pagination (the pivots give the old categories, tags, collections)
             foreach (['brand_id' => 'b', 'season_id' => 's'] as $column => $prefix) {
                 if ($product->wasChanged($column)) {
@@ -64,6 +69,7 @@ final class CachePurgeListeners
         foreach (['deleted', 'restored'] as $event) {
             ProductModel::{$event}(static function (ProductModel $product) use ($c): void {
                 $c()->addProducts([$product->id]);
+                $c()->add('idx-brand', 'idx-collection');
                 $product->brand_id === null || $c()->add('b'.$product->brand_id);
                 $product->season_id === null || $c()->add('s'.$product->season_id);
             });

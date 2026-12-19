@@ -29,8 +29,8 @@ use Illuminate\Http\Response;
  *   summary          list<array{type: string, html: string}>  SC-1: the components of the right column in the order of the PUBLISHED layout (the default layout when none is published);
  *                    HB-2: an HTML block whose «Показвай, когато…» conditions do not hold for THIS product is not in the list
  *
- * A missing, hidden, draft, archived or soft-deleted product, or an invalid slug: the storefront's one 404
- * (NotFoundResponse). A slug that matches only by case (the database collation) is a 301 to the canonical url that the
+ * A missing, draft, archived or soft-deleted product, or an invalid slug: the storefront's one 404
+ * (NotFoundResponse). A HIDDEN product is answered (VAL-4a.3: it opens by its direct link), `noindex, nofollow`. A slug that matches only by case (the database collation) is a 301 to the canonical url that the
  * read model carries; the controller builds no url itself.
  */
 final class ProductController extends Controller
@@ -78,7 +78,7 @@ final class ProductController extends Controller
             $sections,
         );
 
-        return view('storefront.product', [
+        $view = view('storefront.product', [
             // DES-CONT.1: a last container below the gallery reaches the footer
             'sfMainClass' => \App\Storefront\Home\ContainerBlock::edges($below ?? [], false)[0],
             'product' => $product,
@@ -89,5 +89,8 @@ final class ProductController extends Controller
             'sections' => $sections,
             'below' => $below,
         ]);
+
+        // VAL-4a.3: a hidden product's page says it in the header too (the meta tag comes from SeoMeta)
+        return $product->hidden ? response($view)->header('X-Robots-Tag', 'noindex, nofollow') : $view;
     }
 }

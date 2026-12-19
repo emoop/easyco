@@ -115,7 +115,8 @@ class SitemapTest extends TestCase
 
         $this->assertSame(['https://shop.test/product/p-1'], $this->locs('/sitemap/products-1.xml'));
         $this->get('/product/p-2')->assertNotFound();
-        $this->get('/product/p-3')->assertNotFound();
+        // VAL-4a.3: a hidden product's page opens by its link (noindex); it is still in no sitemap
+        $this->get('/product/p-3')->assertOk()->assertHeader('X-Robots-Tag', 'noindex, nofollow');
     }
 
     public function test_a_sold_out_product_whose_page_still_exists_stays_listed(): void

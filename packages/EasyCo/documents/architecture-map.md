@@ -123,6 +123,7 @@ A door is the one place that changes its state. The last column names the archit
 | Postal code (VAL-3b) | `PostalCodes::parse(raw, country)` builds the one `PostalCode`; the rule is `ValidPostalCode` (address API, checkout and `address_id`, invoice, delivery change dialog and `OrderDeliveryChanger`, pickup sync); `PostcodeNormalizer` is `PostalCode::compact()` | `PostalCodeDoorTest`, `tests/Unit/PostalCodeTest.php` |
 | Quantity (VAL-4a) | `Quantities::parse(raw, max)` builds the one `Quantity` (whole digits, 1 … max) and holds the one cart line cap (`Quantities::CART_LINE_MAX`); the rule is `ValidQuantity`. Cart add and change, the login merge, a cart read from storage (`EloquentCartRepository`), the product page's counter and an add in the order editor (`OrderLineEditor`) use it | `QuantityDoorTest` |
 | Sellability (VAL-4a.2) | `SellabilityPolicy` («can this variation be sold / does it count», mode `CART`, `CATALOG` or `ADMIN`): cart add and change, `CartPricing`, checkout, the order editor, `CatalogReader`, `CardSizeReader`, `FilterConstraint`, `ProductSortPriceRefresher` (the stored sort price and `is_available`) | `SellabilityDoorTest` |
+| Product visibility (VAL-4a.3) | `StorefrontVisibility`: LISTED (`products()`, `listed()`, `isProductListed()`: every list, search, sitemap, menus, counts) and REACHABLE (`reachable()`, `isProductReachable()`: the product page by its URL, hidden products included; the cart line's link; the admin's «view in store») | `ListedReachableDoorTest` |
 | Phone number and its key (VAL-3) | `PhoneNumbers::parse(raw, country)` builds the one `PhoneNumber`; `PhoneKeys::for(raw, deliveryCountry)` is the one key (E.164, or `u:` + nine digits for a value that cannot be read); `PhoneKeyReader` is how the Order package asks it; the stored keys are rebuilt by `PhoneKeyRebuild` (the migration `2026_12_18_000001_rekey_phone_identity_keys`, `orders:rebuild-identity-keys`) | `PhoneNumberDoorTest`, `tests/Unit/PhoneKeyFormsTest.php` |
 | Account row writes (SEC-ACC) | `Account` (`changeEmail`, `changePasswordHash`, `verifyEmail`) + `AccountRepository::save()`; the email change and the password change use them | `AccountWriteDoorTest`, `RawTableWriteTest` |
 | Mail | `MailDispatcher` + `SendMailJob`; `AccountMails` + `SendAccountMailJob`; `MailConfigurator`; `MailSetupCheck` | `MailLogSendDoorTest`, `MailProviderDoorTest` |
@@ -199,6 +200,7 @@ The doors and the package boundaries are pinned by the tokenizer tests in `tests
 | `PackageBoundaryTest` | the dependency pairs of §3 and Laravel inside a package |
 | `StaffWriteDoorTest` | staff and role writes only through `StaffAdministration` |
 | `StockWriteCallersTest`, `RepeatableReadCallersTest`, `StoreDateTimeParsingTest` | stock, locks, store date-times |
+| `ListedReachableDoorTest` | a list that decides on `catalog_visibility` itself, or asks whether a page is reachable (VAL-4a.3) |
 | `SellabilityDoorTest` | a decision on the «may be sold» flag outside `SellabilityPolicy` (VAL-4a.2) |
 | `MailLogSendDoorTest`, `MailProviderDoorTest` | mail sending and providers |
 | `UploadedFileDoorTest` | file type and stored name of an upload |

@@ -279,6 +279,72 @@ final class ValueDoorScanner
         return $hits;
     }
 
+    /**
+     * LISTED (VAL-4a.3): a decision on `catalog_visibility` past `App\Storefront\Visibility\StorefrontVisibility`. A `->catalog_visibility` read; a `->catalogVisibility()` call; the
+     * column's name, bare or qualified, in a string that is not an array key or offset, a form component or filter name, or a translation key; `CatalogVisibility::VISIBLE` / `HIDDEN`;
+     * `PRODUCT_VISIBILITY`.
+     *
+     * @return list<array{line: int, what: string}>
+     */
+    public static function listedDecision(string $source): array
+    {
+        $t = self::tokens($source);
+        $hits = [];
+
+        foreach ($t as $i => $token) {
+            $before = $t[$i - 1]->text ?? '';
+            $after = $t[$i + 1]->text ?? '';
+
+            if ($token->id === T_STRING && in_array($before, ['->', '?->'], true)) {
+                if ($token->text === 'catalog_visibility' && $after !== '=') {
+                    $hits[] = ['line' => $token->line, 'what' => '->catalog_visibility'];
+                }
+
+                if ($token->text === 'catalogVisibility' && $after === '(') {
+                    $hits[] = ['line' => $token->line, 'what' => '->catalogVisibility()'];
+                }
+            }
+
+            if ($token->id === T_CONSTANT_ENCAPSED_STRING && preg_match('/^.(\w+\.)?catalog_visibility.$/', $token->text) === 1) {
+                $isKey = $after === '=>' || ($before === '[' && $after === ']');
+                $isName = $before === '(' && in_array($t[$i - 2]->text ?? '', ['make', '__'], true);
+
+                if (! $isKey && ! $isName) {
+                    $hits[] = ['line' => $token->line, 'what' => 'the visibility column'];
+                }
+            }
+
+            if ($token->id === T_STRING && in_array($token->text, ['VISIBLE', 'HIDDEN'], true) && $before === '::' && str_ends_with($t[$i - 2]->text ?? '', 'CatalogVisibility')) {
+                $hits[] = ['line' => $token->line, 'what' => 'CatalogVisibility::'.$token->text];
+            }
+
+            if ($token->id === T_STRING && $token->text === 'PRODUCT_VISIBILITY' && $before === '::') {
+                $hits[] = ['line' => $token->line, 'what' => 'PRODUCT_VISIBILITY'];
+            }
+        }
+
+        return $hits;
+    }
+
+    /**
+     * REACHABLE (VAL-4a.3): who asks whether ONE product's page may open: `->reachable(` / `->isProductReachable(`. A list must never ask it (it holds hidden products).
+     *
+     * @return list<array{line: int, what: string}>
+     */
+    public static function reachableAsked(string $source): array
+    {
+        $t = self::tokens($source);
+        $hits = [];
+
+        foreach ($t as $i => $token) {
+            if ($token->id === T_STRING && in_array($token->text, ['reachable', 'isProductReachable'], true) && in_array($t[$i - 1]->text ?? '', ['->', '?->', '::'], true) && ($t[$i + 1]->text ?? '') === '(') {
+                $hits[] = ['line' => $token->line, 'what' => '->'.$token->text.'('];
+            }
+        }
+
+        return $hits;
+    }
+
     /** The name of the call whose argument list holds token `$i`, or '' when it is in none. */
     private static function calledName(array $t, int $i): string
     {

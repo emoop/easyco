@@ -54,7 +54,7 @@ class StorefrontVisibilityTest extends TestCase
         $expected = $this->productMatrix();
 
         $byScope = $this->visibility->products(ProductModel::query())->pluck('id')->map(fn ($i) => (int) $i)->sort()->values()->all();
-        $byPredicate = ProductModel::withTrashed()->get()->filter(fn (ProductModel $p) => $this->visibility->isProductVisible($p))->pluck('id')->map(fn ($i) => (int) $i)->sort()->values()->all();
+        $byPredicate = ProductModel::withTrashed()->get()->filter(fn (ProductModel $p) => $this->visibility->isProductListed($p))->pluck('id')->map(fn ($i) => (int) $i)->sort()->values()->all();
         $byRawScope = $this->visibility->products(DB::table('catalog_products'))->pluck('id')->map(fn ($i) => (int) $i)->sort()->values()->all();
         $wanted = array_keys(array_filter($expected));
 
@@ -62,6 +62,19 @@ class StorefrontVisibilityTest extends TestCase
         $this->assertSame($wanted, $byScope);
         $this->assertSame($wanted, $byPredicate, 'the predicate and the scope are the same set');
         $this->assertSame($wanted, $byRawScope, 'the raw-query scope agrees with the Eloquent one');
+    }
+
+    public function test_reachable_is_every_active_undeleted_product_hidden_ones_included(): void
+    {
+        $this->productMatrix();
+
+        $byScope = $this->visibility->reachable(ProductModel::query())->pluck('id')->map(fn ($i) => (int) $i)->sort()->values()->all();
+        $byPredicate = ProductModel::withTrashed()->get()->filter(fn (ProductModel $p) => $this->visibility->isProductReachable($p))->pluck('id')->map(fn ($i) => (int) $i)->sort()->values()->all();
+        $byRawScope = $this->visibility->reachable(DB::table('catalog_products'))->pluck('id')->map(fn ($i) => (int) $i)->sort()->values()->all();
+
+        $this->assertSame([5, 7], $byScope, 'active and not deleted: the visible one and the hidden one');
+        $this->assertSame($byScope, $byPredicate, 'the predicate and the scope are the same set');
+        $this->assertSame($byScope, $byRawScope);
     }
 
     public function test_the_two_variation_branches_scope_and_predicate_agree_on_a_mixed_fixture(): void
@@ -159,7 +172,7 @@ class StorefrontVisibilityTest extends TestCase
         $row = ProductModel::findOrFail($id);
         $variation = VariationModel::where('product_id', $id)->firstOrFail();
 
-        $this->assertTrue($this->visibility->isProductVisible($row));
+        $this->assertTrue($this->visibility->isProductListed($row));
         $this->assertTrue($this->visibility->isVariationShown($variation, $row->type), 'the universal variation of a simple product');
         $this->assertContains((int) $variation->id, $this->visibility->variations(VariationModel::query())->pluck('id')->map(fn ($i) => (int) $i)->all());
     }

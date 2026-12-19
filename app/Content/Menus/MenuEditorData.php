@@ -183,7 +183,7 @@ final class MenuEditorData
             $product = $context->products[$id] ?? null;
             $name = $product?->name;
             $url = $product === null ? null : $this->urls->product((string) $product->slug);
-            $status = $product === null || $product->deleted_at !== null ? 'deleted' : ($this->visibility->isProductVisible($product) ? 'ok' : 'hidden');
+            $status = $product === null || $product->deleted_at !== null ? 'deleted' : ($this->visibility->isProductListed($product) ? 'ok' : 'hidden');
         }
 
         return [

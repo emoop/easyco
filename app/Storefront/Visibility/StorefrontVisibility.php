@@ -19,7 +19,12 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
  * Every rule is written ONCE as a constant and used by BOTH faces: query scopes (for lists) and predicates (for a
  * loaded row), so the two cannot disagree. A test compares them on a mixed fixture.
  *
- *  - PRODUCT shown:    status = active AND catalog_visibility = visible AND not soft-deleted.
+ * A PRODUCT is asked about in TWO questions (VAL-4a.3, owner decision B-2), and both are answered here only:
+ *  - LISTED:    may it appear in ANY list or be found (listings, search, sitemap, menus, blocks, counts)? status = active AND catalog_visibility = visible AND not soft-deleted.
+ *               products() / isProductListed(); listed() adds the shop's «hide sold-out products» for the lists that follow it.
+ *  - REACHABLE: may its page open by its URL (and a cart line link to it)? status = active AND not soft-deleted, whatever catalog_visibility: a HIDDEN product opens by a
+ *               direct link and is never found any other way. reachable() / isProductReachable(). A list never asks this one.
+ *
  *  - VARIATION shown:  VARIABLE product -> type = standard AND status = active AND is_visible = 1;
  *                      SIMPLE product   -> its UNIVERSAL variation with status = active (is_visible is false by
  *                      construction for a universal variation, so it is NOT part of this branch). A soft-deleted
@@ -39,10 +44,10 @@ final class StorefrontVisibility
 
     public const VARIATION_STATUS = VariationStatus::ACTIVE;
 
-    // ---------------------------------------------------------------- products
+    // ---------------------------------------------------------------- products: LISTED
 
     /**
-     * Restrict a products query (Eloquent or a raw query on the products table) to visible products.
+     * LISTED. Restrict a products query (Eloquent or a raw query on the products table) to the products a list may show.
      *
      * @template TQuery of EloquentBuilder|QueryBuilder
      *
@@ -58,8 +63,8 @@ final class StorefrontVisibility
     }
 
     /**
-     * P6c: the products a LIST may show: visible (products()) and, while the shop hides sold-out products, available (`is_available`, kept by ProductSortPriceRefresher). ONE indexed condition, no sub-select.
-     * The product PAGE and every direct lookup use products(), never this: a sold-out product stays reachable by its link.
+     * P6c: LISTED for the lists that follow «hide sold-out products»: products() and, while the shop hides them, available (`is_available`, kept by ProductSortPriceRefresher). ONE indexed condition, no sub-select.
+     * The sitemap and the menus use products(), the product PAGE uses reachable(), never this: a sold-out product stays reachable by its link.
      *
      * @template TQuery of EloquentBuilder|QueryBuilder
      *
@@ -88,12 +93,35 @@ final class StorefrontVisibility
         return \Illuminate\Support\Facades\DB::table('site_settings')->selectRaw('1')->where('key', \App\Settings\AppearanceSettings::HIDE_SOLD_OUT_KEY)->where('value', '0');
     }
 
-    /** The predicate twin of products(): is this LOADED row visible? */
-    public function isProductVisible(ProductModel $product): bool
+    /** LISTED, the predicate twin of products(): may this LOADED row appear in a list? */
+    public function isProductListed(ProductModel $product): bool
     {
-        return $product->status === self::PRODUCT_STATUS->value
-            && $product->catalog_visibility === self::PRODUCT_VISIBILITY->value
-            && $product->deleted_at === null;
+        return $this->isProductReachable($product)
+            && $product->catalog_visibility === self::PRODUCT_VISIBILITY->value;
+    }
+
+    // ---------------------------------------------------------------- products: REACHABLE
+
+    /**
+     * REACHABLE. Restrict a products query to the products whose page may open by its URL: ACTIVE and not deleted, hidden ones included. For ONE product asked for by name;
+     * never for a list (LISTED).
+     *
+     * @template TQuery of EloquentBuilder|QueryBuilder
+     *
+     * @param TQuery $query
+     * @return TQuery
+     */
+    public function reachable(EloquentBuilder|QueryBuilder $query, string $table = 'catalog_products'): EloquentBuilder|QueryBuilder
+    {
+        return $query
+            ->where($table.'.status', self::PRODUCT_STATUS->value)
+            ->whereNull($table.'.deleted_at');
+    }
+
+    /** REACHABLE, the predicate twin of reachable(): may this LOADED row's page open? */
+    public function isProductReachable(ProductModel $product): bool
+    {
+        return $product->status === self::PRODUCT_STATUS->value && $product->deleted_at === null;
     }
 
     // -------------------------------------------------------------- variations
