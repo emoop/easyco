@@ -45,7 +45,7 @@ use InvalidArgumentException;
  * Passing a hand-computed share here would be a second, diverging
  * implementation of §7's redistribution.
  *
- * NOT SELLABLE IS REFUSED, NOT PRICED: the decision is PurchasableVariations
+ * NOT SELLABLE IS REFUSED, NOT PRICED: the decision is SellabilityPolicy
  * (SEC-2), the ONE «can this line be bought now» rule the cart and checkout
  * use too — variation effectively purchasable and not deleted, product ACTIVE
  * and not deleted; the same facts OrderLineProductSearch filters on — so a
@@ -65,7 +65,7 @@ final class OrderAddLinePricer
         private readonly VariationRepository $variations,
         private readonly ProductRepository $products,
         private readonly CheckoutLinePricer $linePricer,
-        private readonly PurchasableVariations $purchasable,
+        private readonly SellabilityPolicy $sellability,
     ) {}
 
     /**
@@ -96,7 +96,7 @@ final class OrderAddLinePricer
             throw OrderAddLineRefusedException::variationNotFound($variationId);
         }
 
-        if (! $this->purchasable->isPurchasable($variationId)) {
+        if (! $this->sellability->allows($variationId, SellabilityMode::ADMIN)) {
             throw ! $variation->isEffectivelyPurchasable()
                 ? OrderAddLineRefusedException::variationNotSellable($variationId)
                 : OrderAddLineRefusedException::productNotSellable($variationId);

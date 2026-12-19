@@ -115,7 +115,7 @@ final class CheckoutOrchestrator
         private readonly PaymentMethodRegistry $paymentMethods,
         private readonly OrderContextWriter $contextWriter,
         private readonly OrderBlockService $blocks,
-        private readonly PurchasableVariations $purchasable,
+        private readonly SellabilityPolicy $sellability,
     ) {
     }
 
@@ -211,7 +211,7 @@ final class CheckoutOrchestrator
                 // only of such lines lands here: it is that refusal, not a missing price. Asked only on this refusal path (no
                 // query on a normal checkout); the authoritative check is inside the transaction (CartPricing, REFUSE mode),
                 // before stock moves.
-                $unpurchasable = $this->purchasable->unpurchasableAmong(array_map(static fn ($line): string => $line->variationId(), $cart->lines()));
+                $unpurchasable = $this->sellability->refusedAmong(array_map(static fn ($line): string => $line->variationId(), $cart->lines()), SellabilityMode::CART);
 
                 if ($unpurchasable !== []) {
                     throw new CartLineNotPurchasableException($unpurchasable[0]);

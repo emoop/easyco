@@ -36,7 +36,7 @@ use InvalidArgumentException;
  * is NOT only the panel's any more (SEC-4b, security review finding 9): a
  * manual line discount is refused inside OrderLineEditor, the one writer every
  * edit goes through, through StaffPermissionPolicy (fail-closed without an
- * acting staff member); and a RAISED quantity passes PurchasableVariations
+ * acting staff member); and a RAISED quantity passes SellabilityPolicy
  * there too (SEC-2's one «can this be sold now» rule).
  *
  * THE STEPS, IN ORDER (each refusal happens before the first write that

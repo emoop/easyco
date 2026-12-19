@@ -4,6 +4,8 @@ namespace App\Storefront\Reader;
 
 use App\Services\CatalogScopeResolver;
 use App\Services\Quantities;
+use App\Services\SellabilityMode;
+use App\Services\SellabilityPolicy;
 use App\Settings\StoreTimezone;
 use App\Storefront\Appearance\StorefrontAppearance;
 use App\Storefront\Badges\BadgeResolver;
@@ -66,8 +68,8 @@ use Illuminate\Support\Facades\DB;
  * case-sensitive on SQLite); the returned model always carries the stored slug and its canonical url, so a caller can
  * redirect a differently-cased request. The category lookup lower-cases both sides (slugs are stored lower-case).
  *
- * Domain facts read through domain-shaped code: `purchasable` mirrors Variation::isEffectivelyPurchasable() (pinned
- * against the domain method by a test); prices come from the existing batched Pricing resolvers.
+ * Domain facts read through domain-shaped code: `purchasable` is SellabilityPolicy's answer for a variation the page already shows, the same rule as
+ * Variation::isEffectivelyPurchasable() (pinned against the domain method by a test); prices come from the existing batched Pricing resolvers.
  *
  * Scoped: the memoised CategoryIndex lives for one request (a worker resets scoped instances between requests).
  */
@@ -81,6 +83,7 @@ final class CatalogReader
         private readonly ImageSetBuilder $images,
         private readonly CatalogScopeResolver $scopeResolver,
         private readonly PriceRangeResolver $priceResolver,
+        private readonly SellabilityPolicy $sellability,
     ) {
     }
 
@@ -113,7 +116,7 @@ final class CatalogReader
             ->where('catalog_variations.product_id', $productId)
             ->orderBy('catalog_variations.sort_order')
             ->orderBy('catalog_variations.id')
-            ->get(['catalog_variations.id', 'catalog_variations.sku', 'catalog_variations.status', 'catalog_variations.is_purchasable']);
+            ->get(['catalog_variations.id', 'catalog_variations.sku', 'catalog_variations.status', 'catalog_variations.'.SellabilityPolicy::FLAG_COLUMN]);
 
         $variationIds = $variations->map(fn (VariationModel $v): string => (string) $v->id)->all();
 
@@ -131,6 +134,10 @@ final class CatalogReader
 
         $stock = $this->stockByVariation($variationIds);
         $quotes = $this->quotesByVariation($variationIds);
+
+        // VAL-4a.2: every shown variation is on the page (an unpurchasable one as an option that cannot be taken); only those that COUNT make the product's price, availability and badges
+        $countingIds = $variations->filter(fn (VariationModel $v): bool => $this->sellability->countsOnShownPage($v))->map(fn (VariationModel $v): string => (string) $v->id)->values()->all();
+        $countingStock = array_intersect_key($stock, array_flip($countingIds));
 
         $attributesOf = [];
         $optionValues = [];
@@ -169,14 +176,14 @@ final class CatalogReader
                 attributes: $attributes,
                 price: $this->productPrice([$id], $quotes, $stock),
                 inStock: ($stock[$id] ?? 0) > 0,
-                purchasable: $variation->status === StorefrontVisibility::VARIATION_STATUS->value && (bool) $variation->is_purchasable,
+                purchasable: $this->sellability->countsOnShownPage($variation),
                 // DRIBNI-3: the same cap as the cart's (Quantities::CART_LINE_MAX), not a second 99
                 maxQuantity: min(Quantities::CART_LINE_MAX, $stock[$id] ?? 0),
             );
         }
 
         $gallery = $this->gallery($productId, (string) $product->name);
-        $price = $this->productPrice($variationIds, $quotes, $stock);
+        $price = $this->productPrice($countingIds, $quotes, $stock);
 
         // P7-3: the conditions context of the page is built HERE (from what the page already has), so the badges' custom conditions and the HTML blocks / sections share ONE instance; nothing is read until a predicate asks
         $context = new ProductContext($productId, array_map('intval', $variationIds), $price, $product->brand_id === null ? null : (int) $product->brand_id);
@@ -194,10 +201,10 @@ final class CatalogReader
             breadcrumbs: $this->productBreadcrumbs($productId, (string) $product->name, (string) $product->slug),
             images: $gallery['images'],
             price: $price,
-            inStock: array_filter($stock, fn (int $quantity): bool => $quantity > 0) !== [],
+            inStock: array_filter($countingStock, fn (int $quantity): bool => $quantity > 0) !== [],
             options: $options,
             variations: $views,
-            badges: $this->pageBadges($product, $price, $stock, $context),
+            badges: $this->pageBadges($product, $price, $countingStock, $context),
             gallery: $gallery['items'],
             sku: $product->base_sku === null || trim((string) $product->base_sku) === '' ? null : (string) $product->base_sku,
             optionDisplay: $optionDisplay,
@@ -211,7 +218,7 @@ final class CatalogReader
      * free-shipping threshold against the page's LOWEST price) and, for a custom badge, the page's own conditions context. Decided for the product, never for a chosen variation. [] while nothing is switched on: no
      * time zone, no cache and no condition is read.
      *
-     * @param  array<string, int>  $stock  quantity by shown variation id
+     * @param  array<string, int>  $stock  quantity by variation id, of the variations that count
      * @return list<\App\Storefront\ReadModels\Badge>
      */
     private function pageBadges(ProductModel $product, ?PriceBlock $price, array $stock, ProductContext $context): array
@@ -611,7 +618,7 @@ final class CatalogReader
             ->where('vv.attribute_definition_id', $attribute)
             ->select('vv.attribute_value_id');
         $this->visibility->listed($onVariations);
-        $this->visibility->variations($onVariations, 'v');
+        $this->sellability->variations($onVariations, SellabilityMode::CATALOG, 'v');
         FilterConstraint::inStock($onVariations);
         $this->applyScope($onVariations, $query);
         FilterConstraint::onOneVariation($onVariations, $attributeOthers, 'catalog_products');
@@ -732,7 +739,8 @@ final class CatalogReader
 
         $assets = $mediaIds === [] ? collect() : MediaAssetModel::query()->whereIn('id', $mediaIds)->get()->keyBy('id');
 
-        $shown = $this->visibility->variations(VariationModel::query())
+        // VAL-4a.2: a card is made of the variations that COUNT only: its price, its sold-out state and its badges
+        $shown = $this->sellability->variations(VariationModel::query(), SellabilityMode::CATALOG)
             ->whereIn('catalog_variations.product_id', $productIds)
             ->get(['catalog_variations.id', 'catalog_variations.product_id']);
 
@@ -811,10 +819,10 @@ final class CatalogReader
     }
 
     /**
-     * ONE price rule for a card and a product page: the exact block of the quotes AvailablePriceRule picks among the product's SHOWN variations
+     * ONE price rule for a card and a product page: the exact block of the quotes AvailablePriceRule picks among the product's variations that COUNT (SellabilityPolicy)
      * (P6a: the available ones, or all the priced ones when none is available; the same rule the stored sort price uses), or null when none is priced.
      *
-     * @param list<string> $variationIds the product's shown variations
+     * @param list<string> $variationIds the product's variations that count
      * @param array<string, PriceQuote> $quotes quotes by variation id (any superset)
      * @param array<string, int> $stock quantity by variation id
      */

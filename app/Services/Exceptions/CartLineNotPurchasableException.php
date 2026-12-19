@@ -5,7 +5,7 @@ namespace App\Services\Exceptions;
 use RuntimeException;
 
 /**
- * SEC-2: a cart line can no longer be bought (PurchasableVariations said no: the
+ * SEC-2: a cart line can no longer be bought (SellabilityPolicy said no: the
  * product was archived or made draft, the variation was retired or marked not
  * purchasable, or either was deleted) at the moment the cart is priced for checkout.
  *

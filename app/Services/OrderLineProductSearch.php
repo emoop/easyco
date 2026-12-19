@@ -2,8 +2,6 @@
 
 namespace App\Services;
 
-use EasyCo\Catalog\Enums\ProductStatus;
-use EasyCo\Catalog\Enums\VariationStatus;
 use EasyCo\Catalog\Persistence\Eloquent\VariationModel;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -32,16 +30,11 @@ use Illuminate\Support\Facades\DB;
  * whole value.
  *
  * WHAT IS EXCLUDED, AND WHY:
- *  - products whose own status is not ACTIVE (draft/archived) — the same
- *    status ProductResource's own list view defaults to (its `statusView`
- *    default is ACTIVE, i.e. `where('status', 'active')`);
- *  - variations whose status is not ACTIVE, and variations with
- *    is_purchasable = false — together exactly the two conditions
- *    Variation::isEffectivelyPurchasable() states, which is the SAME gate
- *    the storefront's own add-to-cart applies (CartController::store():
- *    `if ($variation === null || ! $variation->isEffectivelyPurchasable())`).
- *    A merchant's explicit "this cannot be sold" is never offered as
- *    something to add to an order.
+ *  - whatever SellabilityPolicy refuses in its ADMIN mode: products that are
+ *    deleted or not ACTIVE (draft/archived), and variations that are deleted,
+ *    not ACTIVE or not purchasable. is_visible is not asked (a phone order may
+ *    take a variation the page does not list). A merchant's explicit "this
+ *    cannot be sold" is never offered as something to add to an order.
  *  - catalog_visibility is deliberately NOT filtered: ProductResource's
  *    list does not filter it either (it is a separate TernaryFilter, and a
  *    hidden product still renders there with its own badge), and an order
@@ -93,6 +86,10 @@ final class OrderLineProductSearch
         'catalog_products.name as product_name',
         'catalog_products.base_sku as product_base_sku',
     ];
+
+    public function __construct(private readonly SellabilityPolicy $sellability)
+    {
+    }
 
     /**
      * The dialog's Select options: variationId => label, at most $limit rows.
@@ -187,15 +184,9 @@ final class OrderLineProductSearch
     {
         return VariationModel::query()
             ->join('catalog_products', 'catalog_products.id', '=', 'catalog_variations.product_id')
-            // A raw join does NOT apply ProductModel's own SoftDeletes global
-            // scope to the joined table, so the exclusion is written out —
-            // the soft-delete safety net must not leak a deleted row through
-            // a hand-written join. VariationModel's own scope DOES apply
-            // automatically: that is the model being queried.
-            ->whereNull('catalog_products.deleted_at')
-            ->where('catalog_products.status', ProductStatus::ACTIVE->value)
-            ->where('catalog_variations.status', VariationStatus::ACTIVE->value)
-            ->where('catalog_variations.is_purchasable', true);
+            // VAL-4a.2: what may be offered is SellabilityPolicy's ADMIN rule (it writes the product's soft-delete
+            // exclusion out too: a raw join does NOT apply ProductModel's own SoftDeletes scope to the joined table).
+            ->tap(fn (Builder $query) => $this->sellability->productsAndVariations($query, SellabilityMode::ADMIN));
     }
 
     /**

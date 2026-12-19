@@ -2,8 +2,9 @@
 
 namespace App\Storefront\Filters;
 
+use App\Services\SellabilityMode;
+use App\Services\SellabilityPolicy;
 use App\Storefront\ReadModels\CatalogSubjectKind;
-use App\Storefront\Visibility\StorefrontVisibility;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
 
@@ -12,7 +13,7 @@ use Illuminate\Support\Facades\DB;
  *
  * A product matches a selection (`attribute => values`) when EVERY filter is satisfied, and for each filter:
  *   - a PRODUCT-level value (`catalog_product_attributes`, not a variation axis) satisfies it by itself (stock is no part of it: the product has the value), or
- *   - a VARIATION-level value (`catalog_variation_attribute_values`) satisfies it on a variation that is shown to customers (StorefrontVisibility::variations) AND in stock (`stock_levels.quantity > 0`,
+ *   - a VARIATION-level value (`catalog_variation_attribute_values`) satisfies it on a variation that counts (SellabilityPolicy, CATALOG: shown to customers AND purchasable) AND in stock (`stock_levels.quantity > 0`,
  *     the storefront's own «in stock» fact) — and ALL the variation-level filters of the selection are satisfied by the SAME variation (red AND M means ONE red-M variation, not a red-S and a blue-M one).
  * A selection of product-level values only needs no in-stock variation. Inside one filter the values are OR.
  */
@@ -82,11 +83,11 @@ final class FilterConstraint
         }
     }
 
-    /** `catalog_variations as v` of the product (`$productTable.id`), shown to customers and in stock. */
+    /** `catalog_variations as v` of the product (`$productTable.id`), one that COUNTS (SellabilityPolicy: shown and purchasable) and is in stock. */
     public static function shownInStockVariations(string $productTable): QueryBuilder
     {
         $variations = DB::table('catalog_variations as v')->selectRaw('1')->whereColumn('v.product_id', $productTable.'.id');
-        app(StorefrontVisibility::class)->variations($variations, 'v');
+        app(SellabilityPolicy::class)->variations($variations, SellabilityMode::CATALOG, 'v');
 
         return self::inStock($variations);
     }

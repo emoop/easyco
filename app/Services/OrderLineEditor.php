@@ -126,7 +126,7 @@ final class OrderLineEditor
         private readonly StockLevelRepository $stockLevels,
         private readonly SaleLineSnapshotBuilder $snapshotBuilder,
         private readonly StaffPermissionPolicy $staffPermissions,
-        private readonly PurchasableVariations $purchasable,
+        private readonly SellabilityPolicy $sellability,
     ) {}
 
     /**
@@ -727,7 +727,7 @@ final class OrderLineEditor
 
     /**
      * SEC-4b (SEC-2's open point): a RAISED quantity sells more units, so it passes the one «can this be sold now» rule,
-     * PurchasableVariations, exactly as adding a product does (OrderAddLinePricer). The panel raises a quantity when
+     * SellabilityPolicy (ADMIN mode), exactly as adding a product does (OrderAddLinePricer). The panel raises a quantity when
      * «add a product» picks a variation the order already holds (OrderResource::foldAddIntoLine()), which never reaches
      * the pricer — so the rule is applied here, where every raise is written. Lowering or removing a line sells nothing
      * and is never refused for this reason (taking units of an archived product off an order must stay possible).
@@ -753,7 +753,7 @@ final class OrderLineEditor
             }
         }
 
-        $refused = $raised === [] ? [] : $this->purchasable->unpurchasableAmong($raised);
+        $refused = $raised === [] ? [] : $this->sellability->refusedAmong($raised, SellabilityMode::ADMIN);
 
         if ($refused !== []) {
             throw \App\Services\Exceptions\OrderAddLineRefusedException::quantityRaiseNotSellable($refused[0]);

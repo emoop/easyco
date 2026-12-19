@@ -2,6 +2,8 @@
 
 namespace App\Storefront\Reader;
 
+use App\Services\SellabilityMode;
+use App\Services\SellabilityPolicy;
 use App\Storefront\Visibility\StorefrontVisibility;
 use EasyCo\Catalog\Enums\AttributeDisplayType;
 use EasyCo\Catalog\Enums\ProductType;
@@ -13,7 +15,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * PC-2: the SIZES of the product cards, for ONE batch of products (the ids of a listing page). A size is the value of the product's first variation
  * axis whose attribute has the display type `buttons` (CT-3), in the axis order of the product and the value order the admin set; at most 8 per product.
- * A size is sold out when no SHOWN variation with that value has stock — the card's own in-stock rule (CatalogReader::cards()), read the same way.
+ * Only the variations that count are read (SellabilityPolicy, CATALOG: shown and purchasable). A size is sold out when no such variation with that value has stock — the card's own in-stock rule (CatalogReader::cards()), read the same way.
  *
  * A FIXED number of queries however many ids are asked: the visible products, their axes, their shown variations, the values of those variations, and the stock
  * levels. Products that are hidden, drafts, archived, simple or without a `buttons` axis are simply absent from the result.
@@ -23,7 +25,7 @@ final class CardSizeReader
     /** Most sizes shown for one card: the first 8 in the value order. */
     public const MAX_SIZES = 8;
 
-    public function __construct(private readonly StorefrontVisibility $visibility)
+    public function __construct(private readonly StorefrontVisibility $visibility, private readonly SellabilityPolicy $sellability)
     {
     }
 
@@ -67,7 +69,8 @@ final class CardSizeReader
             return [];
         }
 
-        $variations = $this->visibility->variations(VariationModel::query())
+        // VAL-4a.2: only the variations that count (a size that cannot be bought is not listed at all)
+        $variations = $this->sellability->variations(VariationModel::query(), SellabilityMode::CATALOG)
             ->whereIn('catalog_variations.product_id', array_keys($axes))
             ->get(['catalog_variations.id', 'catalog_variations.product_id']);
 

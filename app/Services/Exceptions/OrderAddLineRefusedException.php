@@ -40,12 +40,12 @@ final class OrderAddLineRefusedException extends RuntimeException
         );
     }
 
-    /** SEC-4b: raising the quantity of a line the order already has — the panel's «add a product» onto an existing line — for a variation that is not on sale now (PurchasableVariations). */
+    /** SEC-4b: raising the quantity of a line the order already has — the panel's «add a product» onto an existing line — for a variation that is not on sale now (SellabilityPolicy). */
     public static function quantityRaiseNotSellable(string $variationId): self
     {
         return new self(
             "The quantity of the line for variation \"{$variationId}\" cannot be raised: the variation or its product is not on sale now ".
-            '(PurchasableVariations), so no more units of it can be sold onto an order.'
+            '(SellabilityPolicy), so no more units of it can be sold onto an order.'
         );
     }
 

@@ -11,8 +11,9 @@ use App\Services\CartPricingResult;
 use App\Services\CatalogScopeResolver;
 use App\Settings\StoreLocale;
 use App\Services\PublicPromotionList;
-use App\Services\PurchasableVariations;
 use App\Services\Quantities;
+use App\Services\SellabilityMode;
+use App\Services\SellabilityPolicy;
 use App\Services\StockAdjuster;
 use App\Services\UnpricedLines;
 use App\Services\VariationDisplayReader;
@@ -60,7 +61,7 @@ use LogicException;
  *   rather than taking down the entire GET /api/cart response, or the
  *   response body of any write.
  *
- * SEC-2 — ONLY WHAT IS ON SALE (PurchasableVariations, the one rule every selling
+ * SEC-2 — ONLY WHAT IS ON SALE (SellabilityPolicy in CART mode, the one rule every selling
  * path uses): store() and update() refuse a variation that cannot be bought now with
  * ONE fixed 422 answer, the same for an id that does not exist at all, so the public
  * route cannot be used to tell which (sequential) ids exist or are unreleased; a line
@@ -85,7 +86,7 @@ class CartController extends Controller
         private readonly CartLineEnricher $lineEnricher,
         private readonly PublicPromotionList $publicPromotions,
         private readonly StoreLocale $storeLocale,
-        private readonly PurchasableVariations $purchasable,
+        private readonly SellabilityPolicy $sellability,
     ) {
     }
 
@@ -106,7 +107,7 @@ class CartController extends Controller
 
         $variationId = (string) $validated['variation_id'];
         $quantity = $this->quantityOf($validated);
-        $variation = $this->purchasable->isPurchasable($variationId) ? $this->variations->findById($variationId) : null;
+        $variation = $this->sellability->allows($variationId, SellabilityMode::CART) ? $this->variations->findById($variationId) : null;
 
         if ($variation === null) {
             return $this->notPurchasable();
@@ -168,8 +169,8 @@ class CartController extends Controller
             ], 404);
         }
 
-        // SEC-2: a line whose product was archived or made draft since it was added cannot be changed either (only removed).
-        if (! $this->purchasable->isPurchasable($variationId)) {
+        // SEC-2: a line whose product was archived or made draft since it was added (or whose variation was hidden, VAL-4a.2) cannot be changed either (only removed).
+        if (! $this->sellability->allows($variationId, SellabilityMode::CART)) {
             return $this->notPurchasable();
         }
 
