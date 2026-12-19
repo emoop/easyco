@@ -2,6 +2,7 @@
 
 namespace App\Storefront\ProductSummary;
 
+use App\Services\Quantities;
 use App\Storefront\ReadModels\ProductPage;
 
 /**
@@ -13,9 +14,6 @@ use App\Storefront\ReadModels\ProductPage;
  */
 final class PurchaseView
 {
-    /** The counter's own ceiling. */
-    public const MAX_QUANTITY = 99;
-
     /**
      * @param  array<string, mixed>  $settings  the validated settings of the `purchase` component (PB-1.1: `axes` = the merchant's order of the groups)
      * @return array{pickers: bool, groups: list<array{name: string, type: string, values: list<array{label: string, colour: ?string}>}>, table: list<array{id: string, v: list<int>, o: int, q: int}>, orderable: int, json: string}
@@ -79,7 +77,7 @@ final class PurchaseView
                     break;
                 }
 
-                $table[] = ['id' => (string) $variation->id, 'v' => $index, 'o' => $variation->purchasable && $variation->inStock ? 1 : 0, 'q' => max(0, min(self::MAX_QUANTITY, $variation->maxQuantity))];
+                $table[] = ['id' => (string) $variation->id, 'v' => $index, 'o' => $variation->purchasable && $variation->inStock ? 1 : 0, 'q' => max(0, min(Quantities::CART_LINE_MAX, $variation->maxQuantity))];
             }
         }
 
@@ -99,7 +97,7 @@ final class PurchaseView
 
             // without pickers the table still carries the quantity limits (the dropdown stays today's select)
             foreach ($product->variations as $variation) {
-                $table[] = ['id' => (string) $variation->id, 'v' => [], 'o' => $variation->purchasable && $variation->inStock ? 1 : 0, 'q' => max(0, min(self::MAX_QUANTITY, $variation->maxQuantity))];
+                $table[] = ['id' => (string) $variation->id, 'v' => [], 'o' => $variation->purchasable && $variation->inStock ? 1 : 0, 'q' => max(0, min(Quantities::CART_LINE_MAX, $variation->maxQuantity))];
             }
         }
 

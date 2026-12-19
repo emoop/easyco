@@ -184,6 +184,82 @@ final class ValueDoorScanner
         return $hits;
     }
 
+    /**
+     * QUANTITY (VAL-4a): what reads or limits a quantity past `App\Services\Quantities`. An `(int)` cast or `intval()` of a variable or a key NAMED quantity / qty (a property of a
+     * loaded row, `(int) $level->quantity`, is not input; a STOCK quantity has its own door, StockAdjuster); a Laravel rule list on a key named quantity; `max:99`; a literal 99 in a statement about a quantity or the cart line; a
+     * `Quantity` built outside the factory.
+     *
+     * @return list<array{line: int, what: string}>
+     */
+    public static function quantity(string $source): array
+    {
+        $t = self::tokens($source);
+        $hits = [];
+        $named = '/\$\w*(quantity|qty)|[\'"][^\'" ]*(quantity|qty)[^\'" ]*[\'"]/i';
+        // a STOCK quantity (`stock_quantity`) is not a requested one: it has its own door
+        $names = static fn (string $text): bool => preg_match($named, (string) preg_replace('/[\$\'"]\w*stock\w*[\'"]?/i', '', $text)) === 1;
+
+        foreach ($t as $i => $token) {
+            $isIntval = $token->id === T_STRING && strtolower($token->text) === 'intval' && ($t[$i + 1]->text ?? '') === '(' && ! in_array($t[$i - 1]->text ?? '', ['->', '::'], true);
+
+            if (($token->id === T_INT_CAST && $names(self::operand($t, $i + 1))) || ($isIntval && $names(self::arguments($t, $i + 1)))) {
+                $hits[] = ['line' => $token->line, 'what' => 'an integer cast of a quantity'];
+            }
+
+            if ($token->id === T_CONSTANT_ENCAPSED_STRING) {
+                if (preg_match('/max:99(?!\d)/', $token->text) === 1) {
+                    $hits[] = ['line' => $token->line, 'what' => 'max:99'];
+                }
+
+                if (preg_match('/^.[^ ]*(quantity|qty)[^ ]*.$/i', $token->text) === 1 && $names($token->text) && ($t[$i + 1]->text ?? '') === '=>') {
+                    $value = ($t[$i + 2]->text ?? '') === '[' ? self::operand($t, $i + 2) : ($t[$i + 2]->text ?? '');
+
+                    if (preg_match('/[\'"|](required|sometimes|min:|max:)/', $value) === 1) {
+                        $hits[] = ['line' => $token->line, 'what' => 'a quantity rule list'];
+                    }
+                }
+            }
+
+            if ($token->id === T_LNUMBER && $token->text === '99' && preg_match('/quantity|qty|cart_line/i', self::statement($t, $i)) === 1) {
+                $hits[] = ['line' => $token->line, 'what' => 'the cap written as a number'];
+            }
+
+            if ($token->id === T_NEW && ($t[$i + 1]->text ?? '') === 'Quantity' && ($t[$i + 2]->text ?? '') === '(') {
+                $hits[] = ['line' => $token->line, 'what' => 'new Quantity('];
+            }
+
+            if ($token->id === T_STRING && $token->text === 'Quantity' && ($t[$i + 1]->text ?? '') === '::' && ($t[$i + 2]->text ?? '') === 'fromVerifiedParts') {
+                $hits[] = ['line' => $token->line, 'what' => 'Quantity::fromVerifiedParts('];
+            }
+        }
+
+        return $hits;
+    }
+
+    /** The text of the one operand that starts at token `$from`: up to the first `;`, `,`, closing bracket or binary operator outside its own brackets. */
+    private static function operand(array $t, int $from): string
+    {
+        $depth = 0;
+        $text = '';
+        $ends = [';', ',', ')', ']', '?', ':', '+', '-', '*', '/', '.', '>', '<', '==', '===', '!=', '!==', '>=', '<=', '&&', '||', '??', '=>', '='];
+
+        for ($k = $from; $k < count($t); $k++) {
+            if ($depth === 0 && in_array($t[$k]->text, $ends, true)) {
+                break;
+            }
+
+            if ($t[$k]->text === '(' || $t[$k]->text === '[') {
+                $depth++;
+            } elseif ($t[$k]->text === ')' || $t[$k]->text === ']') {
+                $depth--;
+            }
+
+            $text .= $t[$k]->text.' ';
+        }
+
+        return $text;
+    }
+
     /** The text of the arguments of the call whose opening bracket is `$open`. */
     private static function arguments(array $t, int $open): string
     {

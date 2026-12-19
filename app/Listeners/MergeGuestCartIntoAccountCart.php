@@ -2,6 +2,7 @@
 
 namespace App\Listeners;
 
+use App\Services\Quantities;
 use DateTimeImmutable;
 use EasyCo\Cart\Cart;
 use EasyCo\Cart\CartLine;
@@ -78,7 +79,9 @@ class MergeGuestCartIntoAccountCart
 
     /**
      * Same variationId in both → sum the quantities, then clamp to
-     * available stock (never fail the login/registration over it — a
+     * available stock AND to the cart line cap (VAL-4a, Quantities::CART_LINE_MAX:
+     * the excess is dropped, silently, like the stock clamp — the cart has no
+     * notice of its own; never fail the login/registration over it — a
      * merge is not the moment to reject a customer's own credentials
      * because of unrelated stock math). A clamp to zero drops the
      * line entirely rather than persisting an invalid zero-quantity
@@ -96,7 +99,7 @@ class MergeGuestCartIntoAccountCart
         }
 
         $available = $this->stockLevels->findByVariationId($guestLine->variationId())->quantity();
-        $clamped = min($existingQuantity + $guestLine->quantity(), $available);
+        $clamped = min($existingQuantity + $guestLine->quantity(), $available, Quantities::CART_LINE_MAX);
 
         if ($clamped < 1) {
             return;

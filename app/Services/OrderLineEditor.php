@@ -744,6 +744,11 @@ final class OrderLineEditor
 
         foreach ($plan['quantities'] as $originId => $quantity) {
             if ($quantity > $linesById[$originId]->quantity()) {
+                // VAL-4a: a line is never RAISED above the cap (one already above it may stay, or be lowered).
+                if ($quantity > Quantities::CART_LINE_MAX) {
+                    throw new InvalidArgumentException('OrderLineEditor: a line cannot be raised above '.Quantities::CART_LINE_MAX.' units.');
+                }
+
                 $raised[] = $this->priceableIdOf($linesById[$originId]);
             }
         }
@@ -808,10 +813,11 @@ final class OrderLineEditor
 
         $quantity = $pricedLine['quantity'];
 
-        if (! is_int($quantity) || $quantity < 1) {
+        // VAL-4a: an added line takes what a cart line takes (Quantities::CART_LINE_MAX).
+        if (! is_int($quantity) || Quantities::parse($quantity) === null) {
             throw new InvalidArgumentException(
-                "OrderLineEditor: changes[{$index}][\"pricedLine\"][\"quantity\"] must be an integer of at least 1, ".
-                'got '.var_export($quantity, true).'.'
+                "OrderLineEditor: changes[{$index}][\"pricedLine\"][\"quantity\"] must be an integer from 1 to ".
+                Quantities::CART_LINE_MAX.', got '.var_export($quantity, true).'.'
             );
         }
 

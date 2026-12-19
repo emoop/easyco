@@ -99,7 +99,7 @@ class StorefrontHomeAndCartS3vTest extends TestCase
         $this->assertStringContainsString("input.addEventListener('change', onQuantityChange);", $script, 'the input runs it');
         $this->assertSame(2, substr_count($script, 'onQuantityChange();'), 'and so do the minus and the plus, after setting the input');
         $this->assertSame(1, substr_count($script, "api('PATCH', '/api/cart/lines/'"), 'ONE request site for a quantity change');
-        $this->assertMatchesRegularExpression('/minus\.addEventListener\(\'click\', function \(\) \{\s*var current = parseInt\(input\.value, 10\);\s*if \(isNaN\(current\) \|\| current <= 1\) \{\s*return;/', $script, 'minus at 1 does nothing');
+        $this->assertMatchesRegularExpression('/minus\.addEventListener\(\'click\', function \(\) \{\s*var current = wholeQuantity\(input\.value\);\s*if \(current === null \|\| current <= 1\) \{\s*return;/', $script, 'minus at 1 does nothing');
     }
 
     public function test_the_checkout_control_is_an_enabled_link_and_never_a_disabled_button(): void

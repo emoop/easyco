@@ -86,14 +86,18 @@ class FakeNode {
     }
 
     matches(selector) {
-        const m = /^([a-z0-9]+)?(#[\w-]+)?((?:\[[^\]]+\])*)(:checked)?$/i.exec(selector);
+        const m = /^([a-z0-9]+)?(#[\w-]+)?((?:\.[\w-]+)*)((?:\[[^\]]+\])*)(:checked)?$/i.exec(selector);
         assert.ok(m, `unsupported selector ${selector}`);
 
         if (m[1] && this.tag !== m[1].toLowerCase()) return false;
         if (m[2] && this.id !== m[2].slice(1)) return false;
-        if (m[4] && ! this.checked) return false;
+        if (m[5] && ! this.checked) return false;
 
-        for (const a of (m[3] || '').matchAll(/\[([\w-]+)(?:="([^"]*)")?\]/g)) {
+        for (const name of (m[3] || '').split('.').filter(Boolean)) {
+            if (! (this.attrs.class || '').split(' ').includes(name)) return false;
+        }
+
+        for (const a of (m[4] || '').matchAll(/\[([\w-]+)(?:="([^"]*)")?\]/g)) {
             if (! (a[1] in this.attrs)) return false;
             if (a[2] !== undefined && this.attrs[a[1]] !== a[2]) return false;
         }
@@ -372,6 +376,41 @@ const scenarios = {
 
         assert.equal(patches().length, 0);
         assert.equal(input.value, '2');
+    },
+
+    // VAL-4a: a value that is not a whole number is put back, never cut into one («1.5» would have been sent as 1).
+    async a_decimal_is_never_cut_into_a_whole_number() {
+        await open([line(7, 2)]);
+        const input = byClass('sf-cart-qty')[0];
+
+        for (const typed of ['1.5', '1e2', '-3', '2,5']) {
+            input.value = typed;
+            input.dispatch('change');
+            await flush();
+            assert.equal(input.value, '2', typed);
+        }
+
+        assert.equal(patches().length, 0);
+    },
+
+    // VAL-4a: the PRODUCT page's counter (run on the rendered product page): «1.5» typed key by key is never 15.
+    async product_counter_never_cuts_a_decimal() {
+        await open([], false);
+        const input = q('[data-sf-qty-input]');
+        const type = (value) => { input.value = value; input.dispatch('input'); };
+
+        type('1'); type('1.'); type('1.5');
+        assert.equal(input.value, '1.5', 'left alone while it is being typed');
+        input.dispatch('change');
+        assert.equal(input.value, '1', 'the last whole number, never 15 (which the stock of 3 would have shown as 3)');
+
+        type('2'); type('abc');
+        input.dispatch('change');
+        assert.equal(input.value, '2');
+
+        input.value = '1.5';
+        q('[data-sf-qty-plus]').dispatch('click');
+        assert.equal(input.value, '3', 'the plus button steps from the last whole number');
     },
 
     // While a request is in flight every control is disabled and the second click sends nothing (no double submit); afterwards they are enabled again.

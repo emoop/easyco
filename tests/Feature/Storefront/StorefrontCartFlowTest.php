@@ -32,7 +32,7 @@ class StorefrontCartFlowTest extends TestCase
         $names = [
             'empty_state_without_cookie', 'cart_with_lines_has_the_summary_the_stepper_and_an_enabled_checkout_link', 'a_promotion_shows_its_discount_row',
             'plus_sends_one_patch', 'typing_a_quantity_sends_one_patch', 'minus_at_one_sends_nothing', 'minus_above_one_steps_down',
-            'an_invalid_quantity_is_put_back', 'in_flight_disables_the_controls', 'a_failure_offers_a_retry', 'api_returns_retry_after_and_survives_a_response_without_headers',
+            'an_invalid_quantity_is_put_back', 'a_decimal_is_never_cut_into_a_whole_number', 'in_flight_disables_the_controls', 'a_failure_offers_a_retry', 'api_returns_retry_after_and_survives_a_response_without_headers',
         ];
 
         return array_combine($names, array_map(fn (string $name): array => [$name], $names));
@@ -41,14 +41,24 @@ class StorefrontCartFlowTest extends TestCase
     #[\PHPUnit\Framework\Attributes\DataProvider('scenarios')]
     public function test_the_script_flow(string $scenario): void
     {
-        $node = trim((string) shell_exec(PHP_OS_FAMILY === 'Windows' ? 'where node 2>NUL' : 'command -v node'));
+        $this->runScenario('/cart', $scenario);
+    }
+
+    /** VAL-4a: the same script on the rendered PRODUCT page (its quantity counter). */
+    public function test_the_product_page_counter(): void
+    {
+        $this->runScenario('/product/dress', 'product_counter_never_cuts_a_decimal');
+    }
+
+    private function runScenario(string $path, string $scenario): void
+    {        $node = trim((string) shell_exec(PHP_OS_FAMILY === 'Windows' ? 'where node 2>NUL' : 'command -v node'));
 
         if ($node === '') {
             $this->markTestSkipped('node is not installed');
         }
 
         $file = tempnam(sys_get_temp_dir(), 'ckcart').'.html';
-        file_put_contents($file, $this->get('/cart')->assertOk()->getContent());
+        file_put_contents($file, $this->get($path)->assertOk()->getContent());
 
         try {
             $output = [];

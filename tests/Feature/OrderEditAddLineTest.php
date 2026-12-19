@@ -771,6 +771,40 @@ class OrderEditAddLineTest extends TestCase
         $this->assertSame(0, $this->editEvents($order));
     }
 
+    /** VAL-4a: the add takes whole units up to the cart line cap; «1.5» typed in the box is a field error, never one unit. */
+    public function test_an_add_above_the_cap_or_with_a_fraction_is_refused_by_the_form(): void
+    {
+        $this->actingAsStaffRole('Administrator');
+        $order = $this->place();
+
+        foreach (['100', '1.5'] as $typed) {
+            $component = $this->mount($order);
+            $component->set('mountedActions.0.data.add.variation_id', $this->variations['A']);
+            $component->set('mountedActions.0.data.add.quantity', $typed);
+            $component->callMountedAction();
+
+            $component->assertHasErrors('mountedActions.0.data.add.quantity');
+        }
+
+        $this->assertSame(['Alpha Widget' => 2, 'Beta Widget' => 3], $this->currentQuantities($order));
+        $this->assertSame(0, (int) $this->row($order->id())->edit_revision);
+    }
+
+    /** VAL-4a: an add that would take the line it merges into above the cap (2 sold + 98) is refused and writes nothing. */
+    public function test_a_merge_above_the_cap_is_refused(): void
+    {
+        $this->actingAsStaffRole('Administrator');
+        $order = $this->place();
+
+        $component = $this->mount($order);
+        $component->fillForm(['add' => ['variation_id' => $this->variations['A'], 'quantity' => 98]])->callMountedAction();
+
+        $this->assertSame(__('validation.max.numeric', ['attribute' => __('orders.actions.edit_add_quantity'), 'max' => 99]), $this->lastNotificationBody());
+        $this->assertSame(['Alpha Widget' => 2, 'Beta Widget' => 3], $this->currentQuantities($order));
+        $this->assertSame(0, (int) $this->row($order->id())->edit_revision);
+        $this->assertSame(0, $this->editEvents($order));
+    }
+
     public function test_an_add_for_a_product_that_stopped_being_sellable_is_refused_with_its_own_sentence(): void
     {
         $this->actingAsStaffRole('Administrator');
