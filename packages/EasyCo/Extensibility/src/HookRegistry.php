@@ -36,6 +36,9 @@ final class HookRegistry
     /** @var array<string, \Closure> hook => the check of what a filter listener returns (VAL-2e) */
     private array $guards = [];
 
+    /** @var array<string, \Closure|null> */
+    private array $repairs = [];
+
     /**
      * Sets the check of what each listener of a FILTER hook returns (VAL-2e). `$accept(mixed $returned, mixed $before): ?string` gives
      * `null` when the return is acceptable, or a short closed reason code (letters, digits, `.` `_` `-`) when it is not. A refused
@@ -43,11 +46,16 @@ final class HookRegistry
      * a description of the listener and the reason, NEVER the value (it can hold personal data). A check that throws counts as a refusal
      * (`guard_failed`). A listener that throws still propagates (see applyFilters()). One check per hook; setting it again replaces it.
      *
+     * `$repair(mixed $returned, mixed $before): mixed` (optional, VAL-4b) says what stands after a refusal instead of `$before`, so the good part of a
+     * refused return is not lost. It runs only after a refusal (which is logged as always); if it throws, `$before` stands.
+     *
      * @param  \Closure(mixed, mixed): ?string  $accept
+     * @param  (\Closure(mixed, mixed): mixed)|null  $repair
      */
-    public function guardFilter(string $hook, \Closure $accept): void
+    public function guardFilter(string $hook, \Closure $accept, ?\Closure $repair = null): void
     {
         $this->guards[$hook] = $accept;
+        $this->repairs[$hook] = $repair;
     }
 
     public function addAction(string $hook, callable $callback, int $priority = 10): void
@@ -110,6 +118,7 @@ final class HookRegistry
 
                 if ($reason !== null) {
                     $this->reportRefusal($hook, $callback, $reason);
+                    $value = $this->repaired($hook, $returned, $value);
 
                     continue;
                 }
@@ -119,6 +128,22 @@ final class HookRegistry
         }
 
         return $value;
+    }
+
+    /** What stands after a refused return: the hook's repair of it, else the value from before the listener. */
+    private function repaired(string $hook, mixed $returned, mixed $before): mixed
+    {
+        $repair = $this->repairs[$hook] ?? null;
+
+        if ($repair === null) {
+            return $before;
+        }
+
+        try {
+            return $repair($returned, $before);
+        } catch (\Throwable) {
+            return $before;
+        }
     }
 
     /** The guard's verdict: null = accepted, else a closed reason code. */

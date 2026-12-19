@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\OrderEventType;
+use App\Rules\StaffText;
 use App\Services\Exceptions\OperationKeyReusedException;
 use App\Services\Exceptions\PaymentReconcilePermissionDeniedException;
 use App\Services\Exceptions\PaymentReceiptRefusedException as Refused;
@@ -62,7 +63,7 @@ final class PaymentReceiptRecorder
     public const MAX_RECEIPT_ROWS = 50;
 
     /** The settlement reason / correction reason column (payments.settlement_reason is VARCHAR(255)). */
-    public const MAX_REASON_LENGTH = 255;
+    public const MAX_REASON_LENGTH = StaffText::REASON_MAX;
 
     /** Bytes of a reference looked at at all: a form field is attacker-controllable text. */
     private const MAX_REFERENCE_BYTES = 1024;

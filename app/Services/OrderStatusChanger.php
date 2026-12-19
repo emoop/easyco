@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\OrderEventType;
+use App\Rules\StaffText;
 use App\Services\Exceptions\OperationKeyReusedException;
 use App\Services\Exceptions\OrderTransitionRefusedException;
 use App\Services\Exceptions\RefundCapExceededException;
@@ -391,6 +392,10 @@ final class OrderStatusChanger
         Closure $resolveLines,
         bool $afterDuplicateKey = false,
     ): OrderReturnResult {
+        // VAL-4b: the texts staff typed are bounded and plain here too, not only in the form
+        StaffText::reason($reason);
+        StaffText::reason($refundRequest?->deductionReason, 'deduction_reason');
+
         $operationKey = $refundRequest?->operationKey;
 
         try {
@@ -730,6 +735,8 @@ final class OrderStatusChanger
         ?Closure $guard = null,
         ?Closure $afterTransition = null,
     ): void {
+        StaffText::note($note); // VAL-4b
+
         if (trim($orderId) === '') {
             throw new InvalidArgumentException('OrderStatusChanger: orderId must not be empty.');
         }

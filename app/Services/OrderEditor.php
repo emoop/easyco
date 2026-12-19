@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\OrderEventType;
+use App\Rules\StaffText;
 use App\Services\Exceptions\PromotionNoLongerValidException;
 use App\Services\Exceptions\SaleLineOrderReconciliationException;
 use App\Services\Exceptions\StaleOrderEditException;
@@ -211,6 +212,8 @@ final class OrderEditor
         ?string $reason,
         DateTimeImmutable $occurredAt,
     ): Order {
+        StaffText::reason($reason); // VAL-4b
+
         $order = $this->orders->findByIdForUpdate($orderId);
 
         if ($order === null) {

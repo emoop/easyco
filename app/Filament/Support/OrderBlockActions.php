@@ -5,6 +5,7 @@ namespace App\Filament\Support;
 use App\Enums\OrderBlockType;
 use App\Filament\Resources\OrderResource;
 use App\Rules\PlainText;
+use App\Rules\StaffText;
 use App\Services\OrderBlockLookup;
 use App\Services\OrderBlockService;
 use App\Services\OrderContextReader;
@@ -138,7 +139,7 @@ final class OrderBlockActions
             Textarea::make('reason')
                 ->label(__('blocks.form.reason'))
                 ->rows(2)
-                ->maxLength(500)
+                ->maxLength(StaffText::LONG_REASON_MAX)
                 ->rules([new PlainText()]),
         ];
     }

@@ -21,6 +21,7 @@ use App\Privacy\PrivacyRequestAlreadyOpen;
 use App\Privacy\PrivacySource;
 use App\Privacy\StaffActor;
 use App\Filament\Design\InfoHint;
+use App\Rules\StaffText;
 use Filament\Forms\Components\Textarea;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Validation\ValidationException;
@@ -320,7 +321,7 @@ class CustomerPage extends Page
     {
         $reason = trim((string) preg_replace('/\s+/u', ' ', $reason));
 
-        if (mb_strlen($reason) < 3 || mb_strlen($reason) > 500 || preg_match('/[\p{Cc}\p{Cf}]/u', $reason) === 1) {
+        if (mb_strlen($reason) < 3 || mb_strlen($reason) > StaffText::LONG_REASON_MAX || preg_match('/[\p{Cc}\p{Cf}]/u', $reason) === 1) {
             return null;
         }
 

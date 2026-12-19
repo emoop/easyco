@@ -745,3 +745,13 @@ A module that asks for `^1.0`–`^1.8` still loads on 1.9. The newly listed memb
 ### 13.5 Hook returns (no change of the API)
 
 What a filter listener **returns** is checked by the core before it goes on (`validation-architecture.md` §3.3c): a text for a column has to be plain text and fit it; the sections of a personal-data export and the media-usage providers can be added to or filled, never removed; the express-checkout partials are a list of view names (a name that is not one is skipped). A return the core refuses is discarded: the value from before that listener goes on, and one line is logged with the hook name and a closed reason (never the value). The hook signatures in the Hook Reference did not change.
+
+The filters a module is most likely to listen to, and what is accepted of each:
+
+| Filter | Accepted | Otherwise |
+|---|---|---|
+| `catalog.variation.barcode` | a plain-text string of at most 255 characters (the column), or `null` / `''` for «no barcode» | the value from before the listener |
+| `privacy.export.sections` | every section that was there, each still with a string `title` and an array `data`; new sections may be added | the sections from before the listener, plus the listener's new well-shaped ones |
+| `media.usages` | every provider that was there; providers may be added | the providers from before the listener |
+
+VAL-4b accepts `null` for a barcode and keeps a listener's new export sections where it used to drop them: nothing that was allowed is refused now, so `module_api` did not change.

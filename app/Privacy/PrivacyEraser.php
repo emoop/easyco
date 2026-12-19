@@ -7,6 +7,7 @@ use App\Models\OrderBlockModel;
 use App\Privacy\Persistence\CustomerNoteModel;
 use App\Privacy\Persistence\PrivacyRequestModel;
 use App\Rules\PlainText;
+use App\Rules\StaffText;
 use App\Services\OrderBlockService;
 use App\Enums\OrderBlockType;
 use EasyCo\Account\Persistence\Eloquent\AccountModel;
@@ -311,7 +312,7 @@ final class PrivacyEraser
             return null;
         }
 
-        Validator::make(['reason' => $reason], ['reason' => ['required', 'string', 'max:500', new PlainText()]])->validate();
+        Validator::make(['reason' => $reason], ['reason' => ['required', 'string', 'max:'.StaffText::LONG_REASON_MAX, new PlainText()]])->validate();
 
         return $reason;
     }

@@ -41,9 +41,9 @@ final class HookReturnGuards
     {
         $hooks->guardFilter('catalog.product.base_sku', self::text(required: true));
         $hooks->guardFilter('catalog.variation.sku', self::text(required: true));
-        $hooks->guardFilter('catalog.variation.barcode', self::text(required: false));
+        $hooks->guardFilter('catalog.variation.barcode', self::barcode());
         $hooks->guardFilter('catalog.product.slug', self::slug());
-        $hooks->guardFilter('privacy.export.sections', self::exportSections(...));
+        $hooks->guardFilter('privacy.export.sections', self::exportSections(...), self::keepNewSections(...));
         $hooks->guardFilter('media.usages', self::mediaProviders(...));
         $hooks->guardFilter('storefront.checkout.express', self::viewNames(...));
     }
@@ -72,6 +72,14 @@ final class HookReturnGuards
         };
     }
 
+    /** VAL-4b: a barcode, or «none» as null or the empty string */
+    private static function barcode(): Closure
+    {
+        $text = self::text(required: false);
+
+        return static fn (mixed $returned, mixed $before): ?string => $returned === null ? null : $text($returned, $before);
+    }
+
     private static function slug(): Closure
     {
         return static function (mixed $returned): ?string {
@@ -98,13 +106,33 @@ final class HookReturnGuards
                 return 'section_removed';
             }
 
-            $section = $returned[$name];
-            if (! is_array($section) || ! isset($section['title'], $section['data']) || ! is_string($section['title']) || ! is_array($section['data'])) {
+            if (! self::isSection($returned[$name])) {
                 return 'bad_section';
             }
         }
 
         return null;
+    }
+
+    /** VAL-4b: what stands after a refused return: every section from before the listener, untouched, plus the listener's NEW sections that have a section's shape */
+    private static function keepNewSections(mixed $returned, mixed $before): mixed
+    {
+        if (! is_array($returned) || ! is_array($before)) {
+            return $before;
+        }
+
+        foreach ($returned as $name => $section) {
+            if (! array_key_exists($name, $before) && self::isSection($section)) {
+                $before[$name] = $section;
+            }
+        }
+
+        return $before;
+    }
+
+    private static function isSection(mixed $section): bool
+    {
+        return is_array($section) && isset($section['title'], $section['data']) && is_string($section['title']) && is_array($section['data']);
     }
 
     /**

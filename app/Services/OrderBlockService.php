@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\OrderBlockType;
 use App\Models\OrderBlockModel;
+use App\Rules\StaffText;
 use App\Support\Database\RepeatableRead;
 use Carbon\CarbonInterface;
 use EasyCo\Order\IdentityKeys;
@@ -222,6 +223,9 @@ final class OrderBlockService
     {
         $reason = $reason === null ? null : trim($reason);
 
-        return $reason === null || $reason === '' ? null : mb_substr($reason, 0, 500);
+        // VAL-4b: refused, no longer cut off
+        StaffText::line($reason, StaffText::LONG_REASON_MAX, 'reason');
+
+        return $reason === null || $reason === '' ? null : $reason;
     }
 }

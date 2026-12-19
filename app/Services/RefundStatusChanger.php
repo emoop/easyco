@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\OrderEventType;
+use App\Rules\StaffText;
 use App\Services\Exceptions\OperationKeyReusedException;
 use App\Services\Exceptions\RefundTransitionRefusedException;
 use DateTimeImmutable;
@@ -90,6 +91,10 @@ final class RefundStatusChanger
      */
     public function markPaidOut(string $refundId, DateTimeImmutable $paidOutAt, ?string $reference, ?string $note, DateTimeImmutable $occurredAt, ?string $operationKey = null): OrderReturnResult
     {
+        // VAL-4b
+        StaffText::line($reference, StaffText::REASON_MAX, 'reference');
+        StaffText::note($note);
+
         $hash = $operationKey !== null ? RefundOperationFingerprint::forPayout($refundId, $paidOutAt, $reference, $note) : null;
 
         return $this->run($refundId, $operationKey, $hash, function (PaymentRefund $refund, Order $order) use ($paidOutAt, $reference, $note, $occurredAt, $operationKey, $hash): OrderEventModel {
@@ -126,6 +131,8 @@ final class RefundStatusChanger
      */
     public function cancelOwed(string $refundId, string $reason, DateTimeImmutable $occurredAt, ?string $operationKey = null): OrderReturnResult
     {
+        StaffText::reason($reason); // VAL-4b
+
         $hash = $operationKey !== null ? RefundOperationFingerprint::forCancellation($refundId, $reason) : null;
 
         return $this->run($refundId, $operationKey, $hash, function (PaymentRefund $refund, Order $order) use ($reason, $occurredAt, $operationKey, $hash): OrderEventModel {

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\OrderEventType;
+use App\Rules\StaffText;
 use DateTimeImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -43,6 +44,8 @@ final class OrderNoteRecorder
      */
     public function record(string $orderId, string $note, DateTimeImmutable $occurredAt): void
     {
+        StaffText::note($note); // VAL-4b
+
         DB::transaction(function () use ($orderId, $note, $occurredAt): void {
             $this->events->record(
                 orderId: $orderId,

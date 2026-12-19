@@ -7,7 +7,9 @@ use App\Filament\NavigationGroup;
 use App\Filament\Resources\OrderResource\Pages\ListOrders;
 use App\Filament\Resources\OrderResource\Pages\ViewOrder;
 use App\Rules\KnownCountryCode;
+use App\Rules\PlainMultilineText;
 use App\Rules\PlainText;
+use App\Rules\StaffText;
 use App\Rules\ValidPhone;
 use App\Filament\Resources\OrderResource\PaymentReceiptDialog;
 use App\Filament\Resources\OrderResource\RefundDialog;
@@ -1698,7 +1700,7 @@ class OrderResource extends Resource
             ->modalHeading(fn (OrderModel $record): string => __('orders.actions.confirm_heading', ['id' => $record->id]))
             ->modalDescription(fn (OrderModel $record): string => __('orders.actions.confirm_description', ['id' => $record->id]))
             ->schema(HelpLink::append([
-                Textarea::make('note')->label(__('orders.actions.note_label')),
+                Textarea::make('note')->label(__('orders.actions.note_label'))->maxLength(StaffText::NOTE_MAX)->rule(new PlainMultilineText),
             ], 'confirm'))
             ->visible(fn (OrderModel $record): bool => static::staffHasPermission(Permission::ORDER_MANAGE)
                 && OrderStatus::from($record->status)->canTransitionTo(OrderStatus::CONFIRMED))
@@ -1724,7 +1726,7 @@ class OrderResource extends Resource
             ->modalHeading(fn (OrderModel $record): string => __('orders.actions.ship_heading', ['id' => $record->id]))
             ->modalDescription(fn (OrderModel $record): string => __('orders.actions.ship_description', ['id' => $record->id]))
             ->schema(HelpLink::append([
-                Textarea::make('note')->label(__('orders.actions.note_label')),
+                Textarea::make('note')->label(__('orders.actions.note_label'))->maxLength(StaffText::NOTE_MAX)->rule(new PlainMultilineText),
             ], 'ship'))
             // D3: no ADDITIONAL gate on isSettled() here — every confirmed
             // order offers Ship, regardless of R9's own guard.
@@ -1803,7 +1805,7 @@ class OrderResource extends Resource
             ->modalHeading(fn (OrderModel $record): string => __('orders.actions.deliver_heading', ['id' => $record->id]))
             ->modalDescription(fn (OrderModel $record): string => __('orders.actions.deliver_description', ['id' => $record->id]))
             ->schema(HelpLink::append([
-                Textarea::make('note')->label(__('orders.actions.note_label')),
+                Textarea::make('note')->label(__('orders.actions.note_label'))->maxLength(StaffText::NOTE_MAX)->rule(new PlainMultilineText),
             ], 'deliver'))
             ->visible(fn (OrderModel $record): bool => static::staffHasPermission(Permission::ORDER_MANAGE)
                 && OrderStatus::from($record->status)->canTransitionTo(OrderStatus::DELIVERED))
@@ -2516,7 +2518,7 @@ class OrderResource extends Resource
                         ->color('warning')
                         ->visible(static fn (Get $get): bool => static::keptCodeRemovalNotice($get, $record) !== null),
                 ]),
-            Textarea::make('reason')->label(__('orders.actions.reason_label')),
+            Textarea::make('reason')->label(__('orders.actions.reason_label'))->maxLength(StaffText::REASON_MAX)->rule(new PlainMultilineText),
         ];
     }
 
@@ -2555,7 +2557,7 @@ class OrderResource extends Resource
             ->modalHeading(fn (OrderModel $record): string => __('orders.actions.add_note_heading', ['id' => $record->id]))
             ->modalDescription(fn (OrderModel $record): string => __('orders.actions.add_note_description', ['id' => $record->id]))
             ->schema(HelpLink::append([
-                Textarea::make('note')->label(__('orders.actions.note_field_label'))->required(),
+                Textarea::make('note')->label(__('orders.actions.note_field_label'))->required()->maxLength(StaffText::NOTE_MAX)->rule(new PlainMultilineText),
             ], 'add_note'))
             ->visible(fn (): bool => static::staffHasPermission(Permission::ORDER_MANAGE))
             ->action(function (array $data, OrderModel $record, $livewire): void {
@@ -2774,10 +2776,13 @@ class OrderResource extends Resource
                 TextInput::make('reference')
                     ->label(__('orders.refunds.mark_paid_out.reference'))
                     ->required($channel === RefundChannel::BANK->value)
-                    ->maxLength(255),
+                    ->maxLength(StaffText::REASON_MAX)
+                    ->rule(new PlainText),
                 Textarea::make('note')
                     ->label(__('orders.refunds.mark_paid_out.note'))
-                    ->rows(2),
+                    ->rows(2)
+                    ->maxLength(StaffText::NOTE_MAX)
+                    ->rule(new PlainMultilineText),
                 // One key per opening of the dialog: a double submit is one payout (§7.2.3).
                 Hidden::make('operation_key')->default(fn (): string => (string) Str::uuid()),
             ], 'mark_refund_paid_out'))
@@ -2815,7 +2820,9 @@ class OrderResource extends Resource
                 Textarea::make('reason')
                     ->label(__('orders.refunds.cancel.reason'))
                     ->required()
-                    ->rows(2),
+                    ->rows(2)
+                    ->maxLength(StaffText::REASON_MAX)
+                    ->rule(new PlainMultilineText),
                 Hidden::make('operation_key')->default(fn (): string => (string) Str::uuid()),
             ], 'cancel_refund'))
             // SEC-4b: cancelling ALSO needs refund_cancel, the very permission RefundStatusChanger::cancelOwed() checks itself.
@@ -2921,7 +2928,7 @@ class OrderResource extends Resource
             $blocks[] = RefundDialog::announcedDayField();
         }
 
-        $blocks[] = Textarea::make('reason')->label(__('orders.actions.reason_label'))->maxLength(RefundDialog::TEXT_MAX_LENGTH);
+        $blocks[] = Textarea::make('reason')->label(__('orders.actions.reason_label'))->maxLength(StaffText::REASON_MAX)->rule(new PlainMultilineText);
 
         // ONE KEY PER OPENING OF THE DIALOG (shipping-domain-design.md §7.2.3): generated
         // when the form is filled, submitted with it, so a double click or a retry of
