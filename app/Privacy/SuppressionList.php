@@ -3,6 +3,7 @@
 namespace App\Privacy;
 
 use App\Privacy\Persistence\PrivacySuppressionModel;
+use App\Rules\StaffText;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -98,8 +99,8 @@ final class SuppressionList
     {
         $reason = trim($reason);
 
-        if ($reason === '' || mb_strlen($reason) > 500 || preg_match('/[\p{Cc}\p{Cf}]/u', $reason) === 1) {
-            throw new InvalidArgumentException('Lifting a suppression needs a plain-text reason of at most 500 characters.');
+        if ($reason === '' || mb_strlen($reason) > StaffText::LONG_REASON_MAX || preg_match('/[\p{Cc}\p{Cf}]/u', $reason) === 1) {
+            throw new InvalidArgumentException('Lifting a suppression needs a plain-text reason of at most '.StaffText::LONG_REASON_MAX.' characters.');
         }
 
         $hash = $this->hash->email($email);

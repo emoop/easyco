@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\OrderEventType;
+use App\Rules\StaffText;
 use App\Services\Exceptions\MoneyOnlyRefundRefusedException;
 use App\Services\Exceptions\OperationKeyReusedException;
 use DateTimeImmutable;
@@ -65,6 +66,8 @@ final class MoneyOnlyRefunder
         if (trim($orderId) === '') {
             throw new InvalidArgumentException('MoneyOnlyRefunder: orderId must not be empty.');
         }
+
+        StaffText::reason($request->reason); // VAL-4b
 
         if (trim($request->reason) === '') {
             throw new MoneyOnlyRefundRefusedException(MoneyOnlyRefundRefusedException::REASON_REQUIRED);

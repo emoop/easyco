@@ -97,6 +97,7 @@ final class HookReturnGuardsTest extends TestCase
         return [
             'barcode, a good one' => ['catalog.variation.barcode', '5901234123457', true],
             'barcode, none' => ['catalog.variation.barcode', '', true],
+            'barcode, none as null' => ['catalog.variation.barcode', null, true],
             'barcode, not a string' => ['catalog.variation.barcode', 5901234123457, false],
             'barcode, an array' => ['catalog.variation.barcode', ['x'], false],
             'barcode, too long' => ['catalog.variation.barcode', str_repeat('1', 256), false],
@@ -183,6 +184,33 @@ final class HookReturnGuardsTest extends TestCase
         $this->assertSame('section_removed', $this->log[0][1]['reason']);
     }
 
+    public function test_a_refused_export_return_keeps_the_core_sections_and_the_listeners_good_new_ones(): void
+    {
+        $extra = ['title' => 'Extra', 'data' => ['x' => 'y']];
+        $this->hooks->addFilter('privacy.export.sections', static function (array $s) use ($extra): array {
+            unset($s['account']);
+            $s['lists'] = ['title' => 'Lists', 'data' => ['overwritten in a refused return']];
+
+            return $s + ['extra' => $extra, 'broken' => 'x', 'half' => ['title' => 'Half']];
+        }, 10);
+        // the next listener works on what was kept
+        $this->hooks->addFilter('privacy.export.sections', static fn (array $s): array => $s + ['later' => $extra], 20);
+
+        $result = $this->hooks->applyFilters('privacy.export.sections', $this->sections(), 'a@b.c');
+
+        $this->assertSame($this->sections() + ['extra' => $extra, 'later' => $extra], $result, 'the built-in sections are as they were; only well-shaped new ones were taken');
+        $this->assertCount(1, $this->log);
+        $this->assertSame('section_removed', $this->log[0][1]['reason']);
+    }
+
+    public function test_an_empty_export_return_never_leaves_less_than_the_core_sections(): void
+    {
+        $this->hooks->addFilter('privacy.export.sections', static fn (): array => []);
+
+        $this->assertSame($this->sections(), $this->hooks->applyFilters('privacy.export.sections', $this->sections(), 'a@b.c'));
+        $this->assertSame('privacy.export.sections', $this->log[0][1]['hook']);
+    }
+
     public function test_an_export_return_that_breaks_a_built_in_section_is_refused_whole(): void
     {
         foreach ([null, 'text', ['account' => ['title' => 'A', 'data' => []], 'lists' => 'x'], ['account' => ['title' => 'A'], 'lists' => ['title' => 'L', 'data' => []]]] as $bad) {
@@ -229,6 +257,11 @@ final class HookReturnGuardsTest extends TestCase
         HookReturnGuards::register($hooks);
         $hooks->addFilter('media.usages', static fn (array $p): array => [], 10);
         $this->assertSame([$builtIn], $hooks->applyFilters('media.usages', [$builtIn]), 'a file is swept when no provider uses it: dropping a provider would let a used file go');
+
+        // replacing a built-in provider is removing it, and the refusal is logged
+        $this->hooks->addFilter('media.usages', static fn (array $p): array => [$extra], 20);
+        $this->assertSame([$builtIn, $extra], $this->hooks->applyFilters('media.usages', [$builtIn]));
+        $this->assertSame(['media.usages', 'provider_removed'], [$this->log[0][1]['hook'], $this->log[0][1]['reason']]);
 
         // an entry that is not a provider is the registry's to skip and log (MediaUsageRegistryTest), not a reason to refuse the list
         $hooks = new HookRegistry(new NullLogger);

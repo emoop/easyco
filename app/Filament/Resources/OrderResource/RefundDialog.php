@@ -2,6 +2,8 @@
 
 namespace App\Filament\Resources\OrderResource;
 
+use App\Rules\PlainMultilineText;
+use App\Rules\StaffText;
 use App\Services\MoneyInput;
 use App\Services\OrderAdminSaleLineView;
 use App\Services\OrderReturnFactsReader;
@@ -55,7 +57,7 @@ final class RefundDialog
      * `payment_refunds.reason` and `.deduction_reason` are varchar(255), and a longer text would be a database
      * error (a 500) when the refund is written. Widening those columns is a migration, not part of this pass.
      */
-    public const TEXT_MAX_LENGTH = 255;
+    public const TEXT_MAX_LENGTH = StaffText::REASON_MAX;
 
     // ---- the components ------------------------------------------------------------------------
 
@@ -213,7 +215,8 @@ final class RefundDialog
         $components[] = Textarea::make('deduction_reason')
             ->label(__('orders.refund_dialog.deduction_reason_label'))
             ->rows(2)
-            ->maxLength(self::TEXT_MAX_LENGTH)
+            ->maxLength(StaffText::REASON_MAX)
+            ->rule(new PlainMultilineText)
             ->visible(fn (Get $get): bool => self::isPositive($get('deduction'), $currency))
             ->required(fn (Get $get): bool => self::isPositive($get('deduction'), $currency));
 
@@ -426,7 +429,8 @@ final class RefundDialog
             Textarea::make('reason')
                 ->label(__('orders.money_only.reason'))
                 ->rows(2)
-                ->maxLength(self::TEXT_MAX_LENGTH)
+                ->maxLength(StaffText::REASON_MAX)
+                ->rule(new PlainMultilineText)
                 ->required(),
             Select::make('channel')
                 ->label(__('orders.refund_dialog.channel_label'))

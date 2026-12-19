@@ -8,6 +8,7 @@ use App\Enums\OrderEventType;
 use App\Hooks\AfterCommit;
 use App\Hooks\HookEventContext;
 use App\Orders\OrderDeliveryBalance;
+use App\Rules\StaffText;
 use App\Services\Exceptions\PaymentReceiptUnreconciledException;
 use App\Services\Exceptions\ShippingQuoteRefusedException;
 use App\Services\Exceptions\StaleOrderEditException;
@@ -60,7 +61,7 @@ use InvalidArgumentException;
  */
 final class OrderDeliveryChanger
 {
-    public const REASON_MAX_LENGTH = 255;
+    public const REASON_MAX_LENGTH = StaffText::REASON_MAX;
 
     public function __construct(
         private readonly OrderRepository $orders,
@@ -263,6 +264,8 @@ final class OrderDeliveryChanger
      */
     public function change(string $orderId, int $expectedRevision, int $expectedShippingMinor, DeliveryChangeRequest $request, DateTimeImmutable $occurredAt, bool $mayOverridePrice = false): void
     {
+        StaffText::note($request->note); // VAL-4b
+
         if (! in_array($request->kind, DeliveryChangeRequest::KINDS, true)) {
             throw new InvalidArgumentException('OrderDeliveryChanger: unknown delivery kind.');
         }

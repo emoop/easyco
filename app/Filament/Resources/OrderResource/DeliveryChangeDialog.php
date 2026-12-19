@@ -9,7 +9,9 @@ use App\Filament\Resources\OrderResource;
 use App\Filament\Support\HelpLink;
 use App\Orders\OrderDeliveryBalance;
 use App\Rules\KnownCountryCode;
+use App\Rules\PlainMultilineText;
 use App\Rules\PlainText;
+use App\Rules\StaffText;
 use App\Rules\ValidPhone;
 use App\Rules\ValidPostalCode;
 use App\Services\DeliveryChange\DeliveryChangeRefusedException;
@@ -506,7 +508,7 @@ final class DeliveryChangeDialog
                     ->maxLength(OrderDeliveryChanger::REASON_MAX_LENGTH)
                     ->rule(new PlainText)
                     ->visible($overriding),
-                Textarea::make('note')->label(__('orders.delivery_change.fields.note'))->rows(2)->maxLength(500)->columnSpanFull(),
+                Textarea::make('note')->label(__('orders.delivery_change.fields.note'))->rows(2)->maxLength(StaffText::NOTE_MAX)->rule(new PlainMultilineText)->columnSpanFull(),
                 Text::make(fn (Get $get): HtmlString => self::preview($get, $order, $manualNow))->columnSpanFull(),
             ]),
         ];
