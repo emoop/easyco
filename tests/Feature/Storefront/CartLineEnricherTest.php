@@ -39,7 +39,7 @@ class CartLineEnricherTest extends TestCase
 
     // ---- product_url ------------------------------------------------------------------------------------------
 
-    public function test_the_url_is_present_for_a_visible_product_and_null_for_hidden_draft_archived_and_deleted(): void
+    public function test_the_url_is_present_for_a_visible_and_a_hidden_product_and_null_for_draft_archived_and_deleted(): void
     {
         $this->makeProduct(1, ['slug' => 'shown', 'price' => '10.00']);
         $this->makeProduct(2, ['slug' => 'hidden', 'visibility' => 'hidden', 'price' => '10.00']);
@@ -50,7 +50,8 @@ class CartLineEnricherTest extends TestCase
         $result = $this->enrich('101', '201', '301', '401', '501');
 
         $this->assertSame('/product/shown', $result['101']['product_url']);
-        foreach (['201', '301', '401', '501'] as $id) {
+        $this->assertSame('/product/hidden', $result['201']['product_url'], 'VAL-4a.3: its page opens by the link');
+        foreach (['301', '401', '501'] as $id) {
             $this->assertNull($result[$id]['product_url'], "variation {$id}");
         }
     }
@@ -145,9 +146,9 @@ class CartLineEnricherTest extends TestCase
         $this->assertSame('A photo', $result['201']['image']['alt']);
     }
 
-    public function test_a_hidden_products_line_keeps_its_image_but_has_no_url(): void
+    public function test_an_archived_products_line_keeps_its_image_but_has_no_url(): void
     {
-        $this->makeProduct(1, ['slug' => 'gone', 'visibility' => 'hidden', 'price' => '10.00']);
+        $this->makeProduct(1, ['slug' => 'gone', 'status' => 'archived', 'price' => '10.00']);
         $this->makeImage(10, 1);
 
         $result = $this->enrich('101');
@@ -242,13 +243,17 @@ class CartLineEnricherTest extends TestCase
         );
     }
 
-    public function test_a_line_whose_product_was_hidden_after_it_was_added_has_a_null_url(): void
+    public function test_a_line_whose_product_was_hidden_after_it_was_added_keeps_its_url_and_an_archived_one_loses_it(): void
     {
         $this->makeProduct(1, ['slug' => 'later-hidden', 'price' => '10.00', 'stock' => 9]);
         $this->addLine('101')->assertStatus(201);
         $this->assertSame('/product/later-hidden', $this->getJson('/api/cart')->json('lines.0.product_url'));
 
         DB::table('catalog_products')->where('id', 1)->update(['catalog_visibility' => 'hidden']);
+
+        $this->assertSame('/product/later-hidden', $this->getJson('/api/cart')->assertOk()->json('lines.0.product_url'));
+
+        DB::table('catalog_products')->where('id', 1)->update(['status' => 'archived']);
 
         $this->assertNull($this->getJson('/api/cart')->assertOk()->json('lines.0.product_url'));
     }

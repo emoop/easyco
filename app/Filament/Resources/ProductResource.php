@@ -2286,7 +2286,8 @@ class ProductResource extends Resource
     /**
      * «Виж в магазина» (ML-3 §4): an icon button beside the page title of EditProduct, EditVariableProduct and ViewProduct that opens the product's storefront page in a NEW tab. ONE factory,
      * three mounts, so the pages cannot drift. It reads the SAVED record (`$record`, never the form's unsaved state), so after «Запази» the header answers for what is stored. Enabled only when
-     * StorefrontVisibility::isProductVisible() says a customer can see the product; otherwise it is disabled and the tooltip says why (draft, archived, hidden from the catalogue). Stock is
+     * StorefrontVisibility::isProductReachable() says the page opens; otherwise it is disabled and the tooltip says why (draft, archived). A HIDDEN product's page opens by its link (VAL-4a.3):
+     * the button stays enabled and its tooltip, like the page's subheading (hiddenLinkHint()), says the product is not shown in the store. Stock is
      * deliberately NOT a reason: "in stock" is a fact about a shown product, never part of visibility (StorefrontVisibility's own docblock). Nothing in the storefront changes.
      */
     public static function viewInStoreAction(): Action
@@ -2296,7 +2297,8 @@ class ProductResource extends Resource
             ->icon('heroicon-o-arrow-top-right-on-square')
             ->iconButton()
             ->color('gray')
-            ->tooltip(fn (ProductModel $record): string => static::storeVisibilityReason(static::savedProduct($record)) ?? __('products.view_in_store.label'))
+            ->tooltip(fn (ProductModel $record): string => static::storeVisibilityReason($saved = static::savedProduct($record))
+                ?? (static::isHiddenButReachable($saved) ? __('products.view_in_store.hidden_link') : __('products.view_in_store.label')))
             ->extraAttributes(['aria-label' => __('products.view_in_store.label'), 'rel' => 'noopener'])
             ->disabled(fn (ProductModel $record): bool => static::storeVisibilityReason(static::savedProduct($record)) !== null)
             ->url(fn (ProductModel $record): ?string => static::storeVisibilityReason($saved = static::savedProduct($record)) === null ? route('storefront.product', ['slug' => $saved->slug]) : null, shouldOpenInNewTab: true);
@@ -2308,17 +2310,37 @@ class ProductResource extends Resource
         return ProductModel::query()->withTrashed()->find($record->getKey()) ?? $record;
     }
 
-    /** Why the storefront does not show this (saved) product, as a sentence; null when it is shown. */
+    /** VAL-4a.3: a saved HIDDEN product whose page opens by its link: the hint and the link, for the subheading of the edit pages; null for every other product. */
+    public static function hiddenLinkHint(ProductModel $record): ?\Illuminate\Support\HtmlString
+    {
+        $saved = static::savedProduct($record);
+
+        if (! static::isHiddenButReachable($saved)) {
+            return null;
+        }
+
+        $url = e(route('storefront.product', ['slug' => $saved->slug]));
+
+        return new \Illuminate\Support\HtmlString(e(__('products.view_in_store.hidden_link')).' · <a href="'.$url.'" target="_blank" rel="noopener" style="text-decoration: underline; word-break: break-all;">'.$url.'</a>');
+    }
+
+    private static function isHiddenButReachable(ProductModel $product): bool
+    {
+        $visibility = app(\App\Storefront\Visibility\StorefrontVisibility::class);
+
+        return $visibility->isProductReachable($product) && ! $visibility->isProductListed($product);
+    }
+
+    /** Why this (saved) product's storefront page does not open, as a sentence; null when it opens. */
     public static function storeVisibilityReason(ProductModel $record): ?string
     {
-        if (app(\App\Storefront\Visibility\StorefrontVisibility::class)->isProductVisible($record)) {
+        if (app(\App\Storefront\Visibility\StorefrontVisibility::class)->isProductReachable($record)) {
             return null;
         }
 
         $why = match (true) {
             $record->status === ProductStatus::DRAFT->value => __('products.view_in_store.draft'),
             $record->status === ProductStatus::ARCHIVED->value => __('products.view_in_store.archived'),
-            $record->catalog_visibility !== CatalogVisibility::VISIBLE->value => __('products.view_in_store.hidden'),
             default => null,
         };
 

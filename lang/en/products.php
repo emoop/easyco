@@ -397,7 +397,7 @@ return [
         'not_shown' => 'The product is not shown in the store',
         'draft' => 'draft',
         'archived' => 'archived',
-        'hidden' => 'hidden from the catalogue',
+        'hidden_link' => 'Not shown in the catalogue',
     ],
 
 ];

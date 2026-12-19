@@ -130,7 +130,7 @@ class StorefrontHttpSecurityTest extends TestCase
         $body = $reference->getContent();
 
         $urls = [
-            '/product/hidden', '/product/draft', '/product/archived', '/product/deleted',
+            '/product/draft', '/product/archived', '/product/deleted',
             '/product/a%20b', '/product/%00', '/product/a%2Fb', '/product/..', '/product/'.str_repeat('a', 5000),
             '/product-category/missing', '/product-category/empty', '/product-category/hidden-only', '/product-category/a/b/c/d/e/f/g/h/i',
             '/product-category/clothing?page=0', '/product-category/clothing?page=abc', '/product-category/clothing?page=2',

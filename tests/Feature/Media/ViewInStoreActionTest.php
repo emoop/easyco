@@ -90,7 +90,6 @@ class ViewInStoreActionTest extends TestCase
         $cases = [
             ['draft', 'visible', 'чернова'],
             ['archived', 'visible', 'архивиран'],
-            ['active', 'hidden', 'скрит от каталога'],
         ];
 
         foreach ($cases as $i => [$status, $visibility, $reason]) {
@@ -106,6 +105,26 @@ class ViewInStoreActionTest extends TestCase
                 $this->assertStringNotContainsString('href="'.$this->url($product).'"', $html, 'no link while it is not shown');
             }
         }
+    }
+
+    public function test_a_hidden_products_page_opens_by_its_link_and_the_admin_says_it_is_hidden(): void
+    {
+        $product = $this->product('active', 'hidden', 'hidden-one');
+        $hint = 'Не се показва в каталога';
+
+        foreach ([EditProduct::class, ViewProduct::class] as $page) {
+            $component = Livewire::test($page, ['record' => $product->id])
+                ->assertActionEnabled('view_in_store')
+                ->assertActionHasUrl('view_in_store', $this->url($product));
+
+            $this->assertStringContainsString('href="'.$this->url($product).'"', $component->html());
+        }
+
+        // the edit page says it under its title, with the link right after
+        $this->assertStringContainsString($hint.' · <a href="'.$this->url($product).'"', Livewire::test(EditProduct::class, ['record' => $product->id])->html());
+
+        // a listed product has no hint
+        $this->assertStringNotContainsString($hint, Livewire::test(EditProduct::class, ['record' => $this->product()->id])->html());
     }
 
     public function test_a_soft_deleted_product_is_not_shown(): void
