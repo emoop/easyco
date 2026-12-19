@@ -8,7 +8,8 @@ use App\Services\Exceptions\OrderAddLineRefusedException;
 use App\Services\UnpricedLines;
 use App\Services\OrderAddLinePricer;
 use App\Services\ProductStatusChanger;
-use App\Services\PurchasableVariations;
+use App\Services\SellabilityMode;
+use App\Services\SellabilityPolicy;
 use DateTimeImmutable;
 use EasyCo\Cart\Cart;
 use EasyCo\Cart\CartLine;
@@ -38,7 +39,7 @@ use Tests\TestCase;
 
 /**
  * SEC-2 (independent review finding 2): only a product that is ON SALE can be put
- * in the cart and bought. "On sale" is ONE rule (App\Services\PurchasableVariations):
+ * in the cart and bought. "On sale" is ONE rule (App\Services\SellabilityPolicy):
  * the product is ACTIVE and not deleted, and its variation is effectively purchasable
  * (status ACTIVE, is_purchasable, not deleted). A HIDDEN product (catalog_visibility)
  * stays sellable: hidden from the catalog, sold by a direct link / phone order.
@@ -286,7 +287,7 @@ final class PurchasableProductTest extends TestCase
 
     public function test_the_order_editor_add_uses_the_same_rule(): void
     {
-        $rule = app(PurchasableVariations::class);
+        $rule = app(SellabilityPolicy::class);
         $pricer = app(OrderAddLinePricer::class);
 
         $active = $this->product();
@@ -298,7 +299,8 @@ final class PurchasableProductTest extends TestCase
         VariationModel::query()->whereKey($notPurchasable['variation'])->update(['is_purchasable' => false]);
 
         foreach ([$active, $hidden, $draft, $archived, $notPurchasable] as $item) {
-            $sellable = $rule->isPurchasable($item['variation']);
+            $sellable = $rule->allows($item['variation'], SellabilityMode::CART);
+            $this->assertSame($sellable, $rule->allows($item['variation'], SellabilityMode::ADMIN), "the two modes agree for variation {$item['variation']}");
 
             try {
                 $pricer->pricedChange($item['variation'], 1, 'EUR');
@@ -313,10 +315,10 @@ final class PurchasableProductTest extends TestCase
             $this->assertSame($sellable, $cartAccepts, "cart follows the rule for variation {$item['variation']}");
         }
 
-        $this->assertTrue($rule->isPurchasable($active['variation']));
-        $this->assertTrue($rule->isPurchasable($hidden['variation']));
-        $this->assertFalse($rule->isPurchasable($draft['variation']));
-        $this->assertFalse($rule->isPurchasable($archived['variation']));
-        $this->assertFalse($rule->isPurchasable($notPurchasable['variation']));
+        $this->assertTrue($rule->allows($active['variation'], SellabilityMode::CART));
+        $this->assertTrue($rule->allows($hidden['variation'], SellabilityMode::CART));
+        $this->assertFalse($rule->allows($draft['variation'], SellabilityMode::CART));
+        $this->assertFalse($rule->allows($archived['variation'], SellabilityMode::CART));
+        $this->assertFalse($rule->allows($notPurchasable['variation'], SellabilityMode::CART));
     }
 }

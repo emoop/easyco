@@ -31,7 +31,7 @@ use EasyCo\Promotions\Contracts\PromotionScopeRepository;
  * invalid promotion (that is a result the caller decides on) and throws for an
  * unpriced line only when the caller asks for UnpricedLines::REFUSE.
  *
- * SEC-2 — A LINE THAT CAN NO LONGER BE BOUGHT (PurchasableVariations: the product
+ * SEC-2 — A LINE THAT CAN NO LONGER BE BOUGHT (SellabilityPolicy: the product
  * archived or made draft, the variation retired or not purchasable, either deleted)
  * is judged BEFORE its price, with the same two modes: SKIP leaves it out of the
  * subtotal and the promotion exactly like an unpriced line (null in lineResults(),
@@ -53,7 +53,7 @@ class CartPricing
         private readonly PromotionValidator $promotionValidator,
         private readonly PromotionDiscountCalculator $promotionDiscountCalculator,
         private readonly PromotionUsageContextAssembler $usageContextAssembler,
-        private readonly PurchasableVariations $purchasable,
+        private readonly SellabilityPolicy $sellability,
     ) {
     }
 
@@ -81,10 +81,10 @@ class CartPricing
         $unpricedVariationIds = [];
 
         // SEC-2: ONE read for the whole cart, the same rule every selling path uses.
-        $unpurchasable = array_flip($this->purchasable->unpurchasableAmong(array_map(
+        $unpurchasable = array_flip($this->sellability->refusedAmong(array_map(
             static fn ($line): string => $line->variationId(),
             $cart->lines(),
-        )));
+        ), SellabilityMode::CART));
 
         // P5: every line is priced in ONE grouped read (CheckoutLinePricer::priceLines()), never one read per line
         $batch = $this->linePricer->priceLines(array_map(

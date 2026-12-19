@@ -236,6 +236,69 @@ final class ValueDoorScanner
         return $hits;
     }
 
+    /**
+     * SELLABILITY (VAL-4a.2): a decision on the variation's «may be sold» flag past `App\Services\SellabilityPolicy`. A `->is_purchasable` read; a `->isPurchasable()` /
+     * `->isEffectivelyPurchasable()` call; the column's name, bare or qualified (`'is_purchasable'`, `'v.is_purchasable'`), in a string that is not a form key: not an array key or
+     * offset (`$data['is_purchasable']`), not a form component or filter name (`::make(`), not a translation key; `SellabilityPolicy::FLAG_COLUMN` used to query (`->where…(`).
+     *
+     * @return list<array{line: int, what: string}>
+     */
+    public static function sellability(string $source): array
+    {
+        $t = self::tokens($source);
+        $hits = [];
+
+        foreach ($t as $i => $token) {
+            $before = $t[$i - 1]->text ?? '';
+            $after = $t[$i + 1]->text ?? '';
+
+            if ($token->id === T_STRING && in_array($before, ['->', '?->'], true)) {
+                if ($token->text === 'is_purchasable' && $after !== '=') {
+                    $hits[] = ['line' => $token->line, 'what' => '->is_purchasable'];
+                }
+
+                if (in_array($token->text, ['isPurchasable', 'isEffectivelyPurchasable'], true) && $after === '(') {
+                    $hits[] = ['line' => $token->line, 'what' => '->'.$token->text.'()'];
+                }
+            }
+
+            if ($token->id === T_CONSTANT_ENCAPSED_STRING && preg_match('/^.(\w+\.)?is_purchasable.$/', $token->text) === 1) {
+                $isKey = $after === '=>' || ($before === '[' && $after === ']');
+                $isName = $before === '(' && in_array($t[$i - 2]->text ?? '', ['make', '__'], true);
+
+                if (! $isKey && ! $isName) {
+                    $hits[] = ['line' => $token->line, 'what' => 'the flag as a column'];
+                }
+            }
+
+            if ($token->id === T_STRING && $token->text === 'FLAG_COLUMN' && preg_match('/^(or)?where/i', self::calledName($t, $i)) === 1) {
+                $hits[] = ['line' => $token->line, 'what' => 'FLAG_COLUMN in a condition'];
+            }
+        }
+
+        return $hits;
+    }
+
+    /** The name of the call whose argument list holds token `$i`, or '' when it is in none. */
+    private static function calledName(array $t, int $i): string
+    {
+        $depth = 0;
+
+        for ($k = $i - 1; $k >= 0 && $t[$k]->text !== ';'; $k--) {
+            if ($t[$k]->text === ')') {
+                $depth++;
+            } elseif ($t[$k]->text === '(') {
+                if ($depth === 0) {
+                    return $t[$k - 1]->text ?? '';
+                }
+
+                $depth--;
+            }
+        }
+
+        return '';
+    }
+
     /** The text of the one operand that starts at token `$from`: up to the first `;`, `,`, closing bracket or binary operator outside its own brackets. */
     private static function operand(array $t, int $from): string
     {

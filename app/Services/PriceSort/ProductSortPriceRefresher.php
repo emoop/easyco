@@ -3,8 +3,9 @@
 namespace App\Services\PriceSort;
 
 use App\Services\CatalogScopeResolver;
+use App\Services\SellabilityMode;
+use App\Services\SellabilityPolicy;
 use App\Storefront\Reader\AvailablePriceRule;
-use App\Storefront\Visibility\StorefrontVisibility;
 use EasyCo\Catalog\Persistence\Eloquent\VariationModel;
 use EasyCo\Inventory\Persistence\Eloquent\StockLevelModel;
 use EasyCo\Pricing\Contracts\PriceContext;
@@ -34,7 +35,7 @@ final class ProductSortPriceRefresher
     /** Products per chunk (the nightly pass and the "all products" fast path). */
     public const CHUNK = 200;
 
-    public function __construct(private readonly StorefrontVisibility $visibility)
+    public function __construct(private readonly SellabilityPolicy $sellability)
     {
     }
 
@@ -50,7 +51,8 @@ final class ProductSortPriceRefresher
             return 0;
         }
 
-        $shown = $this->visibility->variations(VariationModel::query())
+        // VAL-4a.2: only the variations that count: what the sort price is taken from and what makes a product available
+        $shown = $this->sellability->variations(VariationModel::query(), SellabilityMode::CATALOG)
             ->whereIn('catalog_variations.product_id', $ids)
             ->get(['catalog_variations.id', 'catalog_variations.product_id']);
 
