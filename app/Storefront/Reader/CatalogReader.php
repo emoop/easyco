@@ -3,6 +3,7 @@
 namespace App\Storefront\Reader;
 
 use App\Services\CatalogScopeResolver;
+use App\Services\Quantities;
 use App\Settings\StoreTimezone;
 use App\Storefront\Appearance\StorefrontAppearance;
 use App\Storefront\Badges\BadgeResolver;
@@ -24,7 +25,6 @@ use App\Storefront\ReadModels\ListingScope;
 use App\Storefront\ReadModels\ListingSort;
 use App\Storefront\ReadModels\PriceBlock;
 use App\Storefront\ReadModels\ProductCard;
-use App\Storefront\ProductSummary\PurchaseView;
 use App\Storefront\ReadModels\ProductPage;
 use App\Storefront\ReadModels\VariationView;
 use App\Storefront\Url\StorefrontUrls;
@@ -170,8 +170,8 @@ final class CatalogReader
                 price: $this->productPrice([$id], $quotes, $stock),
                 inStock: ($stock[$id] ?? 0) > 0,
                 purchasable: $variation->status === StorefrontVisibility::VARIATION_STATUS->value && (bool) $variation->is_purchasable,
-                // DRIBNI-3: the same cap as the cart's (PurchaseView::MAX_QUANTITY), not a second 99
-                maxQuantity: min(PurchaseView::MAX_QUANTITY, $stock[$id] ?? 0),
+                // DRIBNI-3: the same cap as the cart's (Quantities::CART_LINE_MAX), not a second 99
+                maxQuantity: min(Quantities::CART_LINE_MAX, $stock[$id] ?? 0),
             );
         }
 

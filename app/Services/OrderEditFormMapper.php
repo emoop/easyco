@@ -189,11 +189,12 @@ final class OrderEditFormMapper
 
         $quantity = self::integerOrNull($submitted['quantity'] ?? null, 'the add-a-product section');
 
-        if ($quantity === null || $quantity < 1) {
+        // VAL-4a: an add takes what a cart line takes (Quantities::CART_LINE_MAX).
+        if ($quantity === null || Quantities::parse($quantity) === null) {
             throw new InvalidArgumentException(
                 'OrderEditFormMapper: the add-a-product section names variation "'.trim($variationId).
                 '" with a quantity of '.var_export($submitted['quantity'] ?? null, true).
-                ' — adding a line takes a whole quantity of at least 1.'
+                ' — adding a line takes a whole quantity from 1 to '.Quantities::CART_LINE_MAX.'.'
             );
         }
 
@@ -217,16 +218,24 @@ final class OrderEditFormMapper
             return null;
         }
 
-        if (is_int($value)) {
+        // an integral float is what a numeric form field's own state cast hands over
+        if (is_float($value) && floor($value) === $value) {
+            $value = (int) $value;
+        }
+
+        // 0 (the line is removed) and a negative number (refused by the caller, in its own words) are not quantities; the rest is read by the ONE factory
+        if (is_int($value) && $value <= 0) {
             return $value;
         }
 
-        if (is_string($value) && preg_match('/^\d+$/', trim($value)) === 1) {
-            return (int) trim($value);
+        if (is_string($value) && preg_match('/^\s*0+\s*$/', $value) === 1) {
+            return 0;
         }
 
-        if (is_float($value) && floor($value) === $value) {
-            return (int) $value;
+        $quantity = Quantities::parse($value, PHP_INT_MAX);
+
+        if ($quantity !== null) {
+            return $quantity->value();
         }
 
         throw new InvalidArgumentException("OrderEditFormMapper: {$label} has a quantity that is not a whole number.");

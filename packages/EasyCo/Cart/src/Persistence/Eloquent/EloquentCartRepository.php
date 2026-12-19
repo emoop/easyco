@@ -22,6 +22,14 @@ use Illuminate\Support\Facades\DB;
  */
 final class EloquentCartRepository implements CartRepository
 {
+    /**
+     * @param ?int $maxLineQuantity VAL-4a: the most one line holds when it is READ (the app passes its cart line cap): a row stored above it by an older version is read as the
+     *   cap, by everything that loads a cart — the cart page, the quote, checkout, the merge — and is written back so at the cart's next save. Null = as stored.
+     */
+    public function __construct(private readonly ?int $maxLineQuantity = null)
+    {
+    }
+
     public function save(Cart $cart): void
     {
         DB::transaction(function () use ($cart): void {
@@ -288,7 +296,7 @@ final class EloquentCartRepository implements CartRepository
             id: (string) $model->id,
             cartId: (string) $model->cart_id,
             variationId: (string) $model->variation_id,
-            quantity: $model->quantity,
+            quantity: $this->maxLineQuantity === null ? $model->quantity : min($model->quantity, $this->maxLineQuantity),
             priceAtAddMinor: $model->price_at_add_minor,
             priceAtAddCurrency: $model->price_at_add_currency,
         );

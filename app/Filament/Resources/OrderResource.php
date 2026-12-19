@@ -23,6 +23,7 @@ use App\Services\Exceptions\PaymentReceiptRefusedException;
 use App\Services\Exceptions\PaymentReceiptUnreconciledException;
 use App\Services\Exceptions\PaymentReconcilePermissionDeniedException;
 use App\Services\Exceptions\TrackingRecordRefusedException;
+use App\Rules\ValidQuantity;
 use App\Services\Exceptions\OrderAddLineRefusedException;
 use App\Services\Exceptions\StaffPermissionDeniedException;
 use App\Services\Exceptions\OrderTransitionRefusedException;
@@ -61,6 +62,7 @@ use App\Services\PanelStaffActor;
 use App\Services\PhoneNumbers;
 use App\Services\PriceDisplayFormatter;
 use App\Services\ProductPriceDisplay;
+use App\Services\Quantities;
 use App\Services\RefundFormContext;
 use App\Services\RefundFormReader;
 use App\Services\RefundPermissionPolicy;
@@ -2194,6 +2196,20 @@ class OrderResource extends Resource
 
                     if ($mergeTarget !== null) {
                         $lineChanges = static::foldAddIntoLine($lineChanges, $mergeTarget, $addRequest['quantity']);
+
+                        // VAL-4a: the add must not take the merged line above the cap (OrderLineEditor refuses it too; said here in words)
+                        foreach ($lineChanges as $change) {
+                            if (($change['change'] ?? null) === 'change_quantity' && $change['originatingLine'] === $mergeTarget
+                                && $change['quantity'] > max($mergeTarget->quantity(), Quantities::CART_LINE_MAX)) {
+                                Notification::make()
+                                    ->title(__('orders.actions.refused_title'))
+                                    ->body(__('validation.max.numeric', ['attribute' => __('orders.actions.edit_add_quantity'), 'max' => Quantities::CART_LINE_MAX]))
+                                    ->danger()
+                                    ->send();
+
+                                return;
+                            }
+                        }
                     }
 
                     // The ask that still has to be PRICED, as a line of its
@@ -2456,6 +2472,9 @@ class OrderResource extends Resource
                         ->numeric()
                         ->integer()
                         ->minValue(1)
+                        // VAL-4a: whole units up to the cart line cap, the same rule every other door takes
+                        ->maxValue(Quantities::CART_LINE_MAX)
+                        ->rule(new ValidQuantity())
                         ->default(1)
                         ->required()
                         // The resolved price can depend on the quantity
@@ -3486,7 +3505,7 @@ class OrderResource extends Resource
             // The row's own answer for this line: an emptied row asked for
             // zero units, a reduced one for the quantity it shows, and a row
             // left alone produced no entry at all (handled below).
-            $rowQuantity = ($change['change'] ?? null) === 'remove' ? 0 : (int) ($change['quantity'] ?? 0);
+            $rowQuantity = ($change['change'] ?? null) === 'remove' ? 0 : ($change['quantity'] ?? 0);
 
             unset($lineChanges[$key]);
         }
@@ -3646,13 +3665,13 @@ class OrderResource extends Resource
             );
         }
 
-        $quantity = $get('add.quantity');
-        $quantity = is_numeric($quantity) ? (int) $quantity : 0;
+        // the preview of an unreadable quantity prices one unit; the field itself says what is wrong
+        $quantity = Quantities::parse($get('add.quantity'))?->value() ?? 1;
 
         try {
             $change = app(OrderAddLinePricer::class)->pricedChange(
                 variationId: $variationId,
-                quantity: max(1, $quantity),
+                quantity: $quantity,
                 currency: $record->currency,
             );
         } catch (PriceNotConfiguredException) {

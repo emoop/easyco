@@ -50,7 +50,7 @@
 | CourierBoxNow / CourierEcont / CourierSpeedy | one courier adapter each | the descriptors and gateways, registered through `CarrierRegistration` | none |
 | Extensibility | hooks (actions and filters) | `HookRegistry`, `Hook` | none |
 | Modules | module manifest, registry, gate, licence, module points | `ModuleRegistry`, `ModuleGate`, `ModulePoints`, `ModuleSettings` | none |
-| Values | shared value objects, pure PHP (VAL-3, VAL-3b): the email address, the phone number and the keys of both, the postal code | `EmailAddress`, `PhoneNumber`, `PhoneKey`, `UnverifiedPhone`, `PostalCode`, `InvalidValue` | none |
+| Values | shared value objects, pure PHP (VAL-3, VAL-3b, VAL-4a): the email address, the phone number and the keys of both, the postal code, the quantity | `EmailAddress`, `PhoneNumber`, `PhoneKey`, `UnverifiedPhone`, `PostalCode`, `Quantity`, `InvalidValue` | none |
 
 The package tables are exactly the tables a migration under `packages/EasyCo/*/database/migrations` creates (62 today; `RawTableWriteTest` derives and counts them).
 
@@ -121,6 +121,7 @@ A door is the one place that changes its state. The last column names the archit
 | Saved addresses (the limit of 20) | `AddressController::store()`: lock on the account's row, count and write in one transaction (SEC-5e) | `tests/Feature/Concurrency/AddressLimitRaceTest.php` |
 | Email address (VAL-3) | `EasyCo\Values\EmailAddress` (trim, `mb_strtolower`, max 254, one validator); the form / API rule is `App\Rules\ValidEmailAddress` | `EmailAddressDoorTest` |
 | Postal code (VAL-3b) | `PostalCodes::parse(raw, country)` builds the one `PostalCode`; the rule is `ValidPostalCode` (address API, checkout and `address_id`, invoice, delivery change dialog and `OrderDeliveryChanger`, pickup sync); `PostcodeNormalizer` is `PostalCode::compact()` | `PostalCodeDoorTest`, `tests/Unit/PostalCodeTest.php` |
+| Quantity (VAL-4a) | `Quantities::parse(raw, max)` builds the one `Quantity` (whole digits, 1 … max) and holds the one cart line cap (`Quantities::CART_LINE_MAX`); the rule is `ValidQuantity`. Cart add and change, the login merge, a cart read from storage (`EloquentCartRepository`), the product page's counter and an add in the order editor (`OrderLineEditor`) use it | `QuantityDoorTest` |
 | Phone number and its key (VAL-3) | `PhoneNumbers::parse(raw, country)` builds the one `PhoneNumber`; `PhoneKeys::for(raw, deliveryCountry)` is the one key (E.164, or `u:` + nine digits for a value that cannot be read); `PhoneKeyReader` is how the Order package asks it; the stored keys are rebuilt by `PhoneKeyRebuild` (the migration `2026_12_18_000001_rekey_phone_identity_keys`, `orders:rebuild-identity-keys`) | `PhoneNumberDoorTest`, `tests/Unit/PhoneKeyFormsTest.php` |
 | Account row writes (SEC-ACC) | `Account` (`changeEmail`, `changePasswordHash`, `verifyEmail`) + `AccountRepository::save()`; the email change and the password change use them | `AccountWriteDoorTest`, `RawTableWriteTest` |
 | Mail | `MailDispatcher` + `SendMailJob`; `AccountMails` + `SendAccountMailJob`; `MailConfigurator`; `MailSetupCheck` | `MailLogSendDoorTest`, `MailProviderDoorTest` |

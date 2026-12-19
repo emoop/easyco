@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Rules\PlainText;
+use App\Rules\ValidQuantity;
 use App\Services\CartFreeShippingHint;
 use App\Services\CartPricing;
 use App\Services\CartPricingResult;
@@ -11,10 +12,11 @@ use App\Services\CatalogScopeResolver;
 use App\Settings\StoreLocale;
 use App\Services\PublicPromotionList;
 use App\Services\PurchasableVariations;
+use App\Services\Quantities;
+use App\Services\StockAdjuster;
 use App\Services\UnpricedLines;
 use App\Services\VariationDisplayReader;
 use App\Storefront\Cart\CartLineEnricher;
-use App\Storefront\ProductSummary\PurchaseView;
 use DateTimeImmutable;
 use EasyCo\Cart\Cart;
 use EasyCo\Cart\CartLine;
@@ -99,10 +101,11 @@ class CartController extends Controller
         // revealed which sequential ids exist. An unknown id and an unsellable one now get the SAME answer below.
         $validated = $request->validate([
             'variation_id' => 'required|integer|min:1',
-            'quantity' => 'required|integer|min:1',
+            'quantity' => $this->quantityRules(),
         ]);
 
         $variationId = (string) $validated['variation_id'];
+        $quantity = $this->quantityOf($validated);
         $variation = $this->purchasable->isPurchasable($variationId) ? $this->variations->findById($variationId) : null;
 
         if ($variation === null) {
@@ -118,7 +121,7 @@ class CartController extends Controller
         try {
             $quote = $this->priceResolver->resolve(new PriceContext(
                 priceableId: $variation->priceableId(),
-                quantity: $validated['quantity'],
+                quantity: $quantity,
                 currency: $currency->code(),
                 productId: $scope['productId'],
                 matchingScopeReferenceIds: $scope['matchingScopeReferenceIds'],
@@ -136,10 +139,10 @@ class CartController extends Controller
             $this->cartLineAdder->addLine(
                 $cart,
                 $variationId,
-                $validated['quantity'],
+                $quantity,
                 $unitPrice->minorValue(),
                 $unitPrice->currency()->code(),
-                PurchaseView::MAX_QUANTITY,
+                Quantities::CART_LINE_MAX,
             );
         } catch (InsufficientStockForCartException $e) {
             return response()->json([
@@ -155,9 +158,7 @@ class CartController extends Controller
 
     public function update(Request $request, string $variationId): JsonResponse
     {
-        $validated = $request->validate([
-            'quantity' => 'required|integer|min:1',
-        ]);
+        $quantity = $this->quantityOf($request->validate(['quantity' => $this->quantityRules()]));
 
         $cart = $this->findCurrentCart($request);
 
@@ -173,18 +174,18 @@ class CartController extends Controller
         }
 
         // DRIBNI-3: the same cap as the add: the stock or the storefront limit (99), whichever is smaller
-        $available = min(PurchaseView::MAX_QUANTITY, $this->stockLevels->findByVariationId($variationId)->quantity());
+        $available = min(Quantities::CART_LINE_MAX, $this->stockLevels->findByVariationId($variationId)->quantity());
 
-        if ($validated['quantity'] > $available) {
+        if ($quantity > $available) {
             return response()->json([
-                'message' => "Cannot set quantity to {$validated['quantity']}: only {$available} available.",
+                'message' => "Cannot set quantity to {$quantity}: only {$available} available.",
                 'variation_id' => $variationId,
-                'requested' => $validated['quantity'],
+                'requested' => $quantity,
                 'available' => $available,
             ], 422);
         }
 
-        $cart->updateLineQuantity($variationId, $validated['quantity']);
+        $cart->updateLineQuantity($variationId, $quantity);
         $this->touchExpiry($cart);
         $this->carts->save($cart);
 
@@ -283,6 +284,23 @@ class CartController extends Controller
         $this->carts->save($cart);
 
         return response()->json($this->serializeCart($cart));
+    }
+
+    /**
+     * VAL-4a: the request's quantity, read by the ONE factory (whole digits only). The boundary refuses only what is not a quantity at all, up to what a stock column can hold: a
+     * number above the line cap or above the stock keeps its own answer below (`requested` / `available`).
+     *
+     * @return list<mixed>
+     */
+    private function quantityRules(): array
+    {
+        return ['required', new ValidQuantity(StockAdjuster::MAX_QUANTITY)];
+    }
+
+    /** @param  array<string, mixed>  $validated */
+    private function quantityOf(array $validated): int
+    {
+        return Quantities::parse($validated['quantity'], StockAdjuster::MAX_QUANTITY)->value();
     }
 
     /** SEC-2: the ONE answer for an unknown variation and one that is not on sale — fixed text, no id echoed; SEC-3: in the store's locale. */
@@ -448,7 +466,7 @@ class CartController extends Controller
                     'attributes' => $displayByVariationId[$line->variationId()]['attributes'],
                     'product_url' => $storefrontByVariationId[$line->variationId()]['product_url'] ?? null,
                     'image' => $storefrontByVariationId[$line->variationId()]['image'] ?? null,
-                    'max_quantity' => max(0, min(PurchaseView::MAX_QUANTITY, $stockByVariationId[$line->variationId()] ?? 0)),
+                    'max_quantity' => max(0, min(Quantities::CART_LINE_MAX, $stockByVariationId[$line->variationId()] ?? 0)),
                 ];
 
                 continue;
@@ -475,7 +493,7 @@ class CartController extends Controller
                 'attributes' => $displayByVariationId[$line->variationId()]['attributes'],
                 'product_url' => $storefrontByVariationId[$line->variationId()]['product_url'] ?? null,
                 'image' => $storefrontByVariationId[$line->variationId()]['image'] ?? null,
-                'max_quantity' => max(0, min(PurchaseView::MAX_QUANTITY, $stockByVariationId[$line->variationId()] ?? 0)),
+                'max_quantity' => max(0, min(Quantities::CART_LINE_MAX, $stockByVariationId[$line->variationId()] ?? 0)),
             ];
         }
 

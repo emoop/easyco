@@ -33,6 +33,9 @@ class AppServiceProvider extends ServiceProvider
             ? new \App\Storefront\Cache\VarnishPurger((string) config('cache_purge.url'), (int) config('cache_purge.timeout', 3))
             : new \App\Storefront\Cache\NullPurger);
 
+        // VAL-4a: a cart read from storage never holds more on a line than the cap (the package knows no number: the app gives it the one it has).
+        $this->app->when(\EasyCo\Cart\Persistence\Eloquent\EloquentCartRepository::class)->needs('$maxLineQuantity')->give(\App\Services\Quantities::CART_LINE_MAX);
+
         // VAL-3: the Order package keys a phone through this reader; the app's one reads numbers with the delivery country.
         $this->app->bind(\EasyCo\Order\Contracts\PhoneKeyReader::class, \App\Services\PhoneKeys::class);
 

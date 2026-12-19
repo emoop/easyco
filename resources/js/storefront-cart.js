@@ -230,7 +230,15 @@ async function refreshCount() {
 // choice sets the select and fires the same `change` the rest of the page listens to; without this script the select is shown and nothing here runs. The script reads ONE data attribute (ids and flags: which value of
 // which group each variation has, whether it can be bought and how many at most) and never trusts the page for anything the cart endpoint decides: its own validation stays the last word.
 
+// the server's cart line cap (App\Services\Quantities::CART_LINE_MAX, VAL-4a); a test keeps the two equal
 var MAX_QUANTITY = 99;
+
+// The whole number a quantity box holds, or null: digits only. «1.5», «1e2» and «-1» are not quantities here and are never cut into one (the server judges again).
+function wholeQuantity(value) {
+    var text = String(value).trim();
+
+    return /^\d+$/.test(text) ? parseInt(text, 10) : null;
+}
 
 function purchaseData(root) {
     try {
@@ -328,10 +336,12 @@ function initAddToCart() {
         return v === null ? MAX_QUANTITY : Math.max(1, Math.min(MAX_QUANTITY, v.q));
     }
 
-    function clampQuantity(value) {
-        var n = parseInt(String(value).replace(/\D/g, ''), 10);
+    var lastQuantity = 1; // the last whole number the box held: what a value that is not one goes back to
 
-        return isNaN(n) || n < 1 ? 1 : Math.min(n, maxQuantity());
+    function clampQuantity(value) {
+        var n = wholeQuantity(value);
+
+        return Math.min(n === null || n < 1 ? lastQuantity : n, maxQuantity());
     }
 
     function syncQuantity() {
@@ -341,8 +351,13 @@ function initAddToCart() {
 
         var current = clampQuantity(qtyInput.value);
 
-        if (qtyInput.value !== '' && String(current) !== qtyInput.value) {
-            qtyInput.value = String(current);
+        // a value that is not a whole number is left while it is being typed (rewriting «1.» would turn a following «5» into «15»); `change` puts it back
+        if (wholeQuantity(qtyInput.value) !== null) {
+            lastQuantity = current;
+
+            if (String(current) !== qtyInput.value) {
+                qtyInput.value = String(current);
+            }
         }
 
         minus.disabled = busy || current <= 1;
@@ -520,12 +535,7 @@ function initAddToCart() {
     }
 
     if (qtyInput) {
-        qtyInput.addEventListener('input', function () {
-            var digits = qtyInput.value.replace(/\D/g, '');
-
-            qtyInput.value = digits === '' ? '' : String(clampQuantity(digits));
-            syncQuantity();
-        });
+        qtyInput.addEventListener('input', syncQuantity);
         qtyInput.addEventListener('change', function () { qtyInput.value = String(clampQuantity(qtyInput.value)); sync(); });
         minus.addEventListener('click', function () { qtyInput.value = String(Math.max(1, clampQuantity(qtyInput.value) - 1)); sync(); });
         plus.addEventListener('click', function () { qtyInput.value = String(Math.min(maxQuantity(), clampQuantity(qtyInput.value) + 1)); sync(); });
@@ -911,9 +921,9 @@ function initCartPage() {
 
         // THE ONE quantity handler: the input's own `change`, and (after setting the input) the two buttons.
         var onQuantityChange = function () {
-            var next = parseInt(input.value, 10);
+            var next = wholeQuantity(input.value);
 
-            if (isNaN(next) || next < 1) {
+            if (next === null || next < 1) {
                 input.value = String(line.quantity);
 
                 return;
@@ -933,9 +943,9 @@ function initCartPage() {
         };
         input.addEventListener('change', onQuantityChange);
         minus.addEventListener('click', function () {
-            var current = parseInt(input.value, 10);
+            var current = wholeQuantity(input.value);
 
-            if (isNaN(current) || current <= 1) {
+            if (current === null || current <= 1) {
                 return;
             }
 
@@ -943,9 +953,9 @@ function initCartPage() {
             onQuantityChange();
         });
         plus.addEventListener('click', function () {
-            var current = parseInt(input.value, 10);
+            var current = wholeQuantity(input.value);
 
-            if (isNaN(current) || current < 1) {
+            if (current === null || current < 1) {
                 current = line.quantity;
             }
 
