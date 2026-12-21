@@ -248,7 +248,6 @@
     "tests/Feature/CheckoutSaleLineSnapshotTest.php": 1.8,
     "tests/Feature/CheckoutShippingResolverTest.php": 6.7,
     "tests/Feature/CheckoutShippingWiringTest.php": 15.9,
-    "tests/Feature/CleanAddressBookCommandTest.php": 0.7,
     "tests/Feature/ClientResolverTest.php": 0.5,
     "tests/Feature/CodProtectionCheckoutTest.php": 5.8,
     "tests/Feature/CodProtectionHelpTest.php": 3.7,

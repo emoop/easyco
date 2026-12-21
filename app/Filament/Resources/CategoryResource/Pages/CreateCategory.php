@@ -26,10 +26,10 @@ class CreateCategory extends CreateRecord
         // CT-1: the picture is an id of the media library (the picker validated it); the asset is never touched here
         filled($data['picture_media_asset_id'] ?? null) && $category->setPicture((string) $data['picture_media_asset_id']);
 
-        app(CategoryRepository::class)->save($category);
+        // CD-1b / VAL-4d.2: «Блок отгоре» is the aggregate's: written by the same save
+        filled($data['header_block_id'] ?? null) && $category->setHeaderBlock((string) $data['header_block_id']);
 
-        // CD-1b: «Блок отгоре» is a plain column of the category row
-        filled($data['header_block_id'] ?? null) && \Illuminate\Support\Facades\DB::table('catalog_categories')->where('id', $category->id())->update(['header_block_id' => (int) $data['header_block_id']]);
+        app(CategoryRepository::class)->save($category);
 
         return CategoryModel::find($category->id());
     }

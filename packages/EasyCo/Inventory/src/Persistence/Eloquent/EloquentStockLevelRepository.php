@@ -100,4 +100,16 @@ final class EloquentStockLevelRepository implements StockLevelRepository
             throw new InvalidArgumentException("Amount must be positive, got {$amount}.");
         }
     }
+
+    /** VAL-4d.2: see the contract. One DELETE per chunk of ids; the same rows the two raw deletes it replaces removed, nothing else. */
+    public function deleteForVariations(array $variationIds): int
+    {
+        $deleted = 0;
+
+        foreach (array_chunk(array_values(array_unique(array_map('strval', $variationIds))), 500) as $chunk) {
+            $deleted += StockLevelModel::whereIn('variation_id', $chunk)->delete();
+        }
+
+        return $deleted;
+    }
 }

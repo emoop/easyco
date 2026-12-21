@@ -20,6 +20,7 @@ class CategoryModel extends Model
         'name',
         'slug',
         'picture_media_asset_id',
+        'header_block_id',
     ];
 
     /**

@@ -376,6 +376,38 @@ class CatalogDeletionTest extends TestCase
      * would catch a soft delete, a half-deleted pivot, or an
      * (product_id, attribute_signature) row left behind.
      */
+    /**
+     * VAL-4d.2 characterisation (recorded on the code BEFORE the stock delete moved into Inventory, and unchanged after): the four configuration
+     * deletes of §3.19.4 steps 1-4 run in this order, the stock row first (its row lock was taken just before, and a checkout takes stock first too),
+     * and each one touches only its own variation: the other variation's rows all stay.
+     */
+    public function test_the_configuration_rows_of_a_variation_go_in_the_documented_order_and_only_its_own(): void
+    {
+        [, $variationId, $neighbour] = $this->variableProductWithTwoVariations();
+        $this->addStockLevel($variationId, 0);
+        $this->addCartLine($variationId);
+        $this->addPriceListItem($variationId);
+        $this->addCostRow($variationId);
+        // the neighbour: another variation's rows that must survive
+        $this->addStockLevel($neighbour, 7);
+        $this->addCartLine($neighbour);
+
+        $deletes = [];
+        DB::listen(function ($query) use (&$deletes): void {
+            if (preg_match('/^delete from `(stock_levels|cart_lines|pricing_price_list_items|pricing_product_costs)`/i', $query->sql, $match)) {
+                $deletes[] = $match[1];
+            }
+        });
+
+        app(CatalogDeletion::class)->deleteVariation($variationId);
+
+        $this->assertSame(['stock_levels', 'cart_lines', 'pricing_price_list_items', 'pricing_product_costs'], $deletes);
+        $this->assertSame([0, 0, 0, 0], array_slice($this->rowCountsFor($variationId), 0, 4));
+        $this->assertSame(1, DB::table('stock_levels')->where('variation_id', $neighbour)->count(), 'the neighbour\'s stock stays');
+        $this->assertSame(7, (int) DB::table('stock_levels')->where('variation_id', $neighbour)->value('quantity'));
+        $this->assertSame(1, DB::table('cart_lines')->where('variation_id', $neighbour)->count(), 'the neighbour\'s cart line stays');
+    }
+
     public function test_a_deleted_variations_own_combination_sku_and_barcode_can_be_reused_by_a_brand_new_variation(): void
     {
         [$product, $variationId] = $this->variableProductWithOneVariation();

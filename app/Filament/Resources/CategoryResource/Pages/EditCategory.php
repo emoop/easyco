@@ -45,10 +45,16 @@ class EditCategory extends EditRecord
             $category->setPicture($picture);
         }
 
-        app(CategoryRepository::class)->save($category);
+        // CD-1b / VAL-4d.2: «Блок отгоре» is the aggregate's: written by the same save as the rest (an empty field detaches it)
+        $header = filled($data['header_block_id'] ?? null) ? (string) $data['header_block_id'] : null;
 
-        // CD-1b: «Блок отгоре» is a plain column of the category row
-        \Illuminate\Support\Facades\DB::table('catalog_categories')->where('id', $category->id())->update(['header_block_id' => filled($data['header_block_id'] ?? null) ? (int) $data['header_block_id'] : null]);
+        if ($header === null) {
+            $category->removeHeaderBlock();
+        } elseif ($header !== $category->headerBlockId()) {
+            $category->setHeaderBlock($header);
+        }
+
+        app(CategoryRepository::class)->save($category);
 
         return CategoryModel::find($category->id());
     }

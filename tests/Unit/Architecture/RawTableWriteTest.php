@@ -49,14 +49,11 @@ class RawTableWriteTest extends TestCase
         'app/Privacy/PrivacyEraser.php' => [3, 'account tables: erasure of an account and its token rows, to move behind Account — SEC-5e'],
         'packages/EasyCo/Account/src/Security/AccountSessionVersion.php' => [1, 'account tables: direct update of the session version and remember token, to move into Account\'s Persistence — SEC-5e'],
         // ---- catalog and media
-        'app/Services/CatalogDeletion.php' => [7, 'configuration rows (price list items and scopes, costs, promotion scopes, stock, cart lines) go with the variation or product — sanctioned, rule 4 (catalog-domain-design.md §3.19)'],
-        'app/Console/Commands/PruneProductsToOriginal.php' => [7, 'dev-only prune command: deletes catalog and configuration rows outside the sanctioned deletion operation — one-off command, candidate for removal'],
-        'app/Filament/Resources/CategoryResource/Pages/CreateCategory.php' => [1, 'catalog_categories: header_block_id written beside the aggregate save — VAL-4'],
-        'app/Filament/Resources/CategoryResource/Pages/EditCategory.php' => [1, 'catalog_categories: header_block_id written beside the aggregate save — VAL-4'],
+        'app/Services/CatalogDeletion.php' => [6, 'configuration rows (price list items and scopes, costs, promotion scopes, cart lines) go with the variation or product — sanctioned, rule 4 (catalog-domain-design.md §3.19); the stock rows go through Inventory (VAL-4d.2)'],
+        'app/Console/Commands/PruneProductsToOriginal.php' => [6, 'dev-only prune command: deletes catalog and configuration rows outside the sanctioned deletion operation (its stock rows go through Inventory, VAL-4d.2) — one-off command, candidate for removal'],
         'app/Services/PriceSort/ProductSortPriceRefresher.php' => [1, 'catalog_products: bulk update of price_from_minor and is_available for the sort price — VAL-4'],
         'app/Console/Commands/BackfillMediaMeta.php' => [1, 'catalog_media: one-off backfill of the details columns (media:backfill-meta) — one-off command, candidate for removal'],
         // ---- addresses and shipping
-        'app/Console/Commands/CleanAddressBook.php' => [2, 'addresses: one-off address-book cleanup command (dry run unless --apply) — one-off command, candidate for removal'],
         'app/Couriers/Settlements/SettlementBuilder.php' => [2, 'shipping_settlements: written by the courier settlement sync of the app layer — VAL-2'],
         'app/Couriers/Settlements/SettlementLinker.php' => [2, 'shipping_pickup_points and shipping_settlements: the link between points and settlements, written by the courier sync — VAL-2'],
     ];
@@ -115,6 +112,41 @@ class RawTableWriteTest extends TestCase
         ksort($found);
 
         $this->assertSame($pinned, $found, 'a direct write to a package table was added or removed outside the package\'s Persistence folder. Go through the package (its aggregate and repository), or pin the new site in PINNED with its reason and the task that removes it. Found: '.json_encode($lines, JSON_UNESCAPED_SLASHES));
+    }
+
+    /**
+     * VAL-4d.2: the category header block is the aggregate's now, the stock rows of a deletion go through Inventory's repository, and the address-book command is deleted. None of the
+     * three is pinned any more, and the scanner still finds a put-back write (the first test fails for it, and so does this one).
+     */
+    public function test_the_catalog_stock_and_address_writes_removed_in_val_4d2_stay_removed(): void
+    {
+        foreach ([
+            'app/Filament/Resources/CategoryResource/Pages/CreateCategory.php',
+            'app/Filament/Resources/CategoryResource/Pages/EditCategory.php',
+            'app/Console/Commands/CleanAddressBook.php',
+        ] as $file) {
+            $this->assertArrayNotHasKey($file, self::PINNED, $file.': do not pin a raw write again');
+        }
+
+        $this->assertFileDoesNotExist(dirname(__DIR__, 3).'/app/Console/Commands/CleanAddressBook.php');
+
+        // what is left in the two deletion files is the sanctioned configuration rows only: no write on stock_levels (a table name or its model)
+        foreach (['app/Services/CatalogDeletion.php', 'app/Console/Commands/PruneProductsToOriginal.php'] as $file) {
+            foreach (PackageSourceScanner::writes((string) file_get_contents(dirname(__DIR__, 3).'/'.$file), $this->tables(), $this->models()) as $write) {
+                $this->assertNotSame('stock_levels', $write['subject'], $file.' writes stock_levels directly again (line '.$write['line'].')');
+                $this->assertStringNotContainsString('StockLevel', $write['subject'], $file.' writes stock directly again (line '.$write['line'].')');
+            }
+        }
+
+        $putBack = [
+            '<?php use Illuminate\\Support\\Facades\\DB; class A { public function a($id) { DB::table(\'catalog_categories\')->where(\'id\', $id)->update([\'header_block_id\' => 1]); } }',
+            '<?php use Illuminate\\Support\\Facades\\DB; class B { public function a($ids) { DB::table(\'stock_levels\')->whereIn(\'variation_id\', $ids)->delete(); } }',
+            '<?php use EasyCo\\Inventory\\Persistence\\Eloquent\\StockLevelModel; class C { public function a($ids) { StockLevelModel::whereIn(\'variation_id\', $ids)->delete(); } }',
+        ];
+
+        foreach ($putBack as $source) {
+            $this->assertCount(1, PackageSourceScanner::writes($source, $this->tables(), $this->models()), 'the scanner sees the put-back write');
+        }
     }
 
     /**

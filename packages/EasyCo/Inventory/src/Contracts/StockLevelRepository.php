@@ -57,4 +57,15 @@ interface StockLevelRepository
      *   false = it was something else, and nothing was written.
      */
     public function setIfQuantityIs(string $variationId, int $expected, int $quantity): bool;
+
+    /**
+     * VAL-4d.2: the stock rows of variations that are being DELETED (a permanent deletion of the variation itself: App\Services\CatalogDeletion,
+     * and the dev-only products:prune-to-original). Not a quantity write: a quantity is set only through StockAdjuster. The `stock_levels`
+     * foreign key is restrictOnDelete(), so the caller deletes the rows first, inside its own transaction. Chunked (500 ids a statement);
+     * an empty list runs nothing. Callers are pinned by StockWriteCallersTest.
+     *
+     * @param  list<string>  $variationIds
+     * @return int the rows deleted
+     */
+    public function deleteForVariations(array $variationIds): int;
 }
