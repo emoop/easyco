@@ -3,6 +3,7 @@
 namespace EasyCo\Cart;
 
 use DateTimeImmutable;
+use EasyCo\Values\PromotionCode;
 use InvalidArgumentException;
 use LogicException;
 
@@ -146,16 +147,12 @@ final class Cart
     }
 
     /**
-     * Normalizes via strtolower(trim()) before storing — mirrors
-     * Promotion's own code normalization exactly (see
-     * Promotion::normalizeAndValidateCode()), so a later lookup via
-     * PromotionRepository::findByCode() (case-insensitive by that same
-     * normalization) behaves consistently regardless of how the
-     * customer typed it.
+     * Normalizes via PromotionCode::normalise() (trimmed, multibyte lower-cased: the ONE normal form of a code, VAL-4c) before storing — the same
+     * normaliser Promotion and PromotionRepository::findByCode() use, so a later lookup behaves consistently regardless of how the customer typed it.
      */
     public function applyPromotionCode(string $code): void
     {
-        $normalized = strtolower(trim($code));
+        $normalized = PromotionCode::normalise($code);
 
         if ($normalized === '') {
             throw new InvalidArgumentException('Cart appliedPromotionCode must not be empty.');

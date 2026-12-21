@@ -8,6 +8,7 @@ use EasyCo\Promotions\Enums\PromotionDiscountType;
 use EasyCo\Promotions\Enums\PromotionStatus;
 use EasyCo\Promotions\Exceptions\PromotionCodeAlreadyExistsException;
 use EasyCo\Promotions\Promotion;
+use EasyCo\Values\PromotionCode;
 use Illuminate\Database\QueryException;
 
 /**
@@ -69,7 +70,7 @@ final class EloquentPromotionRepository implements PromotionRepository
 
     public function findByCode(string $code): ?Promotion
     {
-        $model = PromotionModel::where('code', strtolower(trim($code)))->first();
+        $model = PromotionModel::where('code', PromotionCode::normalise($code))->first();
 
         return $model !== null ? $this->toDomainPromotion($model) : null;
     }

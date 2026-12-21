@@ -184,12 +184,14 @@ class CardBadgesTest extends TestCase
         $this->assertSame(['Промо'], $this->labels($this->listed())['product-3'], 'the word mode shows on any discount');
     }
 
-    public function test_the_percent_is_whole_number_maths_half_up(): void
+    /** VAL-4c decision 2: the badge is rounded DOWN to a whole percent, so it never promises more than the real discount (it was half-up: 12.5 → 13, 0.5 → 1) */
+    public function test_the_percent_is_whole_number_maths_rounded_down(): void
     {
         $this->assertSame(20, BadgeResolver::percent(new PriceBlock(8000, 8000, 'EUR', 10000)));
         $this->assertSame(33, BadgeResolver::percent(new PriceBlock(6666, 6666, 'EUR', 9999)));
-        $this->assertSame(13, BadgeResolver::percent(new PriceBlock(8750, 8750, 'EUR', 10000)), '12.5 rounds up');
-        $this->assertSame(1, BadgeResolver::percent(new PriceBlock(9950, 9950, 'EUR', 10000)), '0.5 rounds up to 1');
+        $this->assertSame(12, BadgeResolver::percent(new PriceBlock(8750, 8750, 'EUR', 10000)), '12.5 rounds down');
+        $this->assertSame(0, BadgeResolver::percent(new PriceBlock(9950, 9950, 'EUR', 10000)), '0.5 rounds down to 0: no percent badge');
+        $this->assertSame(1, BadgeResolver::percent(new PriceBlock(9900, 9900, 'EUR', 10000)), 'exactly 1 % is 1');
         $this->assertSame(0, BadgeResolver::percent(new PriceBlock(9951, 9951, 'EUR', 10000)));
         $this->assertSame(0, BadgeResolver::percent(new PriceBlock(8000, 8000, 'EUR', null)));
         $this->assertSame(0, BadgeResolver::percent(null));

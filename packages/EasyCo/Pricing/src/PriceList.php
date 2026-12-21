@@ -70,7 +70,7 @@ final class PriceList
                 throw new InvalidArgumentException('percentageBasisPoints cannot be negative.');
             }
 
-            if ($percentageBasisPoints > 10000) {
+            if ($percentageBasisPoints > BasisPoints::MAX) {
                 throw new InvalidArgumentException('percentageBasisPoints cannot exceed 10000 (100%).');
             }
 

@@ -4,23 +4,30 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Rules\PlainText;
+use App\Services\Exceptions\PromotionInvalidException;
+use App\Services\PromotionWriter;
 use App\Support\StoreDateTime;
 use DateTimeImmutable;
+use EasyCo\Pricing\BasisPoints;
 use EasyCo\Pricing\Currency;
 use EasyCo\Pricing\DefaultCurrency;
 use EasyCo\Pricing\Money;
 use EasyCo\Promotions\Contracts\PromotionRepository;
-use EasyCo\Promotions\Enums\PromotionDiscountType;
-use EasyCo\Promotions\Exceptions\PromotionCodeAlreadyExistsException;
 use EasyCo\Promotions\Promotion;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 /**
  * HTTP surface for the global, reusable Promotion set. Deliberately
  * minimal, mirroring BrandController's style: no auth, no form request
  * class, no resource transformer — store()/index() only, no
- * update/delete for now.
+ * update/delete for now. The write is PromotionWriter's, the admin's one
+ * writer (VAL-4c): the same validation, the same audit entry, the same hooks.
+ *
+ * PERCENT CEILINGS, different on purpose: a promo code may be up to 100 %
+ * (a gift code: the whole base); a price list or campaign stays under 100 %
+ * (PriceListWriter refuses 100). 0 % and 0.00 are refused by the writer.
  *
  * NO PromotionScope attach/list/detach here, and NO Cart integration —
  * both are separate, later prompts. This controller only lets a
@@ -30,6 +37,7 @@ class PromotionController extends Controller
 {
     public function __construct(
         private readonly PromotionRepository $promotions,
+        private readonly PromotionWriter $writer,
     ) {
     }
 
@@ -84,37 +92,40 @@ class PromotionController extends Controller
             'public_description' => ['nullable', 'string', 'max:120', 'required_if:is_public,true,1', new PlainText()],
         ], self::amountFormatMessages());
 
-        $discountType = PromotionDiscountType::from($validated['discount_type']);
-
-        $promotion = Promotion::create(
-            code: $validated['code'],
-            discountType: $discountType,
-            percentageBasisPoints: $validated['percentage_basis_points'] ?? null,
-            discountAmount: $discountType === PromotionDiscountType::FIXED_AMOUNT
-                ? Money::fromDecimal((string) $validated['discount_amount'], $currency)
-                : null,
-            individualUseOnly: $validated['individual_use_only'] ?? false,
-            excludeSaleItems: $validated['exclude_sale_items'] ?? false,
-            minimumSpend: isset($validated['minimum_spend'])
-                ? Money::fromDecimal((string) $validated['minimum_spend'], $currency)
-                : null,
-            maximumSpend: isset($validated['maximum_spend'])
-                ? Money::fromDecimal((string) $validated['maximum_spend'], $currency)
-                : null,
-            newCustomersOnly: $validated['new_customers_only'] ?? false,
-            usageLimitTotal: $validated['usage_limit_total'] ?? null,
-            usageLimitPerCustomer: $validated['usage_limit_per_customer'] ?? null,
-            usageLimitItems: $validated['usage_limit_items'] ?? null,
-            validFrom: isset($validated['valid_from']) ? StoreDateTime::parse($validated['valid_from']) : null,
-            validUntil: isset($validated['valid_until']) ? StoreDateTime::parse($validated['valid_until']) : null,
-            isPublic: (bool) ($validated['is_public'] ?? false),
-            publicDescription: $validated['public_description'] ?? null,
-        );
+        // VAL-4c: the SAME writer as the admin form (its validation, its audit entry, its hooks). This controller only checks the SHAPE of the JSON above and hands the values over in the writer's own form: the percent as the
+        // text a merchant types (0 and 0.00 are refused by the writer, not here), the amounts as the decimal strings the pattern above already allowed.
+        $data = [
+            'code' => $validated['code'],
+            'discount_type' => $validated['discount_type'],
+            'percentage' => isset($validated['percentage_basis_points']) ? BasisPoints::of((int) $validated['percentage_basis_points'])->text() : null,
+            'discount_amount' => isset($validated['discount_amount']) ? (string) $validated['discount_amount'] : null,
+            'individual_use_only' => $validated['individual_use_only'] ?? false,
+            'exclude_sale_items' => $validated['exclude_sale_items'] ?? false,
+            'new_customers_only' => $validated['new_customers_only'] ?? false,
+            'minimum_spend' => isset($validated['minimum_spend']) ? (string) $validated['minimum_spend'] : null,
+            'maximum_spend' => isset($validated['maximum_spend']) ? (string) $validated['maximum_spend'] : null,
+            'usage_limit_total' => $validated['usage_limit_total'] ?? null,
+            'usage_limit_per_customer' => $validated['usage_limit_per_customer'] ?? null,
+            'usage_limit_items' => $validated['usage_limit_items'] ?? null,
+            'valid_from' => $validated['valid_from'] ?? null,
+            'valid_until' => $validated['valid_until'] ?? null,
+            'is_public' => (bool) ($validated['is_public'] ?? false),
+            'public_description' => $validated['public_description'] ?? null,
+            'is_active' => true,
+            'scopes' => [],
+        ];
 
         try {
-            $this->promotions->save($promotion);
-        } catch (PromotionCodeAlreadyExistsException $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
+            $promotion = $this->writer->create($data);
+        } catch (PromotionInvalidException $exception) {
+            // the writer names the admin form's fields; the API's own name for the percent is `percentage_basis_points`
+            $errors = [];
+
+            foreach ($exception->errors as $field => $messages) {
+                $errors[$field === 'percentage' ? 'percentage_basis_points' : $field] = $messages;
+            }
+
+            throw ValidationException::withMessages($errors);
         }
 
         return response()->json($this->toListItem($promotion), 201);

@@ -3,6 +3,7 @@
 namespace EasyCo\Pricing\Persistence\Eloquent;
 
 use DateTimeImmutable;
+use EasyCo\Pricing\BasisPoints;
 use EasyCo\Pricing\Contracts\PriceContext;
 use EasyCo\Pricing\Contracts\PriceListRepository;
 use EasyCo\Pricing\Contracts\PriceListScopeRepository;
@@ -10,9 +11,9 @@ use EasyCo\Pricing\Contracts\PriceQuote;
 use EasyCo\Pricing\Enums\PriceListMode;
 use EasyCo\Pricing\Enums\PriceListScopeType;
 use EasyCo\Pricing\FixedItemsPriceLookup;
-use EasyCo\Pricing\Money;
 use EasyCo\Pricing\Price;
 use EasyCo\Pricing\PriceList;
+use EasyCo\Pricing\Rounding;
 
 /**
  * Internal to this package's persistence layer (not in Contracts/) — the
@@ -256,48 +257,16 @@ final class PriceListResolutionEngine
     }
 
     /**
-     * §4.6 step 4: regular price × (1 − percentage). Byte-for-byte the
-     * same algorithm EloquentPriceResolver's own applyPercentageOff()
-     * used before this engine existed — see that class's prior version
-     * for the identical reasoning about Money::multiply() only accepting
-     * an integer quantity.
+     * §4.6 step 4: regular price × (1 − percentage), ONE unit's price rounded half-up (Rounding::afterPercentOff, VAL-4c rule 1; the line is unit × quantity).
      */
     private function applyPercentageOff(Price $regular, int $percentageBasisPoints): Price
     {
         $rawMoney = $regular->isTaxInclusive() ? $regular->gross() : $regular->net();
 
-        $discountedMinor = self::roundedDivide(
-            $rawMoney->minorValue() * (10000 - $percentageBasisPoints),
-            10000
-        );
-
-        $discountedMoney = Money::fromMinorUnits($discountedMinor, $rawMoney->currency());
+        $discountedMoney = Rounding::afterPercentOff($rawMoney, BasisPoints::of($percentageBasisPoints));
 
         return $regular->isTaxInclusive()
             ? Price::inclusiveOfTax($discountedMoney, $regular->taxRateBasisPoints())
             : Price::exclusiveOfTax($discountedMoney, $regular->taxRateBasisPoints());
-    }
-
-    /**
-     * Half-up integer division, byte-for-byte the same algorithm as
-     * Price::roundedDivide() — that method is private to Price and not
-     * reused directly on purpose: it stays Price's own internal net/gross
-     * rounding helper, and this package does not widen Price's public API
-     * just to share it with this one extra consumer.
-     */
-    private static function roundedDivide(int $numerator, int $denominator): int
-    {
-        $sign = ($numerator < 0) === ($denominator < 0) ? 1 : -1;
-        $numerator = abs($numerator);
-        $denominator = abs($denominator);
-
-        $quotient = intdiv($numerator, $denominator);
-        $remainder = $numerator - ($quotient * $denominator);
-
-        if ($remainder * 2 >= $denominator) {
-            $quotient++;
-        }
-
-        return $sign * $quotient;
     }
 }

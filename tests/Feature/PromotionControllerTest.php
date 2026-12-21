@@ -2,10 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Settings\Contracts\SiteSettingsRepository;
+use EasyCo\Extensibility\Hook;
 use EasyCo\Pricing\Currency;
 use EasyCo\Pricing\DefaultCurrency;
 use EasyCo\Promotions\Persistence\Eloquent\PromotionModel;
+use EasyCo\Promotions\Promotion;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -83,6 +87,87 @@ class PromotionControllerTest extends TestCase
             'discount_amount_currency' => 'EUR',
             'discount_percentage_basis_points' => null,
         ]);
+    }
+
+    // ---- VAL-4c: the API writes through PromotionWriter, the admin's one writer -----------------------------------------------
+
+    /** ★ a percent of 0 (0 basis points) is a 422 on the API's own field name and writes nothing */
+    public function test_a_zero_percent_is_a_422_and_writes_nothing(): void
+    {
+        $response = $this->postJson('/api/promotions', ['code' => 'ZEROPCT', 'discount_type' => 'percentage', 'percentage_basis_points' => 0]);
+
+        $response->assertStatus(422);
+        $response->assertJsonValidationErrors(['percentage_basis_points']);
+        $this->assertSame(0, PromotionModel::count());
+    }
+
+    /** ★ a fixed amount of 0.00 is a 422 (any spelling of zero) and writes nothing */
+    #[DataProvider('zeroAmounts')]
+    public function test_a_zero_fixed_amount_is_a_422_and_writes_nothing(string $amount): void
+    {
+        $response = $this->postJson('/api/promotions', ['code' => 'ZEROAMT', 'discount_type' => 'fixed_amount', 'discount_amount' => $amount]);
+
+        $response->assertStatus(422);
+        $response->assertJsonValidationErrors(['discount_amount']);
+        $this->assertSame(0, PromotionModel::count());
+    }
+
+    /** @return array<string, array{string}> */
+    public static function zeroAmounts(): array
+    {
+        return ['0' => ['0'], '0.00' => ['0.00'], '0.0' => ['0.0']];
+    }
+
+    /** ★ 100 % is a valid promo code (a gift code), unlike a price list: 10000 basis points is accepted, 10001 is a 422 */
+    public function test_a_promo_code_may_be_100_percent_and_not_more(): void
+    {
+        $this->postJson('/api/promotions', ['code' => 'GIFT', 'discount_type' => 'percentage', 'percentage_basis_points' => 10000])->assertStatus(201)->assertJsonPath('percentage_basis_points', 10000);
+        $this->postJson('/api/promotions', ['code' => 'TOOMUCH', 'discount_type' => 'percentage', 'percentage_basis_points' => 10001])->assertStatus(422);
+    }
+
+    /** ★ a valid create writes the same audit row as the admin's writer (entity `promotion`, action `created`) */
+    public function test_a_valid_create_writes_an_audit_row(): void
+    {
+        app(SiteSettingsRepository::class)->set('admin.activity_log_enabled', '1');
+
+        $id = $this->postJson('/api/promotions', ['code' => 'AUDITED', 'discount_type' => 'percentage', 'percentage_basis_points' => 1250])->assertStatus(201)->json('id');
+
+        $rows = DB::table('activity_log')->where('entity_type', 'promotion')->where('entity_id', (string) $id)->get(['action'])->pluck('action')->all();
+        $this->assertSame(['created'], $rows);
+    }
+
+    /** ★ a valid create fires `promotion.created` once, after the commit, with the saved promotion — the same hook as the admin */
+    public function test_a_valid_create_fires_the_created_hook(): void
+    {
+        $calls = [];
+        Hook::action('promotion.created', function (Promotion $promotion) use (&$calls): void {
+            $calls[] = [(string) $promotion->id(), $promotion->code(), DB::transactionLevel()];
+        });
+        $baseline = DB::transactionLevel();
+
+        $id = $this->postJson('/api/promotions', ['code' => 'HOOKED', 'discount_type' => 'percentage', 'percentage_basis_points' => 500])->assertStatus(201)->json('id');
+
+        $this->assertSame([[(string) $id, 'hooked', $baseline]], $calls);
+    }
+
+    /** a refused create fires no hook and writes no audit row */
+    public function test_a_refused_create_fires_no_hook(): void
+    {
+        $fired = 0;
+        Hook::action('promotion.created', function () use (&$fired): void {
+            $fired++;
+        });
+
+        $this->postJson('/api/promotions', ['code' => 'NOHOOK', 'discount_type' => 'percentage', 'percentage_basis_points' => 0])->assertStatus(422);
+
+        $this->assertSame(0, $fired);
+    }
+
+    /** the dates keep going through StoreDateTime: a wall-clock text is the store's time, and an until that is not after the from is a 422 (the writer's check) */
+    public function test_an_until_not_after_the_from_is_a_422(): void
+    {
+        $this->postJson('/api/promotions', ['code' => 'DATES', 'discount_type' => 'percentage', 'percentage_basis_points' => 500, 'valid_from' => '2030-06-02 10:00', 'valid_until' => '2030-06-01 10:00'])
+            ->assertStatus(422)->assertJsonValidationErrors(['valid_until']);
     }
 
     public function test_a_missing_code_is_rejected_with_422(): void

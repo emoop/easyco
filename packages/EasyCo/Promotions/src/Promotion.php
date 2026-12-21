@@ -3,9 +3,11 @@
 namespace EasyCo\Promotions;
 
 use DateTimeImmutable;
+use EasyCo\Pricing\BasisPoints;
 use EasyCo\Pricing\Money;
 use EasyCo\Promotions\Enums\PromotionDiscountType;
 use EasyCo\Promotions\Enums\PromotionStatus;
+use EasyCo\Values\PromotionCode;
 use InvalidArgumentException;
 use LogicException;
 
@@ -82,15 +84,12 @@ final class Promotion
     }
 
     /**
-     * Lowercased for storage and comparison — same application-layer
-     * normalization EasyCo\Account\Account::normalizeAndValidateEmail()
-     * uses for email, not a DB-collation trick. EloquentPromotionRepository
-     * ::findByCode() lowercases its input the same way, as defense in
-     * depth (mirrors EloquentAccountRepository::findByEmail() exactly).
+     * Stored in the ONE normal form of a code (EasyCo\Values\PromotionCode: trimmed, multibyte lower-cased, VAL-4c) — application-layer normalization,
+     * not a DB-collation trick. EloquentPromotionRepository::findByCode() and Cart::applyPromotionCode() use the same normaliser.
      */
     private static function normalizeAndValidateCode(string $code): string
     {
-        $normalized = strtolower(trim($code));
+        $normalized = PromotionCode::normalise($code);
 
         if ($normalized === '') {
             throw new InvalidArgumentException('Promotion code must not be empty.');
@@ -122,7 +121,7 @@ final class Promotion
                 throw new InvalidArgumentException('percentageBasisPoints cannot be negative.');
             }
 
-            if ($percentageBasisPoints > 10000) {
+            if ($percentageBasisPoints > BasisPoints::MAX) {
                 throw new InvalidArgumentException('percentageBasisPoints cannot exceed 10000 (100%).');
             }
 

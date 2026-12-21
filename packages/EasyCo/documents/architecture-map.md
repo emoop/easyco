@@ -50,7 +50,7 @@
 | CourierBoxNow / CourierEcont / CourierSpeedy | one courier adapter each | the descriptors and gateways, registered through `CarrierRegistration` | none |
 | Extensibility | hooks (actions and filters) | `HookRegistry`, `Hook` | none |
 | Modules | module manifest, registry, gate, licence, module points | `ModuleRegistry`, `ModuleGate`, `ModulePoints`, `ModuleSettings` | none |
-| Values | shared value objects, pure PHP (VAL-3, VAL-3b, VAL-4a): the email address, the phone number and the keys of both, the postal code, the quantity | `EmailAddress`, `PhoneNumber`, `PhoneKey`, `UnverifiedPhone`, `PostalCode`, `Quantity`, `InvalidValue` | none |
+| Values | shared value objects, pure PHP (VAL-3, VAL-3b, VAL-4a, VAL-4c): the email address, the phone number and the keys of both, the postal code, the quantity, the promo code's normal form | `EmailAddress`, `PhoneNumber`, `PhoneKey`, `UnverifiedPhone`, `PostalCode`, `Quantity`, `PromotionCode`, `InvalidValue` | none |
 
 The package tables are exactly the tables a migration under `packages/EasyCo/*/database/migrations` creates (62 today; `RawTableWriteTest` derives and counts them).
 
@@ -67,10 +67,11 @@ The package tables are exactly the tables a migration under `packages/EasyCo/*/d
 
 | From | To | What |
 |---|---|---|
-| OperationalSales, Order, Payment, Promotions | Pricing | `Money`, `Currency`, `DefaultCurrency` (value objects and the default-currency door; rules 8 and 9) |
+| OperationalSales, Order, Payment, Promotions | Pricing | `Money`, `Currency`, `DefaultCurrency` (value objects and the default-currency door; rules 8 and 9); Promotions also `BasisPoints` (the percent's own maximum) |
 | CourierBoxNow, CourierEcont, CourierSpeedy | Shipping | they implement Shipping's carrier contracts |
 | Cart | Inventory | `Contracts\StockLevelRepository` |
 | Shipments | Shipping | `Carrier\TrackingNumber` (the one rule for a tracking number; a pure value rule, SEC-5d) |
+| Promotions, Cart | Values | `PromotionCode` (the one normal form of a promo code, VAL-4c) |
 
 Every other pair is forbidden, and no package imports `App\`. A package's `composer.json` `require` of other `easyco/*` packages equals these pairs. All of it is pinned by `PackageBoundaryTest`.
 
@@ -122,6 +123,8 @@ A door is the one place that changes its state. The last column names the archit
 | Email address (VAL-3) | `EasyCo\Values\EmailAddress` (trim, `mb_strtolower`, max 254, one validator); the form / API rule is `App\Rules\ValidEmailAddress` | `EmailAddressDoorTest` |
 | Postal code (VAL-3b) | `PostalCodes::parse(raw, country)` builds the one `PostalCode`; the rule is `ValidPostalCode` (address API, checkout and `address_id`, invoice, delivery change dialog and `OrderDeliveryChanger`, pickup sync); `PostcodeNormalizer` is `PostalCode::compact()` | `PostalCodeDoorTest`, `tests/Unit/PostalCodeTest.php` |
 | Quantity (VAL-4a) | `Quantities::parse(raw, max)` builds the one `Quantity` (whole digits, 1 … max) and holds the one cart line cap (`Quantities::CART_LINE_MAX`); the rule is `ValidQuantity`. Cart add and change, the login merge, a cart read from storage (`EloquentCartRepository`), the product page's counter and an add in the order editor (`OrderLineEditor`) use it | `QuantityDoorTest` |
+| Percent maths and rounding (VAL-4c) | `EasyCo\Pricing\Rounding` (`afterPercentOff`: campaign / price list, one unit; `percentOf`: promo code, the summed base, once; `wholePercentOff`: the badge, down; `cumulativeShare`: a refund unit by unit; `halfUp`: the primitive, also the tax of a `Price`) with `BasisPoints` (the one percent, `MAX` = 10000). `PriceListResolutionEngine`, `PromotionDiscountCalculator`, `BadgeResolver`, `CumulativeRefundShareCalculator` and `Price` call it | `RoundingDoorTest`, `RoundingCharacterisationTest` |
+| Promo code spelling (VAL-4c) | `EasyCo\Values\PromotionCode::normalise()` (trim, `mb_strtolower`): `Promotion`, `Cart::applyPromotionCode()` and `PromotionRepository::findByCode()` use it; the promotion API writes through `PromotionWriter` like the admin | `PromotionCodeNormalFormTest`, `PromotionControllerTest` |
 | Staff free texts (VAL-4b) | `App\Rules\StaffText`: the one set of limits for a note or reason staff type (`NOTE_MAX`, `REASON_MAX`, `LONG_REASON_MAX`) with `PlainText` / `PlainMultilineText`; asked by the form boxes and again by every service that stores such a text | `StaffTextDoorTest`, `tests/Feature/StaffTextTest.php` |
 | Sellability (VAL-4a.2) | `SellabilityPolicy` («can this variation be sold / does it count», mode `CART`, `CATALOG` or `ADMIN`): cart add and change, `CartPricing`, checkout, the order editor, `CatalogReader`, `CardSizeReader`, `FilterConstraint`, `ProductSortPriceRefresher` (the stored sort price and `is_available`) | `SellabilityDoorTest` |
 | Product visibility (VAL-4a.3) | `StorefrontVisibility`: LISTED (`products()`, `listed()`, `isProductListed()`: every list, search, sitemap, menus, counts) and REACHABLE (`reachable()`, `isProductReachable()`: the product page by its URL, hidden products included; the cart line's link; the admin's «view in store») | `ListedReachableDoorTest` |

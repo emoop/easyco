@@ -9,6 +9,7 @@ use App\Settings\StoreTimezone;
 use App\Support\StoreDateTime;
 use DateTimeImmutable;
 use EasyCo\Extensibility\Hook;
+use EasyCo\Pricing\BasisPoints;
 use EasyCo\Pricing\Contracts\PriceListRepository;
 use EasyCo\Pricing\Contracts\PriceListScopeRepository;
 use EasyCo\Pricing\Enums\PriceListMode;
@@ -253,8 +254,8 @@ final class PriceListWriter
 
         $basisPoints = PromotionWriter::parsePercent($data['percentage'] ?? null);
 
-        // a discount of 100 % (a free product) or of 0 is not a campaign
-        if ($basisPoints === null || $basisPoints >= 10000) {
+        // a discount of 100 % (a free product) or of 0 is not a campaign; a promo code, unlike a price list, may be 100 % (a gift code) — VAL-4c
+        if ($basisPoints === null || $basisPoints >= BasisPoints::MAX) {
             $errors['percentage'][] = __('price_lists.errors.percentage_invalid');
             $basisPoints = 1;
         }
