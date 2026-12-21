@@ -59,6 +59,11 @@ use LogicException;
  * reviseDelivery(); ACC-4b added the third documented exception, below.)
  * Every other field is frozen: no setter, no reconstitute-and-resave.
  *
+ * VAL-4d: THREE MORE NARROW WRITES, each a named method, so nothing writes the `orders` table around the aggregate any more: the courier tracking number
+ * (recordTracking(): while the order is still being worked on, or the clear of a cancelled voucher at any time; NOT an edit, no edit_revision bump), the
+ * «the shipping price was typed by staff» mark (markShippingPriceManual(): part of an edit, the caller's one bump covers it), and the owner of a GUEST
+ * order (attachToAccount(): once, guest → account, never moved again; the same kind of structural, one-time reference as assignId(), CLAUDE.md rule 7).
+ *
  * THE RETENTION EXCEPTION (ACC-4b, acc-4-gdpr-design.md D8): anonymise() is the
  * one-way erasure of the PERSONAL fields of a finished order once the
  * merchant's retention period has ended (see the method). It is lawful erasure
@@ -83,7 +88,8 @@ final class Order
     private function __construct(
         private ?string $id,
         private readonly string $clientId,
-        private readonly ?string $accountId,
+        // NOT readonly (VAL-4d) — attachToAccount() sets it ONCE, from null (a guest order) to the account that proved the email.
+        private ?string $accountId,
         private readonly string $transactionId,
         private string $email,
         private readonly Currency $currency,
@@ -155,6 +161,9 @@ final class Order
         private ?string $recipientEmail = null,
         // ACC-4b (acc-4-gdpr-design.md D8): when the personal data of this order was anonymised after the retention period; NULL = never. One-way.
         private ?DateTimeImmutable $anonymisedAt = null,
+        // VAL-4d: the courier tracking number (recordTracking()) and the mark that staff typed the shipping price (markShippingPriceManual()); both were columns the aggregate did not know.
+        private ?string $trackingNumber = null,
+        private bool $shippingPriceIsManual = false,
     ) {
         self::assertTermsProof($termsAcceptedAt, $termsVersion);
         self::assertConsentText($marketingConsent, $marketingConsentText);
@@ -709,6 +718,8 @@ final class Order
         ?int $parcelWeightGrams = null,
         ?string $recipientEmail = null,
         ?DateTimeImmutable $anonymisedAt = null,
+        ?string $trackingNumber = null,
+        bool $shippingPriceIsManual = false,
     ): self {
         return new self(
             id: $id,
@@ -757,6 +768,8 @@ final class Order
             parcelWeightGrams: $parcelWeightGrams,
             recipientEmail: $recipientEmail,
             anonymisedAt: $anonymisedAt,
+            trackingNumber: $trackingNumber === '' ? null : $trackingNumber,
+            shippingPriceIsManual: $shippingPriceIsManual,
         );
     }
 
@@ -784,9 +797,95 @@ final class Order
         return $this->accountId;
     }
 
+    /**
+     * VAL-4d: the owner of a GUEST order is set ONCE: the account whose verified email is the order's (the caller proves that). A structural, one-time
+     * reference like assignId() (CLAUDE.md rule 7), NOT a business fact of the order: nothing about the order's lines, money or delivery changes, so
+     * it is not an edit and does not bump edit_revision (a staff member's open edit dialog must not be refused because the customer verified their email).
+     * An order that has an owner is never moved to another one; an anonymised order has no email to attach by.
+     *
+     * @throws LogicException the order already belongs to an account, or is anonymised
+     * @throws InvalidArgumentException an empty account id
+     */
+    public function attachToAccount(string $accountId): void
+    {
+        if (trim($accountId) === '') {
+            throw new InvalidArgumentException('Order accountId must not be an empty string.');
+        }
+
+        if ($this->accountId !== null) {
+            throw new LogicException('Order already belongs to an account; attachToAccount() moves a guest order once and never again.');
+        }
+
+        if ($this->anonymisedAt !== null) {
+            throw new LogicException('An anonymised order is not attached to an account.');
+        }
+
+        $this->accountId = $accountId;
+    }
+
     public function transactionId(): string
     {
         return $this->transactionId;
+    }
+
+    /** VAL-4d: the courier tracking number; NULL = none. */
+    public function trackingNumber(): ?string
+    {
+        return $this->trackingNumber;
+    }
+
+    /** The statuses in which a tracking number may be set, corrected or cleared by hand: the order is still being worked on. */
+    public const TRACKING_WRITABLE_STATUSES = [OrderStatus::PLACED, OrderStatus::CONFIRMED, OrderStatus::SHIPPED];
+
+    /**
+     * VAL-4d (courier-integration-design.md §15.7): sets, replaces or clears (null) the courier tracking number. The shape of the number is the app
+     * layer's rule (TrackingNumber, Shipping's value class: this package does not import it); what this method owns is WHEN: only while the order is
+     * placed, confirmed or shipped — except the clear that follows a cancelled voucher ($clearsCancelledVoucher), which is allowed in every status, because
+     * an order may be cancelled first and its voucher cancelled afterwards. A number the order already has is no change (false).
+     *
+     * NOT AN EDIT: it does not bump edit_revision. The number is not a field of the edit forms, and a voucher created by a courier answer (a background
+     * source) while staff are editing the lines must not make their form stale; the order's history gets its own `tracking_recorded` event instead.
+     *
+     * @return bool true when the number changed
+     *
+     * @throws LogicException a set or manual edit in a status that does not allow it, or a clear that is not a cancelled voucher's, there
+     */
+    public function recordTracking(?string $number, bool $clearsCancelledVoucher = false): bool
+    {
+        $number = $number === null || trim($number) === '' ? null : $number;
+
+        if ($number === $this->trackingNumber) {
+            return false;
+        }
+
+        if ($clearsCancelledVoucher && $number !== null) {
+            throw new LogicException('Only a clear may follow a cancelled voucher.');
+        }
+
+        if (! $clearsCancelledVoucher && ! in_array($this->status, self::TRACKING_WRITABLE_STATUSES, true)) {
+            throw new LogicException("A tracking number cannot be changed while the order's status is \"{$this->status->value}\".");
+        }
+
+        $this->trackingNumber = $number;
+
+        return true;
+    }
+
+    /** VAL-4d: did staff type the shipping price by hand (a manual price), as opposed to it being the method's own rate? */
+    public function shippingPriceIsManual(): bool
+    {
+        return $this->shippingPriceIsManual;
+    }
+
+    /**
+     * VAL-4d: marks the shipping price as typed by staff (true) or as the method's own rate (false). Part of changing the delivery, so it runs
+     * where the order is editable (assertEditable()) and the caller's ONE edit_revision bump covers it.
+     */
+    public function markShippingPriceManual(bool $manual): void
+    {
+        $this->assertEditable();
+
+        $this->shippingPriceIsManual = $manual;
     }
 
     public function email(): string

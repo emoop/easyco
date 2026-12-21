@@ -15,7 +15,7 @@ trait InsertsCustomerOrders
     private int $orderSeq = 0;
 
     /**
-     * @param  array<string, mixed>  $o  overrides: email, first, last, phone, status, total (minor), placed_at, account_id, consent, consent_text, currency
+     * @param  array<string, mixed>  $o  overrides: email, first, last, phone, status, total (minor), placed_at, account_id, consent, consent_text, currency, country, city, address_line_1 (an order the Order aggregate can read needs the three: a street order without a country is not one)
      */
     private function insertOrder(array $o = []): int
     {
@@ -49,6 +49,7 @@ trait InsertsCustomerOrders
                 'recipient_first_name' => $first, 'recipient_last_name' => $last,
                 'name_key' => array_key_exists('name_key', $o) ? $o['name_key'] : IdentityKeys::name($first, $last),
                 'account_id' => $o['account_id'] ?? null,
+                'country' => $o['country'] ?? null, 'city' => $o['city'] ?? null, 'address_line_1' => $o['address_line_1'] ?? null,
                 'marketing_consent' => $o['consent'] ?? false, 'marketing_consent_text' => ! empty($o['consent']) ? ($o['consent_text'] ?? 'I agree') : null,
                 'anonymised_at' => $o['anonymised_at'] ?? null,
                 'created_at' => now(), 'updated_at' => now(),

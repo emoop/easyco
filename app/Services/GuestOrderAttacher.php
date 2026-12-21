@@ -2,11 +2,15 @@
 
 namespace App\Services;
 
+use App\Enums\OrderEventType;
+use DateTimeImmutable;
 use EasyCo\Account\Persistence\Eloquent\AccountModel;
 use EasyCo\Extensibility\Hook;
+use EasyCo\Order\Contracts\OrderRepository;
 use EasyCo\Order\IdentityKeys;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use InvalidArgumentException;
 use Throwable;
 
 /**
@@ -23,6 +27,8 @@ use Throwable;
  * account (add(): once, only while it is still a guest order whose email key is the account's) or says «Не е моя» (dismiss(): hidden for good, the order stays
  * a guest order). attach() never takes an order that has such a row, whatever its status. An unverified account gets no row (as before: nothing).
  *
+ * VAL-4d: the owner is written through the Order aggregate (see claimInOpenTransaction()), never by a raw update of `orders`.
+ *
  * attach() NEVER throws (a trigger must not turn into a 500): a failure is logged with the account id and the count so far only (no email), and the next trigger
  * or the command retries. The hook `account.orders_attached` `(string $accountId, int $count)` is fired once, after the writes, only when something was attached.
  */
@@ -38,6 +44,12 @@ final class GuestOrderAttacher
 
     /** SEC-4a.1: the most guest orders the band lists at once (the oldest first are the next ones) */
     public const BAND_LIMIT = 20;
+
+    public function __construct(
+        private readonly OrderRepository $orders,
+        private readonly OrderEventRecorder $events,
+    ) {
+    }
 
     public function attach(AccountModel $account): int
     {
@@ -59,7 +71,14 @@ final class GuestOrderAttacher
                     // SEC-4a.1: an order with an order_attach_requests row is attached only by the owner's «Добави» (add()), never in bulk
                     ->whereNotExists(static fn ($q) => $q->select(DB::raw(1))->from('order_attach_requests')->whereColumn('order_attach_requests.order_id', 'orders.id'))
                     ->orderBy('id')->limit(self::CHUNK)->pluck('id');
-                $moved = $ids->isEmpty() ? 0 : DB::table('orders')->whereIn('id', $ids)->whereNull('account_id')->update(['account_id' => $account->getKey()]);
+                // VAL-4d: each order goes through the Order aggregate (its row lock, Order::attachToAccount(), the repository and an `account_attached` history event), one short
+                // transaction per order. Still conditional on the order being a guest order at that moment, so even a race cannot move another account's order.
+                $moved = 0;
+
+                foreach ($ids as $orderId) {
+                    $moved += $this->claim((string) $orderId, (string) $account->getKey(), $key) ? 1 : 0;
+                }
+
                 $count += $moved;
             } while ($ids->count() === self::CHUNK && $moved > 0);
         } catch (Throwable $e) {
@@ -148,7 +167,7 @@ final class GuestOrderAttacher
                 return false;
             }
 
-            if (DB::table('orders')->where('id', $orderId)->whereNull('account_id')->where('email_key', $key)->update(['account_id' => $account->getKey()]) !== 1) {
+            if (! $this->claimInOpenTransaction($orderId, (string) $account->getKey(), $key)) {
                 return false;
             }
 
@@ -166,6 +185,40 @@ final class GuestOrderAttacher
         }
 
         return $added;
+    }
+
+    /** One guest order → the account, in its own transaction. False when it is no longer a guest order of this email key. */
+    private function claim(string $orderId, string $accountId, string $key): bool
+    {
+        return DB::transaction(fn (): bool => $this->claimInOpenTransaction($orderId, $accountId, $key));
+    }
+
+    /**
+     * VAL-4d: the ONE way an order gets its owner: under the order's row lock, only while it is a guest order (not anonymised) whose email key is `$key`, set through
+     * Order::attachToAccount() and the repository, and recorded as an `account_attached` event in the order's history. NOT an edit: edit_revision is not bumped (the
+     * order's lines, money and delivery do not change, and a staff member's open edit form must not be refused because the customer verified an email).
+     * Must run inside the caller's transaction.
+     */
+    private function claimInOpenTransaction(string $orderId, string $accountId, string $key): bool
+    {
+        try {
+            $order = $this->orders->findByIdForUpdate($orderId);
+        } catch (InvalidArgumentException) {
+            // a stored row the aggregate refuses to read (a legacy order that breaks its own rules) is skipped, never let to block the others; the id only, no email
+            Log::warning('account.order_attach_unreadable', ['order_id' => $orderId]);
+
+            return false;
+        }
+
+        if ($order === null || $order->accountId() !== null || $order->isAnonymised() || IdentityKeys::email($order->email()) !== $key) {
+            return false;
+        }
+
+        $order->attachToAccount($accountId);
+        $this->orders->save($order);
+        $this->events->record($orderId, OrderEventType::ACCOUNT_ATTACHED, null, null, null, null, DateTimeImmutable::createFromInterface(now()));
+
+        return true;
     }
 
     /** SEC-4a.1: «Не е моя». Hides the order from $account for good (the row becomes `dismissed`); the order stays a guest order. False when there is nothing to hide. */

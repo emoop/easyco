@@ -182,6 +182,7 @@ return [
         'payment_mismatch_accepted' => 'Приета е различна сума на превода',
         'anonymised' => 'Поръчката е анонимизирана',
         'delivery_changed' => 'Доставката е променена',
+        'account_attached' => 'Поръчката е добавена към клиентски профил',
     ],
 
     // Order context (order-context-design.md 2.1.1, stage C2-A): one label per case of the seven enums, pinned by OrderContextEnumLabelsTest.

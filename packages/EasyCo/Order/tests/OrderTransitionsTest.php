@@ -102,6 +102,10 @@ final class OrderTransitionsTest extends TestCase
         // order-editing-design.md §2.2, stage 3b (D1) — the edit-revision
         // counter's accessor and its one increment. Neither touches $status.
         'editRevision', 'bumpEditRevision',
+        // VAL-4d: the three narrow writes that used to go around the aggregate (tracking number, owner of a guest order, manual shipping price mark) and
+        // their accessors. None moves $status: recordTracking() and attachToAccount() take a parameter (so the no-argument loop below skips them), and
+        // markShippingPriceManual() too.
+        'trackingNumber', 'recordTracking', 'attachToAccount', 'shippingPriceIsManual', 'markShippingPriceManual',
     ];
 
     /** The street-address fixture OrderTest uses, with the status under test. */

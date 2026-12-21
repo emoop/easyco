@@ -72,6 +72,9 @@ final class EloquentOrderRepository implements OrderRepository
         $model->recipient_email = $order->recipientEmail();
         $model->anonymised_at = $order->anonymisedAt();
         $model->edit_revision = $order->editRevision();
+        // VAL-4d: the tracking number and the manual-price mark are the aggregate's own now (recordTracking(), markShippingPriceManual())
+        $model->tracking_number = $order->trackingNumber();
+        $model->shipping_price_is_manual = $order->shippingPriceIsManual();
 
         // THE IDENTITY KEYS (cod-protection-design.md section 2): derived from the order's own contact and delivery facts by the ONE
         // normaliser, written in the SAME insert as the order (no query of their own) and recomputed by every save, so an edit of the phone,
@@ -179,6 +182,8 @@ final class EloquentOrderRepository implements OrderRepository
             parcelWeightGrams: $model->parcel_weight_grams === null ? null : (int) $model->parcel_weight_grams,
             recipientEmail: $model->recipient_email,
             anonymisedAt: $model->anonymised_at === null ? null : DateTimeImmutable::createFromInterface($model->anonymised_at),
+            trackingNumber: $model->tracking_number === null || $model->tracking_number === '' ? null : (string) $model->tracking_number,
+            shippingPriceIsManual: (bool) $model->shipping_price_is_manual,
         );
     }
 }
