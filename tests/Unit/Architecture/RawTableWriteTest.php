@@ -35,9 +35,6 @@ class RawTableWriteTest extends TestCase
     private const PINNED = [
         // ---- orders and the rows around them
         'app/Console/Commands/RebuildOrderIdentityKeys.php' => [1, 'orders: direct update of the four identity-key columns by a rebuild command, to move behind the Order aggregate — VAL-4'],
-        'app/Services/DeliveryChange/OrderDeliveryChanger.php' => [1, 'orders: direct update of shipping_price_is_manual, to move behind the Order aggregate — VAL-4'],
-        'app/Services/GuestOrderAttacher.php' => [2, 'orders: direct update of account_id when a guest order is attached, to move behind the Order aggregate — VAL-4'],
-        'app/Services/OrderTrackingRecorder.php' => [1, 'orders: direct update of tracking_number, to move behind the Order aggregate — VAL-4'],
         'app/Services/OrderPlacementSnapshotWriter.php' => [1, 'order_placement_snapshots: the snapshot row is created through its model by an app-layer writer, to move behind the Order package — VAL-4'],
         'app/Privacy/OrderAnonymiser.php' => [4, 'personal fields of the order snapshot, payments, refunds and receipts after the retention period — sanctioned, rule 4 (ACC-4b)'],
         'app/Services/PhoneBackfill.php' => [1, 'phone columns of orders and addresses, one-off backfill; the table is named by a variable — VAL-4'],
@@ -118,6 +115,40 @@ class RawTableWriteTest extends TestCase
         ksort($found);
 
         $this->assertSame($pinned, $found, 'a direct write to a package table was added or removed outside the package\'s Persistence folder. Go through the package (its aggregate and repository), or pin the new site in PINNED with its reason and the task that removes it. Found: '.json_encode($lines, JSON_UNESCAPED_SLASHES));
+    }
+
+    /**
+     * VAL-4d: these three order writes now go through the Order aggregate (Order::recordTracking(), attachToAccount(), markShippingPriceManual()) and the OrderRepository. They are
+     * no longer pinned, and the scanner still finds the same write if somebody puts one back: the first test above then fails for the file, and so does this one.
+     */
+    public function test_the_order_writes_removed_in_val_4d_stay_removed(): void
+    {
+        foreach (['app/Services/DeliveryChange/OrderDeliveryChanger.php', 'app/Services/GuestOrderAttacher.php', 'app/Services/OrderTrackingRecorder.php'] as $file) {
+            $this->assertArrayNotHasKey($file, self::PINNED, $file.' writes `orders` through the aggregate: do not pin a raw write again');
+
+            $writes = PackageSourceScanner::writes((string) file_get_contents(dirname(__DIR__, 3).'/'.$file), $this->tables(), $this->models());
+            $this->assertSame([], $writes, $file.' writes a package table directly again');
+        }
+
+        $putBack = <<<'PHP'
+            <?php
+            use Illuminate\Support\Facades\DB;
+            class GuestOrderAttacher
+            {
+                public function attach(int $accountId, array $ids): int
+                {
+                    return DB::table('orders')->whereIn('id', $ids)->whereNull('account_id')->update(['account_id' => $accountId]);
+                }
+
+                public function track(string $orderId): void
+                {
+                    DB::table('orders')->where('id', $orderId)->update(['tracking_number' => 'X']);
+                    DB::table('orders')->where('id', $orderId)->update(['shipping_price_is_manual' => true]);
+                }
+            }
+            PHP;
+
+        $this->assertCount(3, PackageSourceScanner::writes($putBack, $this->tables(), $this->models()), 'the scanner must see each of the three writes that were removed');
     }
 
     public function test_every_pinned_entry_has_a_count_and_a_reason(): void

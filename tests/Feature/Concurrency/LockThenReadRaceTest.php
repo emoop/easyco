@@ -196,7 +196,7 @@ class LockThenReadRaceTest extends TestCase
     {
         $email = 'owner@example.com';
         $accountId = $this->insertAccount($email);
-        $orderId = $this->insertOrder(['email' => $email]);
+        $orderId = $this->insertOrder(['email' => $email, 'country' => 'BG', 'city' => 'Sofia', 'address_line_1' => 'ul. Vitosha 1']);
         DB::table('order_attach_requests')->insert(['order_id' => $orderId, 'account_id' => $accountId, 'status' => GuestOrderAttacher::PENDING, 'created_at' => now(), 'updated_at' => now()]);
         $fired = 0;
         \EasyCo\Extensibility\Hook::action('account.orders_attached', function () use (&$fired): void {

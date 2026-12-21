@@ -183,6 +183,7 @@ return [
         'payment_mismatch_accepted' => 'Different transfer amount accepted',
         'anonymised' => 'Order anonymised',
         'delivery_changed' => 'Delivery changed',
+        'account_attached' => 'The order was added to a customer account',
     ],
 
     // Order context (order-context-design.md 2.1.1, stage C2-A): one label per case of the seven enums, pinned by OrderContextEnumLabelsTest.

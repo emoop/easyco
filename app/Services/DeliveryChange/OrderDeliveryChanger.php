@@ -403,7 +403,7 @@ final class OrderDeliveryChanger
         }
 
         // Recalculating a manual price that comes out the same still changes something: the mark goes.
-        $unmarked = $plan->recalculated && (bool) DB::table('orders')->where('id', $orderId)->value('shipping_price_is_manual');
+        $unmarked = $plan->recalculated && $order->shippingPriceIsManual();
 
         $clearTracking = $request->clearTrackingNumber && $before['courier'] !== $order->shippingCourier();
 
@@ -424,14 +424,14 @@ final class OrderDeliveryChanger
             throw DeliveryChangeRefusedException::because(DeliveryChangeRefusedException::PAYMENT_NOT_ANSWERED);
         }
 
-        // 8.
+        // 8. A manual price is marked; a recalculated one (asked for, or the method or kind changed) is not; otherwise the mark stays as it was.
+        // VAL-4d: the mark is the aggregate's own (Order::markShippingPriceManual()), written by the SAME save as the rest, under the one edit_revision bump.
+        if ($plan->isOverride() || $plan->recalculated || ! $sameService) {
+            $order->markShippingPriceManual($plan->isOverride());
+        }
+
         $order->bumpEditRevision();
         $this->orders->save($order);
-
-        // A manual price is marked; a recalculated one (asked for, or the method or kind changed) is not; otherwise the mark stays as it was.
-        if ($plan->isOverride() || $plan->recalculated || ! $sameService) {
-            DB::table('orders')->where('id', $orderId)->update(['shipping_price_is_manual' => $plan->isOverride()]);
-        }
 
         // 9. The point row follows the order.
         if (! $keepRow) {

@@ -75,4 +75,6 @@ enum OrderEventType: string
     case ANONYMISED = 'anonymised';
     // COUR-2c: staff changed the delivery. No status change, no transaction; `reason` is the Bulgarian from → to line (holds personal data).
     case DELIVERY_CHANGED = 'delivery_changed';
+    // VAL-4d: a guest order got its owner (the account whose verified email it was placed with, or the owner's «Добави»). No status change, no reason.
+    case ACCOUNT_ATTACHED = 'account_attached';
 }

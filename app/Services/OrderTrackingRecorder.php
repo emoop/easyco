@@ -9,17 +9,20 @@ use App\Hooks\AfterCommit;
 use App\Hooks\HookEventContext;
 use App\Services\Exceptions\TrackingRecordRefusedException;
 use DateTimeImmutable;
+use EasyCo\Order\Contracts\OrderRepository;
 use EasyCo\Shipping\Carrier\TrackingNumber;
 use EasyCo\Staff\Enums\Permission;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 /**
- * THE ONLY WRITER of `orders.tracking_number` (courier-integration-design.md §15.7, §15.13.4; order-editing-design.md §3 E6, amended).
+ * THE ONLY WRITER of the order's tracking number (courier-integration-design.md §15.7, §15.13.4; order-editing-design.md §3 E6, amended).
  *
- * The column is outside the Order aggregate (as it always was: it was added for E6 and only ever read). In ONE transaction this sets or clears
- * the number under the order's row lock and appends ONE `TRACKING_RECORDED` event; after the commit it fires `order.tracking_recorded`
- * (through AfterCommit, with the HookEventContext of that very row).
+ * VAL-4d: the number is the Order aggregate's own now (`Order::recordTracking()`), written through the OrderRepository: no `orders` row is touched around
+ * the aggregate any more. In ONE transaction this loads the order under its row lock, sets or clears the number and appends ONE `TRACKING_RECORDED` event; after
+ * the commit it fires `order.tracking_recorded` (through AfterCommit, with the HookEventContext of that very row).
+ * NOT AN EDIT: `edit_revision` is NOT bumped (a courier answer that records a voucher's number while staff edit the lines must not make their form stale; the
+ * number is no field of the edit forms, and the history's `tracking_recorded` event is the trace).
  *
  * WHAT IS ALLOWED, by order status:
  *   - a SET, or a manual EDIT, or a clear that is not a voucher cancel: only while `placed`, `confirmed` or `shipped`; refused in `delivered`, `cancelled`, `refunded`;
@@ -50,6 +53,7 @@ final class OrderTrackingRecorder
     public const WRITABLE_STATUSES = ['placed', 'confirmed', 'shipped'];
 
     public function __construct(
+        private readonly OrderRepository $orders,
         private readonly OrderEventRecorder $events,
         private readonly TrackingLinks $links,
         private readonly CourierDirectory $couriers,
@@ -96,13 +100,13 @@ final class OrderTrackingRecorder
         }
 
         $done = DB::transaction(function () use ($orderId, $number, $source, $occurredAt): ?array {
-            $order = DB::table('orders')->where('id', $orderId)->lockForUpdate()->first(['id', 'status', 'tracking_number', 'carrier_code']);
+            $order = $this->orders->findByIdForUpdate($orderId);
 
             if ($order === null) {
                 throw TrackingRecordRefusedException::orderNotFound($orderId);
             }
 
-            $previous = $order->tracking_number === null || $order->tracking_number === '' ? null : (string) $order->tracking_number;
+            $previous = $order->trackingNumber();
 
             if ($previous === $number) {
                 return null;
@@ -110,13 +114,14 @@ final class OrderTrackingRecorder
 
             $clearsAVoucher = $number === null && $source === self::SOURCE_SHIPMENT_CANCELLED;
 
-            if (! $clearsAVoucher && ! self::allowsSetIn((string) $order->status)) {
-                throw TrackingRecordRefusedException::statusNotAllowed((string) $order->status);
+            if (! $clearsAVoucher && ! self::allowsSetIn($order->status()->value)) {
+                throw TrackingRecordRefusedException::statusNotAllowed($order->status()->value);
             }
 
-            DB::table('orders')->where('id', $orderId)->update(['tracking_number' => $number, 'updated_at' => now()]);
+            $order->recordTracking($number, $clearsAVoucher);
+            $this->orders->save($order);
 
-            $storedCourier = $order->carrier_code === null ? null : (string) $order->carrier_code;
+            $storedCourier = $order->carrierCode();
 
             $event = $this->events->record(
                 orderId: $orderId,
