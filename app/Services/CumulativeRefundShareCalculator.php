@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use EasyCo\Pricing\Money;
+use EasyCo\Pricing\Rounding;
 use InvalidArgumentException;
 
 /**
@@ -61,10 +62,8 @@ final class CumulativeRefundShareCalculator
             ));
         }
 
-        $cumulative = static fn (int $n): int => intdiv($netPaidAmount->minorValue() * $n, $originalQuantity);
-
-        $share = $cumulative($alreadyReturned + $thisReturn) - $cumulative($alreadyReturned);
-
-        return Money::fromMinorUnits($share, $netPaidAmount->currency());
+        // VAL-4c rule 4: the telescoping floor lives in the one rounding policy
+        return Rounding::cumulativeShare($netPaidAmount, $originalQuantity, $alreadyReturned + $thisReturn)
+            ->subtract(Rounding::cumulativeShare($netPaidAmount, $originalQuantity, $alreadyReturned));
     }
 }

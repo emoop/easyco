@@ -6,6 +6,7 @@ use App\Services\Exceptions\PromotionInvalidException;
 use App\Support\StoreDateTime;
 use DateTimeImmutable;
 use EasyCo\Extensibility\Hook;
+use EasyCo\Pricing\BasisPoints;
 use EasyCo\Pricing\DefaultCurrency;
 use EasyCo\Pricing\Money;
 use EasyCo\Promotions\Contracts\PromotionRepository;
@@ -360,27 +361,17 @@ final class PromotionWriter
     }
 
     /**
-     * 12.5 / 12,5 / 12.50 => 1250 basis points: by string arithmetic (no float), at most two decimals, 0.01 to 100.
+     * 12.5 / 12,5 / 12.50 => 1250 basis points: by string arithmetic (no float), at most two decimals, 0.01 to 100 (BasisPoints::parse(), the one percent reader).
      */
     public static function parsePercent(mixed $raw): ?int
     {
-        $text = str_replace(',', '.', trim(self::text($raw)));
-
-        if (! preg_match('/^(\d{1,3})(?:\.(\d{1,2}))?$/', $text, $match)) {
-            return null;
-        }
-
-        $basisPoints = ((int) $match[1]) * 100 + (int) str_pad($match[2] ?? '', 2, '0');
-
-        return $basisPoints >= 1 && $basisPoints <= 10000 ? $basisPoints : null;
+        return BasisPoints::parse(self::text($raw))?->value();
     }
 
     /** The basis points as the text a merchant types: 1250 => "12.5", 1000 => "10". */
     public static function percentText(int $basisPoints): string
     {
-        $text = number_format($basisPoints / 100, 2, '.', '');
-
-        return rtrim(rtrim($text, '0'), '.');
+        return BasisPoints::of($basisPoints)->text();
     }
 
     private static function text(mixed $raw): string

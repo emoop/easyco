@@ -5,12 +5,13 @@ namespace App\Storefront\Badges;
 use App\Settings\StoreTimezone;
 use App\Storefront\ReadModels\Badge;
 use App\Storefront\ReadModels\PriceBlock;
+use EasyCo\Pricing\Rounding;
 
 /**
  * P7-1: the card's badges from the compiled set and the facts the card ALREADY has (badges-research.md §B): the price block the card prints, the total stock of its shown variations (the map `cards()` loaded) and the
  * store-local day the product was created (a column of the SAME products read). PURE: no query, no clock (the day of «today» is passed in), no markup. Only the built-ins exist here; P7-2 adds the kinds that need more.
  *
- *  - «Промо»        the price block is discounted (`regularFromMinor` set and above the final price): the word, or the percent `round((regular − final) / regular × 100)` half-up from the SAME block (none when < 1).
+ *  - «Промо»        the price block is discounted (`regularFromMinor` set and above the final price): the word, or the percent of (regular − final) / regular from the SAME block, rounded DOWN to a whole percent (VAL-4c; none when < 1).
  *  - «Нови»         the product is at most `days` whole store-local calendar days old.
  *  - «Последни бройки»  the total stock of the shown variations is between 1 and N (0 = sold out: the «Изчерпан» label owns that state).
  *  - «Безплатна доставка»  the card's LOWEST price (the «от» price) is at or above the store's free-shipping threshold, in the same currency (P7-2: the threshold is passed in; null = no badge).
@@ -60,16 +61,14 @@ final class BadgeResolver
         return $out;
     }
 
-    /** The percent of a discounted block as a whole number (half-up, integer maths only); 0 when the block is not discounted. */
+    /** The percent of a discounted block as a whole number, rounded DOWN so the badge never promises more than the real discount (VAL-4c rule 3: Rounding::wholePercentOff); 0 when the block is not discounted. */
     public static function percent(?PriceBlock $price): int
     {
-        if ($price === null || $price->regularFromMinor === null || $price->regularFromMinor <= 0 || $price->regularFromMinor <= $price->fromMinor) {
+        if ($price === null || $price->regularFromMinor === null) {
             return 0;
         }
 
-        $regular = $price->regularFromMinor;
-
-        return intdiv(200 * ($regular - $price->fromMinor) + $regular, 2 * $regular);
+        return Rounding::wholePercentOff($price->regularFromMinor, $price->fromMinor);
     }
 
     /** @param  array<string, mixed>  $row */

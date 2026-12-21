@@ -5,7 +5,8 @@
     "license": "MIT",
     "require": {
         "php": "^8.3",
-        "easyco/inventory": "@dev"
+        "easyco/inventory": "@dev",
+        "easyco/values": "@dev"
     },
     "require-dev": {
         "phpunit/phpunit": "^11.0"

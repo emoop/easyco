@@ -1161,6 +1161,7 @@
             },
             "require": {
                 "easyco/inventory": "@dev",
+                "easyco/values": "@dev",
                 "php": "^8.3"
             },
             "require-dev": {
@@ -1692,6 +1693,7 @@
             },
             "require": {
                 "easyco/pricing": "@dev",
+                "easyco/values": "@dev",
                 "php": "^8.3"
             },
             "require-dev": {

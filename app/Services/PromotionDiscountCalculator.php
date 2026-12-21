@@ -2,8 +2,10 @@
 
 namespace App\Services;
 
+use EasyCo\Pricing\BasisPoints;
 use EasyCo\Pricing\Currency;
 use EasyCo\Pricing\Money;
+use EasyCo\Pricing\Rounding;
 use EasyCo\Promotions\Enums\PromotionDiscountType;
 use EasyCo\Promotions\Promotion;
 use InvalidArgumentException;
@@ -45,12 +47,8 @@ use InvalidArgumentException;
  * anything other than amount(), because amount() IS what's being
  * allocated.
  *
- * roundedDivide() below is a byte-for-byte copy of
- * EloquentPriceResolver::roundedDivide() (itself a copy of Price's own
- * private rounding helper) — deliberately reimplemented here rather
- * than shared, same posture that private method's own docblock
- * describes: each consumer stays narrowly local rather than widening
- * another package's public API for one extra caller.
+ * ROUNDING (VAL-4c): the percent of the summed base is EasyCo\Pricing\Rounding::percentOf() — the one rounding policy; this class holds no rounding
+ * of its own.
  */
 final class PromotionDiscountCalculator
 {
@@ -73,11 +71,8 @@ final class PromotionDiscountCalculator
         $base = self::sumAmounts($eligibleAmounts, $currency);
 
         if ($promotion->discountType() === PromotionDiscountType::PERCENTAGE) {
-            $discountMinor = self::roundedDivide(
-                $base->minorValue() * $promotion->percentageBasisPoints(),
-                10000
-            );
-            $totalDiscount = Money::fromMinorUnits($discountMinor, $base->currency());
+            // VAL-4c rule 2: the percent of the SUM of the eligible lines, rounded ONCE, half-up
+            $totalDiscount = Rounding::percentOf($base, BasisPoints::of((int) $promotion->percentageBasisPoints()));
 
             return PromotionDiscountResult::uncapped($totalDiscount, self::allocate($totalDiscount, $eligibleAmounts));
         }
@@ -185,27 +180,5 @@ final class PromotionDiscountCalculator
         $weights = array_map(static fn (Money $amount) => $amount->minorValue(), $eligibleAmounts);
 
         return $totalDiscount->allocate($weights);
-    }
-
-    /**
-     * Half-up integer division, byte-for-byte the same algorithm as
-     * EloquentPriceResolver::roundedDivide() / Price::roundedDivide() —
-     * see this class's own docblock for why it's reimplemented here
-     * rather than shared.
-     */
-    private static function roundedDivide(int $numerator, int $denominator): int
-    {
-        $sign = ($numerator < 0) === ($denominator < 0) ? 1 : -1;
-        $numerator = abs($numerator);
-        $denominator = abs($denominator);
-
-        $quotient = intdiv($numerator, $denominator);
-        $remainder = $numerator - ($quotient * $denominator);
-
-        if ($remainder * 2 >= $denominator) {
-            $quotient++;
-        }
-
-        return $sign * $quotient;
     }
 }

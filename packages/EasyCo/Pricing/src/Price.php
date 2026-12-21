@@ -108,9 +108,9 @@ final class Price
             return $this->money;
         }
 
-        $netMinor = self::roundedDivide(
-            $this->money->minorValue() * 10000,
-            10000 + $this->taxRateBasisPoints
+        $netMinor = Rounding::halfUp(
+            $this->money->minorValue() * BasisPoints::MAX,
+            BasisPoints::MAX + $this->taxRateBasisPoints
         );
 
         return Money::fromMinorUnits($netMinor, $this->currency());
@@ -123,9 +123,9 @@ final class Price
             return $this->money;
         }
 
-        $grossMinor = self::roundedDivide(
-            $this->money->minorValue() * (10000 + $this->taxRateBasisPoints),
-            10000
+        $grossMinor = Rounding::halfUp(
+            $this->money->minorValue() * (BasisPoints::MAX + $this->taxRateBasisPoints),
+            BasisPoints::MAX
         );
 
         return Money::fromMinorUnits($grossMinor, $this->currency());
@@ -152,25 +152,5 @@ final class Price
         if ($taxRateBasisPoints < 0) {
             throw new InvalidArgumentException('Tax rate basis points cannot be negative.');
         }
-    }
-
-    /**
-     * Half-up integer division: rounds .5 and above up, pure integer math.
-     * Used instead of PHP's round() so nothing here ever touches a float.
-     */
-    private static function roundedDivide(int $numerator, int $denominator): int
-    {
-        $sign = ($numerator < 0) === ($denominator < 0) ? 1 : -1;
-        $numerator = abs($numerator);
-        $denominator = abs($denominator);
-
-        $quotient = intdiv($numerator, $denominator);
-        $remainder = $numerator - ($quotient * $denominator);
-
-        if ($remainder * 2 >= $denominator) {
-            $quotient++;
-        }
-
-        return $sign * $quotient;
     }
 }

@@ -345,6 +345,43 @@ final class ValueDoorScanner
         return $hits;
     }
 
+    /**
+     * ROUNDING (VAL-4c): percent-of-money maths and its rounding past `EasyCo\Pricing\Rounding`. In a statement that names money, a price, a discount, a refund, a percent or basis points: a call of `intdiv(` / `round(` /
+     * `floor(` / `ceil(` / `bcdiv(` / `bcmul(`; the literal 10000 (the basis-points denominator) or `* 100` / `/ 100` (a percent); and a function named like a rounding helper (`roundedDivide`, `halfUp`, `percentOf`).
+     * A hit is a LINE; the test pins how many each file may hold, with the reason (a size, a weight, a time, a ceiling written once…).
+     *
+     * @return list<array{line: int, what: string}>
+     */
+    public static function rounding(string $source): array
+    {
+        $t = self::tokens($source);
+        $hits = [];
+        $money = '/minor|money|amount|price|discount|refund|percent|basis|cost|tax|rate|total|share/i';
+
+        foreach ($t as $i => $token) {
+            $isCall = $token->id === T_STRING && ($t[$i + 1]->text ?? '') === '(' && ! in_array($t[$i - 1]->text ?? '', ['->', '?->', '::', 'function'], true);
+
+            if ($isCall && in_array(strtolower($token->text), ['intdiv', 'round', 'floor', 'ceil', 'bcdiv', 'bcmul'], true) && preg_match($money, self::statement($t, $i)) === 1) {
+                $hits[] = ['line' => $token->line, 'what' => $token->text.'( on money or a percent'];
+            }
+
+            if ($token->id === T_LNUMBER && $token->text === '10000' && preg_match($money, self::statement($t, $i)) === 1) {
+                $hits[] = ['line' => $token->line, 'what' => '10000, the basis-points denominator'];
+            }
+
+            if ($token->id === T_LNUMBER && $token->text === '100' && (in_array($t[$i - 1]->text ?? '', ['*', '/'], true) || in_array($t[$i + 1]->text ?? '', ['*', '/'], true))
+                && preg_match('/minor|money|amount|price|discount|refund|percent|basis|cost|tax|share/i', self::statement($t, $i)) === 1) {
+                $hits[] = ['line' => $token->line, 'what' => '* 100 or / 100 on money or a percent'];
+            }
+
+            if ($token->id === T_FUNCTION && preg_match('/^(roundedDivide|halfUp|percentOf)$/i', $t[$i + 1]->text ?? '') === 1) {
+                $hits[] = ['line' => $token->line, 'what' => 'a rounding helper of its own ('.$t[$i + 1]->text.')'];
+            }
+        }
+
+        return $hits;
+    }
+
     /** The name of the call whose argument list holds token `$i`, or '' when it is in none. */
     private static function calledName(array $t, int $i): string
     {
