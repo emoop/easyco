@@ -150,4 +150,61 @@ class EloquentStockLevelRepositoryTest extends TestCase
         $this->assertSame(1, StockLevelModel::count());
         $this->assertSame(15, $this->repository()->findByVariationId($variationId)->quantity());
     }
+
+    // ---- VAL-4d.2: deleteForVariations() ------------------------------------------------------------------------------------------
+
+    public function test_delete_for_variations_removes_the_listed_rows_and_only_those(): void
+    {
+        [$a, $b, $kept] = [$this->variationId(), $this->variationId(), $this->variationId()];
+        $noRow = $this->variationId();
+
+        foreach ([$a => 3, $b => 0, $kept => 9] as $id => $quantity) {
+            $this->repository()->save(StockLevel::forVariation((string) $id, $quantity));
+        }
+
+        $deleted = $this->repository()->deleteForVariations([$a, $b, $noRow, $a]);
+
+        $this->assertSame(2, $deleted, 'the rows that existed, a repeated or row-less id counts nothing');
+        $this->assertSame([$kept], StockLevelModel::pluck('variation_id')->map(fn ($id): string => (string) $id)->all());
+        $this->assertSame(9, $this->repository()->findByVariationId($kept)->quantity());
+    }
+
+    public function test_delete_for_variations_with_no_ids_runs_no_statement(): void
+    {
+        $queries = [];
+        DB::listen(function ($query) use (&$queries): void {
+            $queries[] = $query->sql;
+        });
+
+        $this->assertSame(0, $this->repository()->deleteForVariations([]));
+        $this->assertSame([], $queries);
+    }
+
+    public function test_delete_for_variations_is_chunked_at_500_ids_a_statement(): void
+    {
+        $deletes = [];
+        DB::listen(function ($query) use (&$deletes): void {
+            if (str_starts_with($query->sql, 'delete from `stock_levels`')) {
+                $deletes[] = substr_count($query->sql, '?');
+            }
+        });
+
+        // 1,201 ids, none with a row: the statement count is what is measured
+        $this->assertSame(0, $this->repository()->deleteForVariations(array_map('strval', range(900001, 901201))));
+        $this->assertSame([500, 500, 201], $deletes);
+    }
+
+    public function test_the_price_sort_decorator_delegates_a_delete_without_queuing_a_refresh(): void
+    {
+        \Illuminate\Support\Facades\Queue::fake();
+        $id = $this->variationId();
+        $this->repository()->save(StockLevel::forVariation($id, 4));
+        \Illuminate\Support\Facades\Queue::fake();   // forget what the save queued
+
+        $this->assertInstanceOf(\App\Services\PriceSort\StockRefreshingRepository::class, $this->repository(), 'the container hands out the decorated repository');
+        $this->assertSame(1, $this->repository()->deleteForVariations([$id]));
+
+        $this->assertSame(0, StockLevelModel::count());
+        \Illuminate\Support\Facades\Queue::assertNothingPushed();
+    }
 }

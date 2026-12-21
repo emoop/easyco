@@ -6,6 +6,7 @@ use App\Services\CatalogDeletion;
 use EasyCo\Cart\Persistence\Eloquent\CartLineModel;
 use EasyCo\Catalog\Persistence\Eloquent\ProductModel;
 use EasyCo\Catalog\Persistence\Eloquent\VariationModel;
+use EasyCo\Inventory\Contracts\StockLevelRepository;
 use EasyCo\Inventory\Persistence\Eloquent\StockLevelModel;
 use EasyCo\OperationalSales\Persistence\Eloquent\SaleLineModel;
 use EasyCo\Pricing\Enums\PriceListItemTargetType;
@@ -173,7 +174,8 @@ class PruneProductsToOriginal extends Command
         }
 
         DB::transaction(function () use ($doomedProductIds, $doomedVariationIds, $doomedVariationIdStrings, $doomedProductIdStrings): void {
-            StockLevelModel::whereIn('variation_id', $doomedVariationIds)->delete();
+            // VAL-4d.2: through Inventory's repository (chunked there)
+            app(StockLevelRepository::class)->deleteForVariations($doomedVariationIdStrings);
 
             $this->priceListItemsQuery($doomedVariationIdStrings, $doomedProductIdStrings)->delete();
 

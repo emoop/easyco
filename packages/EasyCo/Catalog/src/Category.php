@@ -26,6 +26,7 @@ final class Category
         private string $name,
         private string $slug,
         private ?string $pictureMediaAssetId = null,
+        private ?string $headerBlockId = null,
     ) {
         self::assertValidName($name);
         self::assertValidSlug($slug);
@@ -125,5 +126,29 @@ final class Category
     public function removePicture(): void
     {
         $this->pictureMediaAssetId = null;
+    }
+
+    /**
+     * VAL-4d.2 (CD-1b): the id of the HTML block shown above this category's list («Блок отгоре»): a plain string, no dependency on the content
+     * blocks (as the picture's media asset id). Written with the rest of the category by the repository's save(); that the block exists is
+     * the admin form's check (and the column's foreign key).
+     */
+    public function headerBlockId(): ?string
+    {
+        return $this->headerBlockId;
+    }
+
+    public function setHeaderBlock(string $blockId): void
+    {
+        if ($blockId === '') {
+            throw new InvalidArgumentException('A Category\'s header block id must not be empty.');
+        }
+
+        $this->headerBlockId = $blockId;
+    }
+
+    public function removeHeaderBlock(): void
+    {
+        $this->headerBlockId = null;
     }
 }

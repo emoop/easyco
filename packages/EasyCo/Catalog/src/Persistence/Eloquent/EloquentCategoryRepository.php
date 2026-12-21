@@ -26,6 +26,8 @@ final class EloquentCategoryRepository implements CategoryRepository
         $model->name = $category->name();
         $model->slug = $category->slug();
         $model->picture_media_asset_id = $category->pictureMediaAssetId();
+        // VAL-4d.2: «Блок отгоре» is the aggregate's, written by this one save
+        $model->header_block_id = $category->headerBlockId();
         $model->save();
 
         if ($category->id() === null) {
@@ -68,6 +70,7 @@ final class EloquentCategoryRepository implements CategoryRepository
             name: $model->name,
             slug: $model->slug,
             pictureMediaAssetId: $model->picture_media_asset_id !== null ? (string) $model->picture_media_asset_id : null,
+            headerBlockId: $model->header_block_id !== null ? (string) $model->header_block_id : null,
         );
     }
 }

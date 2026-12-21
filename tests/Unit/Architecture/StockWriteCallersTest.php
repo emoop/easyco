@@ -18,7 +18,8 @@ use RecursiveIteratorIterator;
  *  - `->setQuantity(` in a file that uses EasyCo\Inventory (the StockLevel entity; Cart's own CartLine::setQuantity() is not stock);
  *  - any write on the table itself: `StockLevelModel::` or `DB::table('stock_levels')` followed, in the same statement, by
  *    update / insert / upsert / create / increment / decrement / delete and their variants, and raw SQL that writes stock_levels.
- * The full list is pinned, so a new site is looked at (and classified here) rather than slipping by.
+ * VAL-4d.2: `->deleteForVariations(` on a StockLevelRepository is a site too (the stock rows of variations being deleted: the ONLY way a stock
+ * row is deleted outside Inventory). The full list is pinned, so a new site is looked at (and classified here) rather than slipping by.
  */
 class StockWriteCallersTest extends TestCase
 {
@@ -32,15 +33,15 @@ class StockWriteCallersTest extends TestCase
         // THE place a quantity is set
         'app/Services/StockAdjuster.php' => ['StockLevel::setQuantity', 'StockLevelRepository::save', 'StockLevelRepository::setIfQuantityIs'],
         // the app-layer decorator of the repository: delegates to the real one (P6a)
-        'app/Services/PriceSort/StockRefreshingRepository.php' => ['StockLevelRepository::save', 'StockLevelRepository::setIfQuantityIs'],
+        'app/Services/PriceSort/StockRefreshingRepository.php' => ['StockLevelRepository::deleteForVariations', 'StockLevelRepository::save', 'StockLevelRepository::setIfQuantityIs'],
         // the repository itself: its upsert, its compare-and-swap, its atomic deltas
         'packages/EasyCo/Inventory/src/Persistence/Eloquent/EloquentStockLevelRepository.php' => [
-            'StockLevelModel::decrement', 'StockLevelModel::firstOrCreate', 'StockLevelModel::increment', 'StockLevelModel::insertOrIgnore',
+            'StockLevelModel::decrement', 'StockLevelModel::delete', 'StockLevelModel::firstOrCreate', 'StockLevelModel::increment', 'StockLevelModel::insertOrIgnore',
             'StockLevelModel::update', 'StockLevelModel::updateOrCreate',
         ],
-        // the row goes with its variation (a permanent deletion; a dev-only prune command)
-        'app/Services/CatalogDeletion.php' => ['stock_levels::delete'],
-        'app/Console/Commands/PruneProductsToOriginal.php' => ['StockLevelModel::delete'],
+        // the row goes with its variation (a permanent deletion; a dev-only prune command): through the repository's deleteForVariations(), VAL-4d.2
+        'app/Services/CatalogDeletion.php' => ['StockLevelRepository::deleteForVariations'],
+        'app/Console/Commands/PruneProductsToOriginal.php' => ['StockLevelRepository::deleteForVariations'],
     ];
 
     public function test_the_stock_write_sites_are_the_known_ones(): void
@@ -67,6 +68,8 @@ class StockWriteCallersTest extends TestCase
                 public function c(): void { StockLevelModel::where('variation_id', 1)->update(['quantity' => 0]); StockLevelModel::where('x', 1)->first(); }
                 public function d(): void { DB::table('stock_levels')->where('id', 1)->increment('quantity'); DB::table('stock_levels')->count(); }
                 public function e(): void { $this->stockLevels->decrease('1', 2); DB::statement('UPDATE stock_levels SET quantity = 0'); }
+                public function f(): void { $this->stockLevels->deleteForVariations(['1']); $this->carts->deleteForVariations(['1']); }
+                public function g(): void { StockLevelModel::whereIn('variation_id', [1])->delete(); DB::table('stock_levels')->where('variation_id', 1)->delete(); }
             }
             PHP;
 
@@ -75,12 +78,34 @@ class StockWriteCallersTest extends TestCase
 
         $this->assertSame([
             'StockLevel::setQuantity',
+            'StockLevelModel::delete',
             'StockLevelModel::update',
+            'StockLevelRepository::deleteForVariations',
             'StockLevelRepository::save',
             'StockLevelRepository::setIfQuantityIs',
             'raw SQL',
+            'stock_levels::delete',
             'stock_levels::increment',
         ], $sites);
+    }
+
+    /** VAL-4d.2: the two raw deletes that were removed are not pinned any more, and putting either back is a site the pin does not know. */
+    public function test_the_removed_raw_stock_deletes_stay_removed(): void
+    {
+        foreach (['app/Services/CatalogDeletion.php', 'app/Console/Commands/PruneProductsToOriginal.php'] as $file) {
+            $this->assertSame(['StockLevelRepository::deleteForVariations'], self::KNOWN_SITES[$file], $file.' deletes stock through Inventory only');
+        }
+
+        $putBack = [
+            '<?php class A { public function a($variationId) { DB::table(\'stock_levels\')->where(\'variation_id\', $variationId)->delete(); } }',
+            '<?php class B { public function a($ids) { StockLevelModel::whereIn(\'variation_id\', $ids)->delete(); } }',
+        ];
+
+        foreach ($putBack as $source) {
+            $sites = $this->sitesIn($source);
+            $this->assertCount(1, $sites, 'the scanner sees the put-back delete');
+            $this->assertNotContains($sites[0], self::KNOWN_SITES['app/Services/CatalogDeletion.php']);
+        }
     }
 
     // ---- the scanner ----------------------------------------------------------------------------------------------------------
@@ -132,7 +157,7 @@ class StockWriteCallersTest extends TestCase
 
                 if ($method === 'setQuantity' && $usesInventory) {
                     $sites[] = 'StockLevel::setQuantity';
-                } elseif (in_array($method, ['save', 'setIfQuantityIs'], true) && $this->isRepositoryReceiver($tokens, $i, $repositories)) {
+                } elseif (in_array($method, ['save', 'setIfQuantityIs', 'deleteForVariations'], true) && $this->isRepositoryReceiver($tokens, $i, $repositories)) {
                     $sites[] = 'StockLevelRepository::'.$method;
                 }
             }

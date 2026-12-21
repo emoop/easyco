@@ -260,7 +260,7 @@ The picker needs a **resolved settlement** (one of our `shipping_settlements` id
 
 #### CHK-PP-2 / CHK-PP-3: the address book and the place field
 
-- **The book holds street addresses only.** An office or a locker is never saved to an account: checkout does not write it, `POST` / `PUT /api/addresses` refuse `pickup_point` (422 on `delivery_type`), and a checkout that sends the `address_id` of an old pick-up row is a 422 on `address_id`. There is no preferred or remembered point. `addresses:clean-book` (dry run unless `--apply`) removes old pick-up rows of accounts. The place seeding of COUR-2a.7 is removed.
+- **The book holds street addresses only.** An office or a locker is never saved to an account: checkout does not write it, `POST` / `PUT /api/addresses` refuse `pickup_point` (422 on `delivery_type`), and a checkout that sends the `address_id` of an old pick-up row is a 422 on `address_id`. There is no preferred or remembered point. The old pick-up rows of accounts were removed once by a one-off command that is gone now (VAL-4d.2). The place seeding of COUR-2a.7 is removed.
 - **The default.** A street address saved by checkout becomes the default only when the account has no default street address; it never replaces one.
 - **The place is resolved on load** (the rule above), and **nothing is preselected**: no courier, no kind, no office or locker.
 - **Unlinked BOX NOW lockers** (a point with no `settlement_id`) are merged into their settlement in the read layer (`PickupPointLists::unlinkedAssignment()`) when the name, or the postcode, decides it; otherwise they stay in their own group. Stored rows are not changed.

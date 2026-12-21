@@ -77,6 +77,16 @@ final class StockRefreshingRepository implements StockLevelRepository
         return $swapped;
     }
 
+    /**
+     * VAL-4d.2: the rows of variations that are being deleted. Delegates and nothing else, as the raw deletes it replaces did: there is no stock
+     * change to refresh a price for (the variation and its product row go in the same transaction), and the deleting caller purges the product's
+     * pages itself (CachePurgeCollector::addProducts).
+     */
+    public function deleteForVariations(array $variationIds): int
+    {
+        return $this->inner->deleteForVariations($variationIds);
+    }
+
     private function refreshProductOf(string $variationId): void
     {
         $productId = DB::table('catalog_variations')->where('id', $variationId)->value('product_id');

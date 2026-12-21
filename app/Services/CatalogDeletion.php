@@ -11,6 +11,7 @@ use EasyCo\Catalog\Exceptions\ProductNotDeletableException;
 use EasyCo\Catalog\Exceptions\VariationNotDeletableException;
 use EasyCo\Catalog\Product;
 use EasyCo\Catalog\Variation;
+use EasyCo\Inventory\Contracts\StockLevelRepository;
 use EasyCo\Pricing\Enums\PriceListItemTargetType;
 use EasyCo\Pricing\Enums\PriceListScopeType;
 use EasyCo\Promotions\Enums\PromotionScopeType;
@@ -76,6 +77,7 @@ final class CatalogDeletion
         private readonly ProductRepository $products,
         private readonly VariationRepository $variations,
         private readonly ActivityLogger $activityLogger,
+        private readonly StockLevelRepository $stockLevels,
     ) {
     }
 
@@ -376,7 +378,8 @@ final class CatalogDeletion
      */
     private function deleteVariationConfigurationRows(string $variationId): void
     {
-        DB::table('stock_levels')->where('variation_id', $variationId)->delete();
+        // VAL-4d.2: the stock row goes through Inventory's repository (still FIRST: the order is the lock order's own)
+        $this->stockLevels->deleteForVariations([$variationId]);
         DB::table('cart_lines')->where('variation_id', $variationId)->delete();
         DB::table('pricing_price_list_items')
             ->where('target_type', PriceListItemTargetType::VARIATION->value)
