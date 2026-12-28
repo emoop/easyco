@@ -134,12 +134,12 @@ class CatalogTagRepositoryTest extends TestCase
         $tagRepository->save($winter);
 
         for ($i = 1; $i <= 3; $i++) {
-            $product = Product::createSimple("Product {$i}", "SKU-{$i}", "product-{$i}");
+            $product = Product::createSimple("Product {$i}", "SKU-{$i}", "product-{$i}", createdAt: now()->toDateTimeImmutable());
             $productRepository->save($product);
             $productTagRepository->save(new ProductTag(id: null, productId: $product->id(), tagId: $summer->id()));
         }
 
-        $unrelated = Product::createSimple('Unrelated', 'SKU-unrelated', 'unrelated');
+        $unrelated = Product::createSimple('Unrelated', 'SKU-unrelated', 'unrelated', createdAt: now()->toDateTimeImmutable());
         $productRepository->save($unrelated);
         $productTagRepository->save(new ProductTag(id: null, productId: $unrelated->id(), tagId: $winter->id()));
 

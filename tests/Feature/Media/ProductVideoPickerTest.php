@@ -47,7 +47,7 @@ class ProductVideoPickerTest extends TestCase
 
     private function product(): ProductModel
     {
-        $product = Product::createSimple('Clip', 'SKU-CLIP', 'clip');
+        $product = Product::createSimple('Clip', 'SKU-CLIP', 'clip', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         return ProductModel::where('slug', 'clip')->firstOrFail();

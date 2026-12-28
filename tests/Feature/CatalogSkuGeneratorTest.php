@@ -129,7 +129,7 @@ class CatalogSkuGeneratorTest extends TestCase
 
     public function test_variation_sku_generates_the_base_n_pattern_sequentially(): void
     {
-        $product = Product::createVariable('T-Shirt', '154215', 't-shirt');
+        $product = Product::createVariable('T-Shirt', '154215', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->colorAxis()]);
 
         $firstSku = Hook::apply('catalog.variation.sku', '', '154215', $product);
@@ -146,7 +146,7 @@ class CatalogSkuGeneratorTest extends TestCase
 
     public function test_variation_sku_passes_through_an_explicit_value_unchanged(): void
     {
-        $product = Product::createVariable('T-Shirt', '154215', 't-shirt');
+        $product = Product::createVariable('T-Shirt', '154215', 't-shirt', createdAt: now()->toDateTimeImmutable());
 
         $value = Hook::apply('catalog.variation.sku', 'CUSTOM-SKU', '154215', $product);
 
@@ -163,7 +163,7 @@ class CatalogSkuGeneratorTest extends TestCase
      */
     public function test_the_factory_closure_works_as_generate_s_sku_strategy(): void
     {
-        $product = Product::createVariable('T-Shirt', '154215', 't-shirt');
+        $product = Product::createVariable('T-Shirt', '154215', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->colorAxis()]);
 
         $generator = new VariationCombinationGenerator();

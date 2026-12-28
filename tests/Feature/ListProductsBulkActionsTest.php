@@ -92,7 +92,7 @@ class ListProductsBulkActionsTest extends TestCase
 
     private function simpleProduct(ProductStatus $status, string $slug, string $sku): ProductModel
     {
-        $product = Product::createSimple('Product '.$slug, $sku, $slug);
+        $product = Product::createSimple('Product '.$slug, $sku, $slug, createdAt: now()->toDateTimeImmutable());
 
         match ($status) {
             ProductStatus::ACTIVE => $product->publish(),
@@ -123,7 +123,7 @@ class ListProductsBulkActionsTest extends TestCase
         $white = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'White');
         app(AttributeValueRepository::class)->save($white);
 
-        $product = Product::createVariable('Bulk Variable', $baseSku, $slug);
+        $product = Product::createVariable('Bulk Variable', $baseSku, $slug, createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black, $white])]);
 
         if ($liveVariations > 0) {

@@ -48,7 +48,7 @@ class DemoPromotionsSeederTest extends TestCase
         self::$productCounter++;
         $suffix = (string) self::$productCounter;
 
-        $product = Product::createSimple("Demo Product {$suffix}", "SKU-DEMO-{$suffix}", "demo-product-{$suffix}");
+        $product = Product::createSimple("Demo Product {$suffix}", "SKU-DEMO-{$suffix}", "demo-product-{$suffix}", createdAt: now()->toDateTimeImmutable());
         $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
         $variationId = $product->variations()[0]->id();
@@ -106,17 +106,17 @@ class DemoPromotionsSeederTest extends TestCase
         $brandRepository->save($rare);
 
         for ($i = 1; $i <= 3; $i++) {
-            $product = Product::createSimple("Popular Product {$i}", "SKU-POP-{$i}", "popular-product-{$i}");
+            $product = Product::createSimple("Popular Product {$i}", "SKU-POP-{$i}", "popular-product-{$i}", createdAt: now()->toDateTimeImmutable());
             $product->assignBrand($popular->id());
             app(ProductRepository::class)->save($product);
         }
 
-        $rareProduct = Product::createSimple('Rare Product', 'SKU-RARE', 'rare-product');
+        $rareProduct = Product::createSimple('Rare Product', 'SKU-RARE', 'rare-product', createdAt: now()->toDateTimeImmutable());
         $rareProduct->assignBrand($rare->id());
         app(ProductRepository::class)->save($rareProduct);
 
         // An archived product for the popular brand must not count.
-        $archived = Product::createSimple('Archived Popular Product', 'SKU-POP-ARCH', 'archived-popular-product');
+        $archived = Product::createSimple('Archived Popular Product', 'SKU-POP-ARCH', 'archived-popular-product', createdAt: now()->toDateTimeImmutable());
         $archived->assignBrand($popular->id());
         $archived->publish();
         $archived->archive();
@@ -150,7 +150,7 @@ class DemoPromotionsSeederTest extends TestCase
         $popular = new \EasyCo\Catalog\Brand(id: null, name: 'Popular Brand', slug: 'popular-brand');
         app(\EasyCo\Catalog\Contracts\BrandRepository::class)->save($popular);
 
-        $product = Product::createSimple('Popular Product', 'SKU-POP', 'popular-product');
+        $product = Product::createSimple('Popular Product', 'SKU-POP', 'popular-product', createdAt: now()->toDateTimeImmutable());
         $product->assignBrand($popular->id());
         app(ProductRepository::class)->save($product);
 

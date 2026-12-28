@@ -200,7 +200,7 @@ class TagResourceTest extends TestCase
         app(TagRepository::class)->save($tag);
 
         for ($i = 1; $i <= 3; $i++) {
-            $product = Product::createSimple("Product {$i}", "SKU-{$i}", "product-{$i}");
+            $product = Product::createSimple("Product {$i}", "SKU-{$i}", "product-{$i}", createdAt: now()->toDateTimeImmutable());
             app(ProductRepository::class)->save($product);
             app(ProductTagRepository::class)->save(new ProductTag(id: null, productId: $product->id(), tagId: $tag->id()));
         }
@@ -217,7 +217,7 @@ class TagResourceTest extends TestCase
         $tag = new Tag(id: null, name: 'Summer', slug: 'summer');
         app(TagRepository::class)->save($tag);
 
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
         app(ProductTagRepository::class)->save(new ProductTag(id: null, productId: $product->id(), tagId: $tag->id()));
 
@@ -258,15 +258,15 @@ class TagResourceTest extends TestCase
         $winter = new Tag(id: null, name: 'Winter', slug: 'winter');
         app(TagRepository::class)->save($winter);
 
-        $summerProduct = Product::createSimple('Light Summer Dress', 'SKU-SUMMER', 'light-summer-dress');
+        $summerProduct = Product::createSimple('Light Summer Dress', 'SKU-SUMMER', 'light-summer-dress', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($summerProduct);
         app(ProductTagRepository::class)->save(new ProductTag(id: null, productId: $summerProduct->id(), tagId: $summer->id()));
 
-        $winterProduct = Product::createSimple('Heavy Winter Parka', 'SKU-WINTER', 'heavy-winter-parka');
+        $winterProduct = Product::createSimple('Heavy Winter Parka', 'SKU-WINTER', 'heavy-winter-parka', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($winterProduct);
         app(ProductTagRepository::class)->save(new ProductTag(id: null, productId: $winterProduct->id(), tagId: $winter->id()));
 
-        $untagged = Product::createSimple('Plain Untagged Glove', 'SKU-NONE', 'plain-untagged-glove');
+        $untagged = Product::createSimple('Plain Untagged Glove', 'SKU-NONE', 'plain-untagged-glove', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($untagged);
 
         $summerModel = TagModel::find($summer->id());

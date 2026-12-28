@@ -74,7 +74,7 @@ class CartReadCharacterizationTest extends TestCase
     {
         self::$counter++;
         $n = self::$counter;
-        $product = Product::createSimple("P5 Product {$n}", "P5-{$n}", "p5-product-{$n}");
+        $product = Product::createSimple("P5 Product {$n}", "P5-{$n}", "p5-product-{$n}", createdAt: now()->toDateTimeImmutable());
         $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
         $id = $product->variations()[0]->id();
@@ -92,7 +92,7 @@ class CartReadCharacterizationTest extends TestCase
         app(AttributeDefinitionRepository::class)->save($definition);
         $value = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'M');
         app(AttributeValueRepository::class)->save($value);
-        $product = Product::createVariable("P5 Variable {$n}", "P5-VAR-{$n}", "p5-variable-{$n}");
+        $product = Product::createVariable("P5 Variable {$n}", "P5-VAR-{$n}", "p5-variable-{$n}", createdAt: now()->toDateTimeImmutable());
         $product->setCatalogVisibility(CatalogVisibility::VISIBLE);
         $product->declareVariationAxes([new VariationAxis($definition, [$value])]);
         $variation = $product->addStandardVariation([$definition->id() => $value->id()], "P5-VAR-{$n}-M");

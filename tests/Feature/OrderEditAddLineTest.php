@@ -122,7 +122,7 @@ class OrderEditAddLineTest extends TestCase
     private function variation(string $key, string $name, string $price, int $stock = 50, ?string $sku = null): string
     {
         $sku ??= 'SKU-'.strtoupper($key);
-        $product = Product::createSimple($name, $sku, 'slug-'.strtolower($key).'-'.strtolower(Str::random(4)));
+        $product = Product::createSimple($name, $sku, 'slug-'.strtolower($key).'-'.strtolower(Str::random(4)), createdAt: now()->toDateTimeImmutable());
         // A merchant can only add what is on sale: published exactly as the
         // panel's own Publish action would (ProductResource's list defaults to
         // the ACTIVE status view, and this picker mirrors it).
@@ -185,7 +185,7 @@ class OrderEditAddLineTest extends TestCase
         // test_the_search_matches_a_product_name_a_sku_and_a_barcode... fail about 1 run in 36.
         // "TSBASE-" shares no fragment with any search term in this class.
         $baseSku = sprintf('TSBASE-%03d', ++$this->variableProductSequence);
-        $product = Product::createVariable($name, $baseSku, 't-shirt-'.strtolower(Str::random(6)));
+        $product = Product::createVariable($name, $baseSku, 't-shirt-'.strtolower(Str::random(6)), createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black, $white])]);
 
         $blackVariation = $product->addStandardVariation([$definition->id() => $black->id()], 'TSHIRT-BLACK');
@@ -426,7 +426,7 @@ class OrderEditAddLineTest extends TestCase
         $medium = new AttributeValue(id: null, attributeDefinitionId: $size->id(), value: 'M');
         app(AttributeValueRepository::class)->save($medium);
 
-        $product = Product::createVariable('Two Axis Tee', $baseSku, 'two-axis-'.strtolower(Str::random(6)));
+        $product = Product::createVariable('Two Axis Tee', $baseSku, 'two-axis-'.strtolower(Str::random(6)), createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($colour, [$black]), new VariationAxis($size, [$medium])]);
 
         $variation = $product->addStandardVariation(
@@ -545,26 +545,26 @@ class OrderEditAddLineTest extends TestCase
     {
         $search = app(OrderLineProductSearch::class);
 
-        $draft = Product::createSimple('Draft Widget', 'SKU-DRAFT', 'draft-widget');
+        $draft = Product::createSimple('Draft Widget', 'SKU-DRAFT', 'draft-widget', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($draft);   // its own default: draft
 
-        $archived = Product::createSimple('Archived Widget', 'SKU-ARCH', 'archived-widget');
+        $archived = Product::createSimple('Archived Widget', 'SKU-ARCH', 'archived-widget', createdAt: now()->toDateTimeImmutable());
         $archived->publish();
         $archived->archive();
         app(ProductRepository::class)->save($archived);
 
-        $hidden = Product::createSimple('Hidden Widget', 'SKU-HIDDEN', 'hidden-widget');
+        $hidden = Product::createSimple('Hidden Widget', 'SKU-HIDDEN', 'hidden-widget', createdAt: now()->toDateTimeImmutable());
         $hidden->publish();
         $hidden->setCatalogVisibility(CatalogVisibility::HIDDEN);
         app(ProductRepository::class)->save($hidden);
 
-        $unbuyable = Product::createSimple('Unbuyable Widget', 'SKU-UNBUYABLE', 'unbuyable-widget');
+        $unbuyable = Product::createSimple('Unbuyable Widget', 'SKU-UNBUYABLE', 'unbuyable-widget', createdAt: now()->toDateTimeImmutable());
         $unbuyable->publish();
         $unbuyableVariation = $unbuyable->variations()[0];
         $unbuyableVariation->setPurchasable(false);
         app(ProductRepository::class)->save($unbuyable);
 
-        $retired = Product::createSimple('Retired Widget', 'SKU-RETIRED', 'retired-widget');
+        $retired = Product::createSimple('Retired Widget', 'SKU-RETIRED', 'retired-widget', createdAt: now()->toDateTimeImmutable());
         $retired->publish();
         $retiredVariation = $retired->variations()[0];
         $retiredVariation->archive();
@@ -836,7 +836,7 @@ class OrderEditAddLineTest extends TestCase
         $this->actingAsStaffRole('Administrator');
         $order = $this->place();
 
-        $product = Product::createSimple('Unpriced Widget', 'SKU-UNPRICED', 'unpriced-widget');
+        $product = Product::createSimple('Unpriced Widget', 'SKU-UNPRICED', 'unpriced-widget', createdAt: now()->toDateTimeImmutable());
         $product->publish();
         app(ProductRepository::class)->save($product);
         $unpriced = (string) $product->variations()[0]->id();

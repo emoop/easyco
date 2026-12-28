@@ -419,7 +419,7 @@ class PromotionResourceFormTest extends TestCase
         $this->actingAsAdministrator();
         $this->withHeader('Referer', 'http://localhost/');
 
-        $product = Product::createSimple('E2E Product', 'E2E-1', 'e2e-product');
+        $product = Product::createSimple('E2E Product', 'E2E-1', 'e2e-product', createdAt: now()->toDateTimeImmutable());
         $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
         $id = $product->variations()[0]->id();

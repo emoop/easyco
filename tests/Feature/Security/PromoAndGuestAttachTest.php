@@ -62,7 +62,7 @@ final class PromoAndGuestAttachTest extends TestCase
     private function variation(int $stock = 20): string
     {
         $n = (string) ++self::$counter;
-        $product = Product::createSimple("Sec4 Product {$n}", "SEC4-{$n}", "sec4-product-{$n}");
+        $product = Product::createSimple("Sec4 Product {$n}", "SEC4-{$n}", "sec4-product-{$n}", createdAt: now()->toDateTimeImmutable());
         $product->publish();
         app(ProductRepository::class)->save($product);
         $variationId = (string) $product->variations()[0]->id();

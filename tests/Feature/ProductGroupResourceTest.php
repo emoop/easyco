@@ -217,7 +217,7 @@ class ProductGroupResourceTest extends TestCase
         app(ProductGroupRepository::class)->save($group);
 
         for ($i = 1; $i <= 3; $i++) {
-            $product = Product::createSimple("Product {$i}", "SKU-{$i}", "product-{$i}");
+            $product = Product::createSimple("Product {$i}", "SKU-{$i}", "product-{$i}", createdAt: now()->toDateTimeImmutable());
             $product->assignProductGroup($group->id());
             app(ProductRepository::class)->save($product);
         }
@@ -234,7 +234,7 @@ class ProductGroupResourceTest extends TestCase
         $group = new ProductGroup(id: null, code: 'shoes', name: 'Обувки');
         app(ProductGroupRepository::class)->save($group);
 
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         $product->assignProductGroup($group->id());
         app(ProductRepository::class)->save($product);
 
@@ -274,15 +274,15 @@ class ProductGroupResourceTest extends TestCase
         $shirts = new ProductGroup(id: null, code: 'shirts', name: 'Ризи');
         app(ProductGroupRepository::class)->save($shirts);
 
-        $shoeProduct = Product::createSimple('Leather Oxford Shoe', 'SKU-SHOE', 'leather-oxford-shoe');
+        $shoeProduct = Product::createSimple('Leather Oxford Shoe', 'SKU-SHOE', 'leather-oxford-shoe', createdAt: now()->toDateTimeImmutable());
         $shoeProduct->assignProductGroup($shoes->id());
         app(ProductRepository::class)->save($shoeProduct);
 
-        $shirtProduct = Product::createSimple('Cotton Dress Shirt', 'SKU-SHIRT', 'cotton-dress-shirt');
+        $shirtProduct = Product::createSimple('Cotton Dress Shirt', 'SKU-SHIRT', 'cotton-dress-shirt', createdAt: now()->toDateTimeImmutable());
         $shirtProduct->assignProductGroup($shirts->id());
         app(ProductRepository::class)->save($shirtProduct);
 
-        $groupless = Product::createSimple('Plain Groupless Scarf', 'SKU-NONE', 'plain-groupless-scarf');
+        $groupless = Product::createSimple('Plain Groupless Scarf', 'SKU-NONE', 'plain-groupless-scarf', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($groupless);
 
         $shoesModel = ProductGroupModel::find($shoes->id());

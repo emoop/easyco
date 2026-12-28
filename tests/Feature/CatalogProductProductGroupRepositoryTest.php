@@ -28,7 +28,7 @@ class CatalogProductProductGroupRepositoryTest extends TestCase
         $group = new ProductGroup(id: null, code: 'shoes', name: 'Обувки');
         $groupRepository->save($group);
 
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         $product->assignProductGroup($group->id());
         $productRepository->save($product);
 
@@ -41,7 +41,7 @@ class CatalogProductProductGroupRepositoryTest extends TestCase
     {
         $productRepository = app(ProductRepository::class);
 
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         $productRepository->save($product);
 
         $found = $productRepository->findById($product->id());

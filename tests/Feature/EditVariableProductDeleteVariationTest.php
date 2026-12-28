@@ -103,7 +103,7 @@ class EditVariableProductDeleteVariationTest extends TestCase
     {
         [$definition, $black, $white] = $this->persistedColorDefinition();
 
-        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black, $white])]);
         $product->addStandardVariation([$definition->id() => $black->id()], 'SKU-VAR-BLACK');
         $product->addStandardVariation([$definition->id() => $white->id()], 'SKU-VAR-WHITE');
@@ -584,7 +584,7 @@ class EditVariableProductDeleteVariationTest extends TestCase
         $medium = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'M');
         app(AttributeValueRepository::class)->save($medium);
 
-        $product = Product::createVariable('Other Shirt', 'SKU-OTHER', 'other-shirt');
+        $product = Product::createVariable('Other Shirt', 'SKU-OTHER', 'other-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$medium])]);
         $variation = $product->addStandardVariation([$definition->id() => $medium->id()], 'SKU-OTHER-M');
         app(ProductRepository::class)->save($product);

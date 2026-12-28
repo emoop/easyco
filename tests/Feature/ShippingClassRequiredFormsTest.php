@@ -68,7 +68,7 @@ class ShippingClassRequiredFormsTest extends TestCase
     {
         static $n = 0;
         $n++;
-        $product = Product::createSimple("Required Product {$n}", "RP-{$n}", "required-product-{$n}");
+        $product = Product::createSimple("Required Product {$n}", "RP-{$n}", "required-product-{$n}", createdAt: now()->toDateTimeImmutable());
         $product->variations()[0]->setShippingClass($class);
         app(ProductRepository::class)->save($product);
 
@@ -88,7 +88,7 @@ class ShippingClassRequiredFormsTest extends TestCase
             $values[$name] = $value;
         }
 
-        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, array_values($values))]);
         $black = $product->addStandardVariation([$definition->id() => $values['Black']->id()], 'SKU-VAR-BLACK');
         $white = $product->addStandardVariation([$definition->id() => $values['White']->id()], 'SKU-VAR-WHITE');

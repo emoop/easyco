@@ -70,7 +70,7 @@ class MeasurementsDuplicateTest extends TestCase
 
     private function simple(string $name = 'Phone'): string
     {
-        $p = Product::createSimple($name, 'SKU-'.++$this->n, 'p-'.$this->n);
+        $p = Product::createSimple($name, 'SKU-'.++$this->n, 'p-'.$this->n, createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($p);
 
         return (string) $p->id();
@@ -88,7 +88,7 @@ class MeasurementsDuplicateTest extends TestCase
             app(AttributeValueRepository::class)->save($v);
             $values[] = $v;
         }
-        $p = Product::createVariable('Shirt', 'SHIRT-'.$n, 'shirt-'.$n);
+        $p = Product::createVariable('Shirt', 'SHIRT-'.$n, 'shirt-'.$n, createdAt: now()->toDateTimeImmutable());
         $p->declareVariationAxes([new VariationAxis($def, $values)]);
         foreach ($values as $v) {
             $p->addStandardVariation([$def->id() => $v->id()], 'SHIRT-'.$n.'-'.$v->value());

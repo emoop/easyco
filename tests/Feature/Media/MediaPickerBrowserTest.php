@@ -428,7 +428,7 @@ class MediaPickerBrowserTest extends TestCase
 
     private function productId(int $i): int
     {
-        $product = \EasyCo\Catalog\Product::createSimple("P{$i}", "SKU-{$i}", "slug-{$i}");
+        $product = \EasyCo\Catalog\Product::createSimple("P{$i}", "SKU-{$i}", "slug-{$i}", createdAt: now()->toDateTimeImmutable());
         app(\EasyCo\Catalog\Contracts\ProductRepository::class)->save($product);
 
         return (int) $product->id();

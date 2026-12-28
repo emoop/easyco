@@ -19,11 +19,11 @@ class EloquentProductRepositoryFindBrandIdsByProductIdsTest extends TestCase
         $brand = new Brand(id: null, name: 'Nike', slug: 'nike');
         app(BrandRepository::class)->save($brand);
 
-        $withBrand = Product::createSimple('With Brand', 'SKU-1', 'with-brand');
+        $withBrand = Product::createSimple('With Brand', 'SKU-1', 'with-brand', createdAt: now()->toDateTimeImmutable());
         $withBrand->assignBrand($brand->id());
         app(ProductRepository::class)->save($withBrand);
 
-        $withoutBrand = Product::createSimple('Without Brand', 'SKU-2', 'without-brand');
+        $withoutBrand = Product::createSimple('Without Brand', 'SKU-2', 'without-brand', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($withoutBrand);
 
         $result = app(ProductRepository::class)->findBrandIdsByProductIds([$withBrand->id(), $withoutBrand->id()]);

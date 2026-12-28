@@ -68,7 +68,7 @@ class ProductSectionTextsTest extends TestCase
 
     private function product(): ProductModel
     {
-        app(ProductRepository::class)->save(Product::createSimple('Texts Product', 'SKU-TEXTS', 'texts-product'));
+        app(ProductRepository::class)->save(Product::createSimple('Texts Product', 'SKU-TEXTS', 'texts-product', createdAt: now()->toDateTimeImmutable()));
 
         return ProductModel::where('slug', 'texts-product')->firstOrFail();
     }
@@ -170,7 +170,7 @@ class ProductSectionTextsTest extends TestCase
         $black = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'Black');
         app(AttributeValueRepository::class)->save($black);
 
-        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black])]);
         $product->addStandardVariation([$definition->id() => $black->id()], 'SKU-VAR-BLACK');
         app(ProductRepository::class)->save($product);
@@ -253,7 +253,7 @@ class ProductSectionTextsTest extends TestCase
         app(AttributeDefinitionRepository::class)->save($definition);
         $black = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'Black');
         app(AttributeValueRepository::class)->save($black);
-        $product = Product::createVariable('Variable Shirt 2', 'SKU-VAR2', 'variable-shirt-2');
+        $product = Product::createVariable('Variable Shirt 2', 'SKU-VAR2', 'variable-shirt-2', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black])]);
         $product->addStandardVariation([$definition->id() => $black->id()], 'SKU-VAR2-BLACK');
         app(ProductRepository::class)->save($product);

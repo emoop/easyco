@@ -23,7 +23,7 @@ final class ProductVariationRemovalTest extends TestCase
 
     public function test_removing_a_standard_variation_detaches_only_that_variation(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt');
+        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->axis('1', 'color', ['5', '6'])]);
         $black = $product->addStandardVariation([1 => 5], 'SKU-BLACK');
         $white = $product->addStandardVariation([1 => 6], 'SKU-WHITE');
@@ -52,7 +52,7 @@ final class ProductVariationRemovalTest extends TestCase
      */
     public function test_the_removed_combination_can_immediately_be_added_back_as_a_new_variation(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt');
+        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->axis('1', 'color', ['5', '6'])]);
         $black = $product->addStandardVariation([1 => 5], 'SKU-BLACK');
 
@@ -68,11 +68,11 @@ final class ProductVariationRemovalTest extends TestCase
 
     public function test_removing_a_variation_belonging_to_another_product_throws(): void
     {
-        $productA = Product::createVariable('T-Shirt A', 'SKU-A', 't-shirt-a');
+        $productA = Product::createVariable('T-Shirt A', 'SKU-A', 't-shirt-a', createdAt: now()->toDateTimeImmutable());
         $productA->declareVariationAxes([$this->axis('1', 'color', ['5', '6'])]);
         $variationOfA = $productA->addStandardVariation([1 => 5], 'SKU-A-BLACK');
 
-        $productB = Product::createVariable('T-Shirt B', 'SKU-B', 't-shirt-b');
+        $productB = Product::createVariable('T-Shirt B', 'SKU-B', 't-shirt-b', createdAt: now()->toDateTimeImmutable());
         $productB->declareVariationAxes([$this->axis('1', 'color', ['5', '6'])]);
 
         $this->expectException(\LogicException::class);
@@ -82,7 +82,7 @@ final class ProductVariationRemovalTest extends TestCase
 
     public function test_removing_a_universal_variation_throws_and_leaves_the_product_untouched(): void
     {
-        $product = Product::createSimple('Nike Air Max', 'SKU-S', 'nike-air-max');
+        $product = Product::createSimple('Nike Air Max', 'SKU-S', 'nike-air-max', createdAt: now()->toDateTimeImmutable());
         $universal = $product->universalVariation();
 
         $this->assertNotNull($universal);

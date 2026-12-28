@@ -268,7 +268,7 @@ class ProductResourcePriceColumnTest extends TestCase
             $values[] = $value;
         }
 
-        $product = Product::createVariable("Product {$slug}", "SKU-{$slug}", $slug);
+        $product = Product::createVariable("Product {$slug}", "SKU-{$slug}", $slug, createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, $values)]);
 
         $variations = [];
@@ -314,7 +314,7 @@ class ProductResourcePriceColumnTest extends TestCase
         $value = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'M');
         app(AttributeValueRepository::class)->save($value);
 
-        $product = Product::createVariable('Product Level', 'SKU-LEVEL', 'product-level');
+        $product = Product::createVariable('Product Level', 'SKU-LEVEL', 'product-level', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$value])]);
         $variation = $product->addStandardVariation([$definition->id() => $value->id()], 'SKU-LEVEL-0');
         $variation->activate();

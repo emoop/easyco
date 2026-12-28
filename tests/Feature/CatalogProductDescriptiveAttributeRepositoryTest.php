@@ -30,7 +30,7 @@ class CatalogProductDescriptiveAttributeRepositoryTest extends TestCase
         $material = new AttributeDefinition(id: null, code: 'material', name: 'Material', type: AttributeType::TEXT);
         $definitionRepository->save($material);
 
-        $product = Product::createSimple('Plain Shirt', 'SKU-1', 'plain-shirt');
+        $product = Product::createSimple('Plain Shirt', 'SKU-1', 'plain-shirt', createdAt: now()->toDateTimeImmutable());
         $product->setDescriptiveAttribute($material, 'Cotton');
         $productRepository->save($product);
 
@@ -58,7 +58,7 @@ class CatalogProductDescriptiveAttributeRepositoryTest extends TestCase
         $black = new AttributeValue(id: null, attributeDefinitionId: $color->id(), value: 'Black');
         $valueRepository->save($black);
 
-        $product = Product::createSimple('Plain Shirt', 'SKU-1', 'plain-shirt');
+        $product = Product::createSimple('Plain Shirt', 'SKU-1', 'plain-shirt', createdAt: now()->toDateTimeImmutable());
         $product->setDescriptiveAttribute($color, $black);
         $productRepository->save($product);
 
@@ -82,7 +82,7 @@ class CatalogProductDescriptiveAttributeRepositoryTest extends TestCase
         $material = new AttributeDefinition(id: null, code: 'material', name: 'Material', type: AttributeType::TEXT);
         $definitionRepository->save($material);
 
-        $product = Product::createSimple('Plain Shirt', 'SKU-1', 'plain-shirt');
+        $product = Product::createSimple('Plain Shirt', 'SKU-1', 'plain-shirt', createdAt: now()->toDateTimeImmutable());
         $product->setDescriptiveAttribute($material, 'Cotton');
         $productRepository->save($product);
 
@@ -99,7 +99,7 @@ class CatalogProductDescriptiveAttributeRepositoryTest extends TestCase
     {
         $productRepository = app(ProductRepository::class);
 
-        $product = Product::createSimple('Plain Shirt', 'SKU-1', 'plain-shirt');
+        $product = Product::createSimple('Plain Shirt', 'SKU-1', 'plain-shirt', createdAt: now()->toDateTimeImmutable());
         $productRepository->save($product);
 
         $reloaded = $productRepository->findById($product->id());

@@ -56,7 +56,7 @@ class SalePriceRulesTest extends TestCase
     /** @return array{0: string, 1: string} */
     private function simpleProduct(?string $regular = null, ?string $sale = null): array
     {
-        $product = Product::createSimple('Priced Shirt', 'SKU-PRICED', 'priced-shirt');
+        $product = Product::createSimple('Priced Shirt', 'SKU-PRICED', 'priced-shirt', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
         $variationId = (string) $product->universalVariation()->priceableId();
         $regular === null || app(ProductPricingAndStock::class)->writeRegularPrice($variationId, $regular);
@@ -73,7 +73,7 @@ class SalePriceRulesTest extends TestCase
         $black = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'Black');
         app(AttributeValueRepository::class)->save($black);
 
-        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black])]);
         $variation = $product->addStandardVariation([$definition->id() => $black->id()], 'SKU-VAR-BLACK');
         app(ProductRepository::class)->save($product);

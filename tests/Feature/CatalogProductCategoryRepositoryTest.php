@@ -26,7 +26,7 @@ class CatalogProductCategoryRepositoryTest extends TestCase
     private function createProduct(string $slug): Product
     {
         $productRepository = app(ProductRepository::class);
-        $product = Product::createSimple('Air Max', "SKU-{$slug}", $slug);
+        $product = Product::createSimple('Air Max', "SKU-{$slug}", $slug, createdAt: now()->toDateTimeImmutable());
         $productRepository->save($product);
 
         return $product;

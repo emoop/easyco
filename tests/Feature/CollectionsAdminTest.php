@@ -85,7 +85,7 @@ class CollectionsAdminTest extends TestCase
 
     private function simpleProduct(string $slug): ProductModel
     {
-        app(ProductRepository::class)->save(Product::createSimple('Product '.$slug, 'SKU-'.strtoupper($slug), $slug));
+        app(ProductRepository::class)->save(Product::createSimple('Product '.$slug, 'SKU-'.strtoupper($slug), $slug, createdAt: now()->toDateTimeImmutable()));
 
         return ProductModel::where('slug', $slug)->firstOrFail();
     }
@@ -216,7 +216,7 @@ class CollectionsAdminTest extends TestCase
         app(AttributeDefinitionRepository::class)->save($definition);
         $black = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'Black');
         app(AttributeValueRepository::class)->save($black);
-        $product = Product::createVariable('Variable '.$slug, 'SKU-'.strtoupper($slug), $slug);
+        $product = Product::createVariable('Variable '.$slug, 'SKU-'.strtoupper($slug), $slug, createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black])]);
         $product->addStandardVariation([$definition->id() => $black->id()], 'SKU-'.strtoupper($slug).'-BLACK');
         app(ProductRepository::class)->save($product);

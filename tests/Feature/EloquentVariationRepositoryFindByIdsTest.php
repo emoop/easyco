@@ -14,11 +14,11 @@ class EloquentVariationRepositoryFindByIdsTest extends TestCase
 
     public function test_returns_every_matching_variation_keyed_by_id(): void
     {
-        $productA = Product::createSimple('Product A', 'SKU-A', 'product-a');
+        $productA = Product::createSimple('Product A', 'SKU-A', 'product-a', createdAt: now()->toDateTimeImmutable());
         app(\EasyCo\Catalog\Contracts\ProductRepository::class)->save($productA);
         $variationA = $productA->variations()[0]->id();
 
-        $productB = Product::createSimple('Product B', 'SKU-B', 'product-b');
+        $productB = Product::createSimple('Product B', 'SKU-B', 'product-b', createdAt: now()->toDateTimeImmutable());
         app(\EasyCo\Catalog\Contracts\ProductRepository::class)->save($productB);
         $variationB = $productB->variations()[0]->id();
 
@@ -33,7 +33,7 @@ class EloquentVariationRepositoryFindByIdsTest extends TestCase
 
     public function test_silently_omits_a_nonexistent_id(): void
     {
-        $product = Product::createSimple('Product A', 'SKU-A', 'product-a');
+        $product = Product::createSimple('Product A', 'SKU-A', 'product-a', createdAt: now()->toDateTimeImmutable());
         app(\EasyCo\Catalog\Contracts\ProductRepository::class)->save($product);
         $variationId = $product->variations()[0]->id();
 

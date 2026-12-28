@@ -54,7 +54,7 @@ final class GuestReplayAndSessionTest extends TestCase
     private function variation(int $stock = 10): string
     {
         $n = (string) ++self::$counter;
-        $product = Product::createSimple("Sec3 Product {$n}", "SEC3-{$n}", "sec3-product-{$n}");
+        $product = Product::createSimple("Sec3 Product {$n}", "SEC3-{$n}", "sec3-product-{$n}", createdAt: now()->toDateTimeImmutable());
         $product->publish();
         app(ProductRepository::class)->save($product);
         $variationId = (string) $product->variations()[0]->id();
@@ -293,7 +293,7 @@ final class GuestReplayAndSessionTest extends TestCase
         foreach (['bg', 'en'] as $locale) {
             app(SiteSettingsRepository::class)->set(StoreLocale::KEY, $locale);
             $this->stateful();
-            $draft = Product::createSimple("Draft {$locale}", "SEC3-D-{$locale}", "sec3-draft-{$locale}");
+            $draft = Product::createSimple("Draft {$locale}", "SEC3-D-{$locale}", "sec3-draft-{$locale}", createdAt: now()->toDateTimeImmutable());
             app(ProductRepository::class)->save($draft);
 
             $unknown = $this->postJson('/api/cart/lines', ['variation_id' => '99999999', 'quantity' => 1])->assertStatus(422)->json();

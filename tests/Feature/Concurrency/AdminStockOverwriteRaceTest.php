@@ -50,7 +50,7 @@ class AdminStockOverwriteRaceTest extends TestCase
     private function simpleProductWithStock(int $quantity): array
     {
         $suffix = bin2hex(random_bytes(3));
-        $product = Product::createSimple('Race Shirt '.$suffix, 'RACE-'.$suffix, 'race-shirt-'.$suffix);
+        $product = Product::createSimple('Race Shirt '.$suffix, 'RACE-'.$suffix, 'race-shirt-'.$suffix, createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
         $variationId = (string) $product->universalVariation()->priceableId();
         app(StockLevelRepository::class)->increase($variationId, $quantity);
@@ -67,7 +67,7 @@ class AdminStockOverwriteRaceTest extends TestCase
         $black = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'Black');
         app(AttributeValueRepository::class)->save($black);
 
-        $product = Product::createVariable('Race Variable '.$suffix, 'RACEV-'.$suffix, 'race-variable-'.$suffix);
+        $product = Product::createVariable('Race Variable '.$suffix, 'RACEV-'.$suffix, 'race-variable-'.$suffix, createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black])]);
         $variation = $product->addStandardVariation([$definition->id() => $black->id()], 'RACEV-'.$suffix.'-BLACK');
         app(ProductRepository::class)->save($product);

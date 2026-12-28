@@ -115,7 +115,7 @@ final class SandboxStorefrontPagesTest extends TestCase
         $name = "Product {$suffix}";
         $sku = "SKU-{$suffix}";
 
-        $product = Product::createSimple($name, $sku, "sandbox-simple-{$suffix}");
+        $product = Product::createSimple($name, $sku, "sandbox-simple-{$suffix}", createdAt: now()->toDateTimeImmutable());
         $product->setCatalogVisibility(CatalogVisibility::VISIBLE);
         $variation = $product->variations()[0];
 
@@ -158,7 +158,7 @@ final class SandboxStorefrontPagesTest extends TestCase
             $values[] = $value;
         }
 
-        $product = Product::createVariable("Product {$suffix}", "SKU-VAR-{$suffix}", "sandbox-variable-{$suffix}");
+        $product = Product::createVariable("Product {$suffix}", "SKU-VAR-{$suffix}", "sandbox-variable-{$suffix}", createdAt: now()->toDateTimeImmutable());
         $product->setCatalogVisibility(CatalogVisibility::VISIBLE);
         $product->declareVariationAxes([new VariationAxis($definition, $values)]);
 

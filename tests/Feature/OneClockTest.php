@@ -197,7 +197,7 @@ class OneClockTest extends TestCase
     private function purchasableVariation(): string
     {
         $n = ++self::$counter;
-        $product = Product::createSimple("Clock {$n}", "CLOCK-{$n}", "clock-{$n}");
+        $product = Product::createSimple("Clock {$n}", "CLOCK-{$n}", "clock-{$n}", createdAt: now()->toDateTimeImmutable());
         $product->publish();
         app(ProductRepository::class)->save($product);
         $variationId = $product->variations()[0]->id();
@@ -251,7 +251,7 @@ class OneClockTest extends TestCase
     public function test_promoting_a_product_stamps_its_timeline_with_the_frozen_now(): void
     {
         $this->actAsPanelAdministrator();
-        $product = Product::createSimple('Old one', 'SKU-OLD-CLOCK', 'old-one-clock');
+        $product = Product::createSimple('Old one', 'SKU-OLD-CLOCK', 'old-one-clock', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
         Carbon::setTestNow('2031-03-04 10:00:00');
 

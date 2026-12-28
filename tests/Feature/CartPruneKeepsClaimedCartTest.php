@@ -41,7 +41,7 @@ class CartPruneKeepsClaimedCartTest extends TestCase
 
     private function pricedVariation(): string
     {
-        $product = Product::createSimple('Prune Product', 'PRUNE-1', 'prune-product');
+        $product = Product::createSimple('Prune Product', 'PRUNE-1', 'prune-product', createdAt: now()->toDateTimeImmutable());
         $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
         $variationId = $product->variations()[0]->id();

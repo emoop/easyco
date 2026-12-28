@@ -245,7 +245,7 @@ class CategoryResourceTest extends TestCase
         app(CategoryRepository::class)->save($category);
 
         for ($i = 1; $i <= 3; $i++) {
-            $product = Product::createSimple("Product {$i}", "SKU-{$i}", "product-{$i}");
+            $product = Product::createSimple("Product {$i}", "SKU-{$i}", "product-{$i}", createdAt: now()->toDateTimeImmutable());
             app(ProductRepository::class)->save($product);
             app(ProductCategoryRepository::class)->save(new ProductCategory(id: null, productId: $product->id(), categoryId: $category->id()));
         }
@@ -262,7 +262,7 @@ class CategoryResourceTest extends TestCase
         $category = new Category(id: null, parentId: null, name: 'Shoes', slug: 'shoes');
         app(CategoryRepository::class)->save($category);
 
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
         app(ProductCategoryRepository::class)->save(new ProductCategory(id: null, productId: $product->id(), categoryId: $category->id()));
 
@@ -303,15 +303,15 @@ class CategoryResourceTest extends TestCase
         $boots = new Category(id: null, parentId: null, name: 'Boots', slug: 'boots');
         app(CategoryRepository::class)->save($boots);
 
-        $sneakerProduct = Product::createSimple('Canvas Court Sneaker', 'SKU-SNEAKER', 'canvas-court-sneaker');
+        $sneakerProduct = Product::createSimple('Canvas Court Sneaker', 'SKU-SNEAKER', 'canvas-court-sneaker', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($sneakerProduct);
         app(ProductCategoryRepository::class)->save(new ProductCategory(id: null, productId: $sneakerProduct->id(), categoryId: $sneakers->id()));
 
-        $bootProduct = Product::createSimple('Chelsea Ankle Boot', 'SKU-BOOT', 'chelsea-ankle-boot');
+        $bootProduct = Product::createSimple('Chelsea Ankle Boot', 'SKU-BOOT', 'chelsea-ankle-boot', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($bootProduct);
         app(ProductCategoryRepository::class)->save(new ProductCategory(id: null, productId: $bootProduct->id(), categoryId: $boots->id()));
 
-        $uncategorised = Product::createSimple('Plain Uncategorised Lace', 'SKU-NONE', 'plain-uncategorised-lace');
+        $uncategorised = Product::createSimple('Plain Uncategorised Lace', 'SKU-NONE', 'plain-uncategorised-lace', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($uncategorised);
 
         $sneakersModel = CategoryModel::find($sneakers->id());

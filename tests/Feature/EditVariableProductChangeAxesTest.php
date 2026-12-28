@@ -145,7 +145,7 @@ class EditVariableProductChangeAxesTest extends TestCase
         [$color, $black, $white] = $this->persistedColorDefinition();
         [$size, $small] = $this->persistedSizeDefinition();
 
-        $product = Product::createVariable('Variable Shirt', 'SKU-AX', 'variable-shirt');
+        $product = Product::createVariable('Variable Shirt', 'SKU-AX', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([
             new VariationAxis($color, [$black, $white]),
             new VariationAxis($size, [$small]),
@@ -780,7 +780,7 @@ class EditVariableProductChangeAxesTest extends TestCase
         $medium = new AttributeValue(id: null, attributeDefinitionId: $size->id(), value: 'M');
         app(AttributeValueRepository::class)->save($medium);
 
-        $product = Product::createVariable('Variable Shirt', 'SKU-AX', 'variable-shirt');
+        $product = Product::createVariable('Variable Shirt', 'SKU-AX', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([
             new VariationAxis($color, [$black, $white]),
             new VariationAxis($size, [$small, $medium]),

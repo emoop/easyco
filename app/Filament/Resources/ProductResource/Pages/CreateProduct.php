@@ -97,7 +97,7 @@ class CreateProduct extends CreateRecord
         $baseSku = Hook::apply('catalog.product.base_sku', $data['base_sku'] ?? '');
         $slug = Hook::apply('catalog.product.slug', $data['slug'] ?? '', $data['name']);
 
-        $product = Product::createSimple($data['name'], $baseSku, $slug);
+        $product = Product::createSimple($data['name'], $baseSku, $slug, now()->toDateTimeImmutable());
 
         if (filled($data['description'] ?? null)) {
             $product->changeDescription($data['description']);

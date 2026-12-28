@@ -107,7 +107,7 @@ class AddressMethodCarrierTest extends TestCase
     private function cart(): string
     {
         self::$counter++;
-        $product = Product::createSimple('F3 product '.self::$counter, 'F3-'.self::$counter, 'f3-product-'.self::$counter);
+        $product = Product::createSimple('F3 product '.self::$counter, 'F3-'.self::$counter, 'f3-product-'.self::$counter, createdAt: now()->toDateTimeImmutable());
         $product->publish();
         app(ProductRepository::class)->save($product);
         $variationId = $product->variations()[0]->id();

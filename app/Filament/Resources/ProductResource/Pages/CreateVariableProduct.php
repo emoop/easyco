@@ -404,7 +404,7 @@ class CreateVariableProduct extends CreateRecord
 
         $axes = ProductResource::buildVariationAxesFromInput($get('axes') ?? []);
 
-        $throwaway = Product::createVariable($get('name') ?? '', $baseSku, $slug);
+        $throwaway = Product::createVariable($get('name') ?? '', $baseSku, $slug, now()->toDateTimeImmutable());
         $throwaway->declareVariationAxes($axes);
 
         $axisValueIdsByAttributeDefinitionId = [];
@@ -473,7 +473,7 @@ class CreateVariableProduct extends CreateRecord
         $baseSku = Hook::apply('catalog.product.base_sku', $data['base_sku'] ?? '');
         $slug = Hook::apply('catalog.product.slug', $data['slug'] ?? '', $data['name']);
 
-        $product = Product::createVariable($data['name'], $baseSku, $slug);
+        $product = Product::createVariable($data['name'], $baseSku, $slug, now()->toDateTimeImmutable());
 
         if (filled($data['description'] ?? null)) {
             $product->changeDescription($data['description']);

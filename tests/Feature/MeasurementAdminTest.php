@@ -106,7 +106,7 @@ class MeasurementAdminTest extends TestCase
         app(AttributeDefinitionRepository::class)->save($definition);
         $value = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'M', sortOrder: 0);
         app(AttributeValueRepository::class)->save($value);
-        $product = Product::createSimple('P'.$n, 'P-'.$n, 'p-'.$n);
+        $product = Product::createSimple('P'.$n, 'P-'.$n, 'p-'.$n, createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         DB::table('catalog_measurement_values')->insert([
@@ -117,7 +117,7 @@ class MeasurementAdminTest extends TestCase
     private function assignProduct(MeasurementTemplate $template): void
     {
         $n = ++$this->counter;
-        $product = Product::createSimple('Q'.$n, 'Q-'.$n, 'q-'.$n);
+        $product = Product::createSimple('Q'.$n, 'Q-'.$n, 'q-'.$n, createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
         app(ProductMeasurementTemplateRepository::class)->assign((string) $product->id(), (string) $template->id());
     }

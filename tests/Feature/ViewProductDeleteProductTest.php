@@ -102,7 +102,7 @@ class ViewProductDeleteProductTest extends TestCase
     {
         [$definition, $black, $white] = $this->persistedColorDefinition();
 
-        $product = Product::createVariable('Variable Shirt', $baseSku, $slug);
+        $product = Product::createVariable('Variable Shirt', $baseSku, $slug, createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black, $white])]);
         $product->addStandardVariation([$definition->id() => $black->id()], $baseSku.'-BLACK');
         $product->addStandardVariation([$definition->id() => $white->id()], $baseSku.'-WHITE');
@@ -473,7 +473,7 @@ class ViewProductDeleteProductTest extends TestCase
     {
         [$product] = $this->variableProduct();
 
-        $other = Product::createSimple('Other Hat', 'SKU-OTHER', 'other-hat');
+        $other = Product::createSimple('Other Hat', 'SKU-OTHER', 'other-hat', createdAt: now()->toDateTimeImmutable());
         $other->archive();
         app(ProductRepository::class)->save($other);
         $otherId = (string) $other->id();

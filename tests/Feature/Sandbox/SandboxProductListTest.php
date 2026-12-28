@@ -97,7 +97,7 @@ final class SandboxProductListTest extends TestCase
     ): ProductModel {
         $suffix = (string) ++self::$counter;
 
-        $product = Product::createSimple($name, "SKU-SB-{$suffix}", "sb-{$suffix}");
+        $product = Product::createSimple($name, "SKU-SB-{$suffix}", "sb-{$suffix}", createdAt: now()->toDateTimeImmutable());
         $product->setCatalogVisibility(CatalogVisibility::from($visibility));
 
         match ($status) {

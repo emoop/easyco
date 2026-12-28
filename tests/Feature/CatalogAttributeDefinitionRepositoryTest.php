@@ -79,7 +79,7 @@ class CatalogAttributeDefinitionRepositoryTest extends TestCase
         // directly, exactly as the future application-layer write path
         // will, to prove the READ side (this repository method) works
         // correctly against the real schema regardless.
-        $descriptiveProduct = Product::createSimple('Plain Shirt', 'SKU-1', 'plain-shirt');
+        $descriptiveProduct = Product::createSimple('Plain Shirt', 'SKU-1', 'plain-shirt', createdAt: now()->toDateTimeImmutable());
         $productRepository->save($descriptiveProduct);
 
         DB::table('catalog_product_attributes')->insert([
@@ -95,7 +95,7 @@ class CatalogAttributeDefinitionRepositoryTest extends TestCase
 
         // Axis use, on a real VARIABLE product with a real Variation —
         // fully through the domain layer.
-        $axisProduct = Product::createVariable('T-Shirt', 'SKU-2', 't-shirt');
+        $axisProduct = Product::createVariable('T-Shirt', 'SKU-2', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $axisProduct->declareVariationAxes([new VariationAxis($definition, [$black])]);
         $axisProduct->addStandardVariation([$definition->id() => $black->id()], 'SKU-2-BLACK');
         $productRepository->save($axisProduct);

@@ -63,7 +63,7 @@ class ListProductsStatusViewsTest extends TestCase
     /** A persisted SIMPLE product in the given status. */
     private function product(ProductStatus $status, string $slug, string $sku): ProductModel
     {
-        $product = Product::createSimple('Product '.$slug, $sku, $slug);
+        $product = Product::createSimple('Product '.$slug, $sku, $slug, createdAt: now()->toDateTimeImmutable());
 
         match ($status) {
             ProductStatus::ACTIVE => $product->publish(),

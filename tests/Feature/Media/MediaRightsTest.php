@@ -76,7 +76,7 @@ class MediaRightsTest extends TestCase
 
     private function onProduct(MediaAssetModel $asset): void
     {
-        $product = Product::createSimple('Product '.$asset->id, 'SKU-'.$asset->id, 'slug-'.$asset->id);
+        $product = Product::createSimple('Product '.$asset->id, 'SKU-'.$asset->id, 'slug-'.$asset->id, createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
         ProductMediaModel::query()->create(['product_id' => ProductModel::query()->findOrFail($product->id())->id, 'media_id' => $asset->id, 'sort_order' => 0, 'autoplay' => false]);
     }

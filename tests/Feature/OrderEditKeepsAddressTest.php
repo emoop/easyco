@@ -85,7 +85,7 @@ class OrderEditKeepsAddressTest extends TestCase
 
     private function variation(): string
     {
-        $product = Product::createSimple('Alpha Widget', 'SKU-'.Str::upper(Str::random(6)), 'slug-'.Str::lower(Str::random(6)));
+        $product = Product::createSimple('Alpha Widget', 'SKU-'.Str::upper(Str::random(6)), 'slug-'.Str::lower(Str::random(6)), createdAt: now()->toDateTimeImmutable());
         $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
         $id = $product->variations()[0]->id();

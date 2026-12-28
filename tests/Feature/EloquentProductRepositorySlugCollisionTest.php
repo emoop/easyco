@@ -25,10 +25,10 @@ class EloquentProductRepositorySlugCollisionTest extends TestCase
     {
         $repository = app(ProductRepository::class);
 
-        $first = Product::createSimple('First Product', 'SKU-A', 'colliding-slug');
+        $first = Product::createSimple('First Product', 'SKU-A', 'colliding-slug', createdAt: now()->toDateTimeImmutable());
         $repository->save($first);
 
-        $second = Product::createSimple('Second Product', 'SKU-B', 'colliding-slug');
+        $second = Product::createSimple('Second Product', 'SKU-B', 'colliding-slug', createdAt: now()->toDateTimeImmutable());
         $repository->save($second);
 
         $this->assertSame('colliding-slug', $first->slug());
@@ -46,13 +46,13 @@ class EloquentProductRepositorySlugCollisionTest extends TestCase
     {
         $repository = app(ProductRepository::class);
 
-        $first = Product::createSimple('First', 'SKU-A', 'popular-slug');
+        $first = Product::createSimple('First', 'SKU-A', 'popular-slug', createdAt: now()->toDateTimeImmutable());
         $repository->save($first);
 
-        $second = Product::createSimple('Second', 'SKU-B', 'popular-slug');
+        $second = Product::createSimple('Second', 'SKU-B', 'popular-slug', createdAt: now()->toDateTimeImmutable());
         $repository->save($second);
 
-        $third = Product::createSimple('Third', 'SKU-C', 'popular-slug');
+        $third = Product::createSimple('Third', 'SKU-C', 'popular-slug', createdAt: now()->toDateTimeImmutable());
         $repository->save($third);
 
         $this->assertSame('popular-slug', $first->slug());
@@ -67,11 +67,11 @@ class EloquentProductRepositorySlugCollisionTest extends TestCase
         // Occupy the base slug and all 3 suffix variants the retry loop
         // will try, so a 5th product has nowhere left to land.
         foreach (['exhausted-slug', 'exhausted-slug-1', 'exhausted-slug-2', 'exhausted-slug-3'] as $i => $slug) {
-            $product = Product::createSimple("Occupant {$i}", "SKU-OCC-{$i}", $slug);
+            $product = Product::createSimple("Occupant {$i}", "SKU-OCC-{$i}", $slug, createdAt: now()->toDateTimeImmutable());
             $repository->save($product);
         }
 
-        $newProduct = Product::createSimple('One Too Many', 'SKU-OVERFLOW', 'exhausted-slug');
+        $newProduct = Product::createSimple('One Too Many', 'SKU-OVERFLOW', 'exhausted-slug', createdAt: now()->toDateTimeImmutable());
 
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessageMatches('/exhausted-slug/');

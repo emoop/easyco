@@ -106,7 +106,7 @@ class OrderLineEditorTest extends TestCase
         self::$productCounter++;
         $suffix = (string) self::$productCounter;
 
-        $product = Product::createSimple("Product {$suffix}", "SKU-{$suffix}", "order-line-editor-{$suffix}");
+        $product = Product::createSimple("Product {$suffix}", "SKU-{$suffix}", "order-line-editor-{$suffix}", createdAt: now()->toDateTimeImmutable());
         $product->publish(); // SEC-4b: a raised quantity must be on sale now (PurchasableVariations), as SEC-2 made every selling path require
         app(ProductRepository::class)->save($product);
 

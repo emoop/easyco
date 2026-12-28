@@ -46,7 +46,7 @@ class SaleLineSnapshotBuilderTest extends TestCase
         self::$productCounter++;
         $suffix = (string) self::$productCounter;
 
-        $product = Product::createSimple("Product {$suffix}", "SKU-{$suffix}", "product-slug-{$suffix}");
+        $product = Product::createSimple("Product {$suffix}", "SKU-{$suffix}", "product-slug-{$suffix}", createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         return $product->variations()[0]->id();
@@ -115,7 +115,7 @@ class SaleLineSnapshotBuilderTest extends TestCase
         [$colorDefinition, $black] = $this->persistedAxis('color', 'Color', 'Black');
         [$sizeDefinition, $large] = $this->persistedAxis('size', 'Size', 'L');
 
-        $product = Product::createVariable('Variable One', 'SKU-VAR', 'variable-one');
+        $product = Product::createVariable('Variable One', 'SKU-VAR', 'variable-one', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([
             new VariationAxis($sizeDefinition, [$large]),
             new VariationAxis($colorDefinition, [$black]),

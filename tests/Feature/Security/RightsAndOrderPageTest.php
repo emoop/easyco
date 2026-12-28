@@ -398,7 +398,7 @@ class RightsAndOrderPageTest extends TestCase
     {
         self::$pageCounter++;
         $n = self::$pageCounter;
-        $product = Product::createSimple("Page product {$n}", "PGE-{$n}", "page-product-{$n}");
+        $product = Product::createSimple("Page product {$n}", "PGE-{$n}", "page-product-{$n}", createdAt: now()->toDateTimeImmutable());
         $product->publish();
         app(ProductRepository::class)->save($product);
         $variationId = $product->variations()[0]->id();

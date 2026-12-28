@@ -80,8 +80,8 @@ final class DuplicateProduct
             // factory declares any axis or variation — exactly the
             // "zero axes, merchant starts fresh" rule above.
             $duplicate = $source->type() === ProductType::SIMPLE
-                ? Product::createSimple($newName, $baseSku, $slug)
-                : Product::createVariable($newName, $baseSku, $slug);
+                ? Product::createSimple($newName, $baseSku, $slug, now()->toDateTimeImmutable())
+                : Product::createVariable($newName, $baseSku, $slug, now()->toDateTimeImmutable());
 
             $duplicate->setCatalogVisibility($source->catalogVisibility());
             $duplicate->assignBrand($source->brandId());

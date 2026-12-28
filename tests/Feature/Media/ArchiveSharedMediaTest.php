@@ -45,7 +45,7 @@ class ArchiveSharedMediaTest extends TestCase
 
     private function product(string $slug): ProductModel
     {
-        $product = Product::createSimple($slug, 'SKU-'.$slug, $slug);
+        $product = Product::createSimple($slug, 'SKU-'.$slug, $slug, createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         return ProductModel::where('slug', $slug)->firstOrFail();

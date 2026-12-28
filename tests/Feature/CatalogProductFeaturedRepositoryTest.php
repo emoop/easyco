@@ -16,7 +16,7 @@ class CatalogProductFeaturedRepositoryTest extends TestCase
     public function test_a_new_product_is_not_featured(): void
     {
         $repo = app(ProductRepository::class);
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         $this->assertFalse($product->isFeatured());
         $repo->save($product);
 
@@ -27,7 +27,7 @@ class CatalogProductFeaturedRepositoryTest extends TestCase
     public function test_the_flag_saves_loads_and_can_be_switched_off_again(): void
     {
         $repo = app(ProductRepository::class);
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         $product->setFeatured(true);
         $repo->save($product);
 
@@ -44,7 +44,7 @@ class CatalogProductFeaturedRepositoryTest extends TestCase
     public function test_saving_something_else_keeps_the_flag(): void
     {
         $repo = app(ProductRepository::class);
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         $product->setFeatured(true);
         $repo->save($product);
 

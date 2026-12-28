@@ -445,7 +445,7 @@ class ShippingClassResourceTest extends TestCase
         static $n = 0;
         $n++;
 
-        $product = \EasyCo\Catalog\Product::createSimple("List Product {$n}", "LP-{$n}", "list-product-{$n}");
+        $product = \EasyCo\Catalog\Product::createSimple("List Product {$n}", "LP-{$n}", "list-product-{$n}", createdAt: now()->toDateTimeImmutable());
         $product->variations()[0]->setShippingClass($code);
         app(\EasyCo\Catalog\Contracts\ProductRepository::class)->save($product);
     }

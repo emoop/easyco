@@ -131,12 +131,12 @@ class CatalogSeasonRepositoryTest extends TestCase
         $seasonRepository->save($otherSeason);
 
         for ($i = 1; $i <= 3; $i++) {
-            $product = Product::createSimple("Product {$i}", "SKU-{$i}", "product-{$i}");
+            $product = Product::createSimple("Product {$i}", "SKU-{$i}", "product-{$i}", createdAt: now()->toDateTimeImmutable());
             $product->assignSeason($season->id());
             $productRepository->save($product);
         }
 
-        $unrelated = Product::createSimple('Unrelated', 'SKU-unrelated', 'unrelated');
+        $unrelated = Product::createSimple('Unrelated', 'SKU-unrelated', 'unrelated', createdAt: now()->toDateTimeImmutable());
         $unrelated->assignSeason($otherSeason->id());
         $productRepository->save($unrelated);
 

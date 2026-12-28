@@ -28,7 +28,7 @@ class CatalogProductSeasonRepositoryTest extends TestCase
         $season = new Season(id: null, name: 'Spring/Summer 2026', slug: 'spring-summer-2026');
         $seasonRepository->save($season);
 
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         $product->assignSeason($season->id());
         $productRepository->save($product);
 
@@ -41,7 +41,7 @@ class CatalogProductSeasonRepositoryTest extends TestCase
     {
         $productRepository = app(ProductRepository::class);
 
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         $productRepository->save($product);
 
         $found = $productRepository->findById($product->id());
@@ -60,7 +60,7 @@ class CatalogProductSeasonRepositoryTest extends TestCase
         $fallWinter = new Season(id: null, name: 'Fall/Winter 2026', slug: 'fall-winter-2026');
         $seasonRepository->save($fallWinter);
 
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         $product->assignSeason($springSummer->id());
         $productRepository->save($product);
 

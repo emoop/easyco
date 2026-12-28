@@ -52,7 +52,7 @@ class CheckoutDeadlockRetryTest extends TestCase
 
     private function variation(int $stock): string
     {
-        $product = Product::createSimple('Deadlock Product', 'DL-1', 'deadlock-product');
+        $product = Product::createSimple('Deadlock Product', 'DL-1', 'deadlock-product', createdAt: now()->toDateTimeImmutable());
         $product->publish();
         app(ProductRepository::class)->save($product);
         $variationId = (string) $product->variations()[0]->id();

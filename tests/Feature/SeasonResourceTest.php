@@ -203,7 +203,7 @@ class SeasonResourceTest extends TestCase
         app(SeasonRepository::class)->save($season);
 
         for ($i = 1; $i <= 3; $i++) {
-            $product = Product::createSimple("Product {$i}", "SKU-{$i}", "product-{$i}");
+            $product = Product::createSimple("Product {$i}", "SKU-{$i}", "product-{$i}", createdAt: now()->toDateTimeImmutable());
             $product->assignSeason($season->id());
             app(ProductRepository::class)->save($product);
         }
@@ -220,7 +220,7 @@ class SeasonResourceTest extends TestCase
         $season = new Season(id: null, name: 'Spring/Summer 2026', slug: 'spring-summer-2026');
         app(SeasonRepository::class)->save($season);
 
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         $product->assignSeason($season->id());
         app(ProductRepository::class)->save($product);
 
@@ -260,15 +260,15 @@ class SeasonResourceTest extends TestCase
         $winter = new Season(id: null, name: 'Autumn/Winter 2026', slug: 'autumn-winter-2026');
         app(SeasonRepository::class)->save($winter);
 
-        $summerProduct = Product::createSimple('Linen Beach Shirt', 'SKU-SUMMER', 'linen-beach-shirt');
+        $summerProduct = Product::createSimple('Linen Beach Shirt', 'SKU-SUMMER', 'linen-beach-shirt', createdAt: now()->toDateTimeImmutable());
         $summerProduct->assignSeason($summer->id());
         app(ProductRepository::class)->save($summerProduct);
 
-        $winterProduct = Product::createSimple('Wool Winter Coat', 'SKU-WINTER', 'wool-winter-coat');
+        $winterProduct = Product::createSimple('Wool Winter Coat', 'SKU-WINTER', 'wool-winter-coat', createdAt: now()->toDateTimeImmutable());
         $winterProduct->assignSeason($winter->id());
         app(ProductRepository::class)->save($winterProduct);
 
-        $seasonless = Product::createSimple('Plain Seasonless Belt', 'SKU-NONE', 'plain-seasonless-belt');
+        $seasonless = Product::createSimple('Plain Seasonless Belt', 'SKU-NONE', 'plain-seasonless-belt', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($seasonless);
 
         $summerModel = SeasonModel::find($summer->id());

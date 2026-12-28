@@ -89,7 +89,7 @@ class CatalogAttributeValueRepositoryTest extends TestCase
         $black = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'Black');
         $valueRepository->save($black);
 
-        $descriptiveProduct = Product::createSimple('Plain Shirt', 'SKU-1', 'plain-shirt');
+        $descriptiveProduct = Product::createSimple('Plain Shirt', 'SKU-1', 'plain-shirt', createdAt: now()->toDateTimeImmutable());
         $productRepository->save($descriptiveProduct);
 
         DB::table('catalog_product_attributes')->insert([
@@ -103,7 +103,7 @@ class CatalogAttributeValueRepositoryTest extends TestCase
             'updated_at' => now(),
         ]);
 
-        $axisProduct = Product::createVariable('T-Shirt', 'SKU-2', 't-shirt');
+        $axisProduct = Product::createVariable('T-Shirt', 'SKU-2', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $axisProduct->declareVariationAxes([new VariationAxis($definition, [$black])]);
         $axisProduct->addStandardVariation([$definition->id() => $black->id()], 'SKU-2-BLACK');
         $productRepository->save($axisProduct);
@@ -136,7 +136,7 @@ class CatalogAttributeValueRepositoryTest extends TestCase
         $medium = new AttributeValue(id: null, attributeDefinitionId: $size->id(), value: 'Medium');
         $valueRepository->save($medium);
 
-        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt');
+        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([
             new VariationAxis($color, [$black]),
             new VariationAxis($size, [$small, $medium]),
@@ -163,7 +163,7 @@ class CatalogAttributeValueRepositoryTest extends TestCase
         $valueRepository->save($black);
 
         for ($i = 1; $i <= 3; $i++) {
-            $product = Product::createVariable("T-Shirt {$i}", "SKU-{$i}", "t-shirt-{$i}");
+            $product = Product::createVariable("T-Shirt {$i}", "SKU-{$i}", "t-shirt-{$i}", createdAt: now()->toDateTimeImmutable());
             $product->declareVariationAxes([new VariationAxis($color, [$black])]);
             $product->addStandardVariation([$color->id() => $black->id()], "SKU-{$i}-BLACK");
             $productRepository->save($product);

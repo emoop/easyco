@@ -1027,7 +1027,7 @@ class ProductResourceTest extends TestCase
         app(SiteSettingsRepository::class)->set('catalog.brand_field_enabled', '0');
         app(SiteSettingsRepository::class)->set('catalog.product_group_field_enabled', '0');
 
-        $variableProduct = Product::createVariable('Hidden Fields Product', 'SKU-HIDDEN-FIELDS', 'hidden-fields-product');
+        $variableProduct = Product::createVariable('Hidden Fields Product', 'SKU-HIDDEN-FIELDS', 'hidden-fields-product', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($variableProduct);
 
         Livewire::test(EditVariableProduct::class, ['record' => $variableProduct->id()])
@@ -1263,7 +1263,7 @@ class ProductResourceTest extends TestCase
         $material = $this->persistedTextDefinition('material');
         [$color, $black] = $this->persistedSelectDefinitionWithValues('color');
 
-        $source = Product::createSimple('Air Max', 'SKU-SOURCE', 'air-max');
+        $source = Product::createSimple('Air Max', 'SKU-SOURCE', 'air-max', createdAt: now()->toDateTimeImmutable());
         $source->publish();
         $source->setCatalogVisibility(CatalogVisibility::VISIBLE);
         $source->assignBrand($brand->id());
@@ -1316,11 +1316,36 @@ class ProductResourceTest extends TestCase
         $this->assertCount(0, app(ProductMediaRepository::class)->findByProductId($duplicate->id()));
     }
 
+    /** FIX-1b: a duplicate is created NOW (the one clock, frozen here); it does not copy the original's creation time. */
+    public function test_a_duplicate_is_created_at_the_frozen_now_and_not_at_the_sources_time(): void
+    {
+        $this->actingAsPanelAdministrator();
+
+        $source = Product::createSimple('Air Force 1', 'SKU-AF1', 'air-force-1', new \DateTimeImmutable('2030-01-01 10:00:00', new \DateTimeZone('UTC')));
+        app(ProductRepository::class)->save($source);
+
+        \Illuminate\Support\Carbon::setTestNow('2031-06-30 20:59:00');
+
+        try {
+            Livewire::test(ListProducts::class)
+                ->set('statusView', 'all')
+                ->callTableAction('duplicate', ProductModel::find($source->id()));
+        } finally {
+            \Illuminate\Support\Carbon::setTestNow();
+        }
+
+        $duplicate = app(ProductRepository::class)->findByIdWithVariations((string) ProductModel::where('name', 'like', 'Air Force 1%')->where('slug', '!=', 'air-force-1')->firstOrFail()->id);
+
+        $this->assertSame('2031-06-30 20:59:00', $duplicate->createdAt()->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s'));
+        $this->assertSame('2031-06-30 20:59:00', $duplicate->timelineAt()->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s'));
+        $this->assertSame('2030-01-01 10:00:00', app(ProductRepository::class)->findByIdWithVariations((string) $source->id())->createdAt()->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s'));
+    }
+
     public function test_duplicating_a_simple_product_redirects_to_the_new_products_real_edit_url(): void
     {
         $this->actingAsPanelAdministrator();
 
-        $source = Product::createSimple('Air Force 1', 'SKU-AF1', 'air-force-1');
+        $source = Product::createSimple('Air Force 1', 'SKU-AF1', 'air-force-1', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($source);
 
         $component = Livewire::test(ListProducts::class)
@@ -1355,7 +1380,7 @@ class ProductResourceTest extends TestCase
         [$color, $black] = $this->persistedSelectDefinitionWithValues('color');
         [$size, $medium] = $this->persistedSelectDefinitionWithValues('size');
 
-        $source = Product::createVariable('Variable Air Max', 'SKU-VAR-SOURCE', 'variable-air-max');
+        $source = Product::createVariable('Variable Air Max', 'SKU-VAR-SOURCE', 'variable-air-max', createdAt: now()->toDateTimeImmutable());
         $source->setCatalogVisibility(CatalogVisibility::VISIBLE);
         $source->assignBrand($brand->id());
         $source->assignSeason($season->id());
@@ -1411,7 +1436,7 @@ class ProductResourceTest extends TestCase
     {
         $this->actingAsPanelAdministrator();
 
-        $source = Product::createVariable('Variable Air Force 1', 'SKU-VAR-AF1', 'variable-air-force-1');
+        $source = Product::createVariable('Variable Air Force 1', 'SKU-VAR-AF1', 'variable-air-force-1', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($source);
 
         $component = Livewire::test(ListProducts::class)
@@ -1450,12 +1475,12 @@ class ProductResourceTest extends TestCase
         $medium = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'M');
         app(AttributeValueRepository::class)->save($medium);
 
-        $variableProduct = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $variableProduct = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $variableProduct->declareVariationAxes([new VariationAxis($definition, [$medium])]);
         $variableProduct->addStandardVariation([$definition->id() => $medium->id()], 'SKU-VAR-M');
         app(ProductRepository::class)->save($variableProduct);
 
-        $simpleProduct = Product::createSimple('Simple Shirt', 'SKU-SIMPLE', 'simple-shirt');
+        $simpleProduct = Product::createSimple('Simple Shirt', 'SKU-SIMPLE', 'simple-shirt', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($simpleProduct);
 
         Livewire::test(ListProducts::class)
@@ -1484,7 +1509,7 @@ class ProductResourceTest extends TestCase
         $medium = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'M');
         app(AttributeValueRepository::class)->save($medium);
 
-        $variableProduct = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $variableProduct = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $variableProduct->declareVariationAxes([new VariationAxis($definition, [$medium])]);
         $variableProduct->addStandardVariation([$definition->id() => $medium->id()], 'SKU-VAR-M');
         app(ProductRepository::class)->save($variableProduct);
@@ -1516,7 +1541,7 @@ class ProductResourceTest extends TestCase
         $medium = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'M');
         app(AttributeValueRepository::class)->save($medium);
 
-        $variableProduct = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $variableProduct = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $variableProduct->declareVariationAxes([new VariationAxis($definition, [$medium])]);
         $variableProduct->addStandardVariation([$definition->id() => $medium->id()], 'SKU-VAR-M');
         app(ProductRepository::class)->save($variableProduct);
@@ -1554,12 +1579,12 @@ class ProductResourceTest extends TestCase
         $medium = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'M');
         app(AttributeValueRepository::class)->save($medium);
 
-        $variableProduct = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $variableProduct = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $variableProduct->declareVariationAxes([new VariationAxis($definition, [$medium])]);
         $variableProduct->addStandardVariation([$definition->id() => $medium->id()], 'SKU-VAR-M');
         app(ProductRepository::class)->save($variableProduct);
 
-        $simpleProduct = Product::createSimple('Simple Shirt', 'SKU-SIMPLE', 'simple-shirt');
+        $simpleProduct = Product::createSimple('Simple Shirt', 'SKU-SIMPLE', 'simple-shirt', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($simpleProduct);
 
         $variableModel = ProductModel::find($variableProduct->id());
@@ -1585,12 +1610,12 @@ class ProductResourceTest extends TestCase
         $medium = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'M');
         app(AttributeValueRepository::class)->save($medium);
 
-        $variableProduct = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $variableProduct = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $variableProduct->declareVariationAxes([new VariationAxis($definition, [$medium])]);
         $variableProduct->addStandardVariation([$definition->id() => $medium->id()], 'SKU-VAR-M');
         app(ProductRepository::class)->save($variableProduct);
 
-        $simpleProduct = Product::createSimple('Simple Shirt', 'SKU-SIMPLE', 'simple-shirt');
+        $simpleProduct = Product::createSimple('Simple Shirt', 'SKU-SIMPLE', 'simple-shirt', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($simpleProduct);
 
         Livewire::test(ListProducts::class)->set('statusView', 'all')
@@ -1614,7 +1639,7 @@ class ProductResourceTest extends TestCase
         $medium = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'M');
         app(AttributeValueRepository::class)->save($medium);
 
-        $variableProduct = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $variableProduct = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $variableProduct->declareVariationAxes([new VariationAxis($definition, [$medium])]);
         $variableProduct->addStandardVariation([$definition->id() => $medium->id()], 'SKU-VAR-M');
         app(ProductRepository::class)->save($variableProduct);
@@ -1649,7 +1674,7 @@ class ProductResourceTest extends TestCase
         app(AttributeValueRepository::class)->save($small);
         app(AttributeValueRepository::class)->save($medium);
 
-        $variableProduct = Product::createVariable('Variable From', 'SKU-VAR-FROM', 'variable-from');
+        $variableProduct = Product::createVariable('Variable From', 'SKU-VAR-FROM', 'variable-from', createdAt: now()->toDateTimeImmutable());
         $variableProduct->declareVariationAxes([new VariationAxis($definition, [$small, $medium])]);
         $variationSmall = $variableProduct->addStandardVariation([$definition->id() => $small->id()], 'SKU-VAR-FROM-S');
         $variationSmall->activate();
@@ -1695,7 +1720,7 @@ class ProductResourceTest extends TestCase
     {
         $this->actingAsPanelAdministrator();
 
-        $product = Product::createSimple('Seeded Values Product', 'SKU-SEEDED', 'seeded-values-product');
+        $product = Product::createSimple('Seeded Values Product', 'SKU-SEEDED', 'seeded-values-product', createdAt: now()->toDateTimeImmutable());
         $product->universalVariation()->setBarcode('9998887776665');
         $product->universalVariation()->setPurchasable(false);
         app(ProductRepository::class)->save($product);
@@ -1713,14 +1738,14 @@ class ProductResourceTest extends TestCase
     {
         $this->actingAsPanelAdministrator();
 
-        $active = Product::createSimple('Active Product', 'SKU-ACTIVE', 'active-product');
+        $active = Product::createSimple('Active Product', 'SKU-ACTIVE', 'active-product', createdAt: now()->toDateTimeImmutable());
         // ACTIVE, not the DRAFT Product::createSimple() starts in: this test's own
         // subject is "an active product is in the default view and an archived one
         // is not", and the default view IS Active (D1).
         $active->publish();
         app(ProductRepository::class)->save($active);
 
-        $archived = Product::createSimple('Archived Product', 'SKU-ARCHIVED', 'archived-product');
+        $archived = Product::createSimple('Archived Product', 'SKU-ARCHIVED', 'archived-product', createdAt: now()->toDateTimeImmutable());
         $archived->archive();
         app(ProductRepository::class)->save($archived);
 
@@ -1736,10 +1761,10 @@ class ProductResourceTest extends TestCase
     {
         $this->actingAsPanelAdministrator();
 
-        $active = Product::createSimple('Active Product Two', 'SKU-ACTIVE-2', 'active-product-two');
+        $active = Product::createSimple('Active Product Two', 'SKU-ACTIVE-2', 'active-product-two', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($active);
 
-        $archived = Product::createSimple('Archived Product Two', 'SKU-ARCHIVED-2', 'archived-product-two');
+        $archived = Product::createSimple('Archived Product Two', 'SKU-ARCHIVED-2', 'archived-product-two', createdAt: now()->toDateTimeImmutable());
         $archived->archive();
         app(ProductRepository::class)->save($archived);
 

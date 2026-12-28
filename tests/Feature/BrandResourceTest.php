@@ -272,7 +272,7 @@ class BrandResourceTest extends TestCase
         app(BrandRepository::class)->save($brand);
 
         for ($i = 1; $i <= 3; $i++) {
-            $product = Product::createSimple("Product {$i}", "SKU-{$i}", "product-{$i}");
+            $product = Product::createSimple("Product {$i}", "SKU-{$i}", "product-{$i}", createdAt: now()->toDateTimeImmutable());
             $product->assignBrand($brand->id());
             app(ProductRepository::class)->save($product);
         }
@@ -289,7 +289,7 @@ class BrandResourceTest extends TestCase
         $brand = new Brand(id: null, name: 'Nike', slug: 'nike');
         app(BrandRepository::class)->save($brand);
 
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         $product->assignBrand($brand->id());
         app(ProductRepository::class)->save($product);
 
@@ -330,15 +330,15 @@ class BrandResourceTest extends TestCase
         $adidas = new Brand(id: null, name: 'Adidas', slug: 'adidas');
         app(BrandRepository::class)->save($adidas);
 
-        $nikeProduct = Product::createSimple('Air Zoom Runner', 'SKU-NIKE', 'air-zoom-runner');
+        $nikeProduct = Product::createSimple('Air Zoom Runner', 'SKU-NIKE', 'air-zoom-runner', createdAt: now()->toDateTimeImmutable());
         $nikeProduct->assignBrand($nike->id());
         app(ProductRepository::class)->save($nikeProduct);
 
-        $adidasProduct = Product::createSimple('Ultraboost Trainer', 'SKU-ADIDAS', 'ultraboost-trainer');
+        $adidasProduct = Product::createSimple('Ultraboost Trainer', 'SKU-ADIDAS', 'ultraboost-trainer', createdAt: now()->toDateTimeImmutable());
         $adidasProduct->assignBrand($adidas->id());
         app(ProductRepository::class)->save($adidasProduct);
 
-        $unbranded = Product::createSimple('Plain Unbranded Sock', 'SKU-NONE', 'plain-unbranded-sock');
+        $unbranded = Product::createSimple('Plain Unbranded Sock', 'SKU-NONE', 'plain-unbranded-sock', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($unbranded);
 
         // The real column ->url() callback, bound to its real record and
@@ -387,7 +387,7 @@ class BrandResourceTest extends TestCase
         $unused = new Brand(id: null, name: 'Adidas', slug: 'adidas');
         app(BrandRepository::class)->save($unused);
 
-        $product = Product::createSimple('Air Zoom Runner', 'SKU-NIKE', 'air-zoom-runner');
+        $product = Product::createSimple('Air Zoom Runner', 'SKU-NIKE', 'air-zoom-runner', createdAt: now()->toDateTimeImmutable());
         $product->assignBrand($used->id());
         app(ProductRepository::class)->save($product);
 

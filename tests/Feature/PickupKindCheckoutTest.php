@@ -70,7 +70,7 @@ class PickupKindCheckoutTest extends TestCase
     private function cart(int $quantity = 2): string
     {
         self::$counter++;
-        $product = Product::createSimple('Kind product '.self::$counter, 'KP-'.self::$counter, 'kind-product-'.self::$counter);
+        $product = Product::createSimple('Kind product '.self::$counter, 'KP-'.self::$counter, 'kind-product-'.self::$counter, createdAt: now()->toDateTimeImmutable());
         $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
         $variationId = $product->variations()[0]->id();

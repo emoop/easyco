@@ -47,7 +47,7 @@ class StockFieldsAndApiTest extends TestCase
     /** @return array{0: string, 1: string} */
     private function simpleProductWithStock(int $quantity): array
     {
-        $product = Product::createSimple('Plain Shirt', 'SKU-PLAIN', 'plain-shirt');
+        $product = Product::createSimple('Plain Shirt', 'SKU-PLAIN', 'plain-shirt', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
         $variationId = (string) $product->universalVariation()->priceableId();
         $quantity > 0 && app(StockLevelRepository::class)->increase($variationId, $quantity);
@@ -63,7 +63,7 @@ class StockFieldsAndApiTest extends TestCase
         $black = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'Black');
         app(AttributeValueRepository::class)->save($black);
 
-        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black])]);
         $variation = $product->addStandardVariation([$definition->id() => $black->id()], 'SKU-VAR-BLACK');
         app(ProductRepository::class)->save($product);

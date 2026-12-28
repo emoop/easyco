@@ -33,7 +33,7 @@ class EloquentProductRepositoryTimelineTest extends TestCase
 
     public function test_a_new_products_timeline_at_is_persisted_equal_to_its_created_at(): void
     {
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         $row = ProductModel::find($product->id());
@@ -49,7 +49,7 @@ class EloquentProductRepositoryTimelineTest extends TestCase
 
     public function test_a_promoted_products_timeline_at_round_trips_correctly_and_created_at_is_untouched(): void
     {
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         $originalCreatedAt = $product->createdAt();
@@ -67,7 +67,7 @@ class EloquentProductRepositoryTimelineTest extends TestCase
 
     public function test_unpromoting_and_saving_restores_timeline_at_in_storage(): void
     {
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         $product->promote($product->createdAt()->modify('+3 days'));
@@ -83,7 +83,7 @@ class EloquentProductRepositoryTimelineTest extends TestCase
 
     public function test_editing_an_unrelated_field_on_an_already_persisted_product_does_not_move_its_timeline(): void
     {
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
         $originalTimelineAt = $product->timelineAt();
 

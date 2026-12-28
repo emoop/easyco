@@ -49,7 +49,7 @@ class PickupSettlementPricingTest extends TestCase
 
     private function cart(): string
     {
-        $product = Product::createSimple('Sec product', 'SEC-1', 'sec-product');
+        $product = Product::createSimple('Sec product', 'SEC-1', 'sec-product', createdAt: now()->toDateTimeImmutable());
         $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
         $variationId = $product->variations()[0]->id();

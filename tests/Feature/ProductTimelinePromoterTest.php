@@ -40,7 +40,7 @@ class ProductTimelinePromoterTest extends TestCase
 
     private function persistedProduct(): Product
     {
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         return $product;

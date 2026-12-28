@@ -471,7 +471,7 @@ class ShippingClassWriterTest extends TestCase
         static $n = 0;
         $n++;
 
-        $product = \EasyCo\Catalog\Product::createSimple("Class Product {$n}", "CP-{$n}", "class-product-{$n}");
+        $product = \EasyCo\Catalog\Product::createSimple("Class Product {$n}", "CP-{$n}", "class-product-{$n}", createdAt: now()->toDateTimeImmutable());
         $product->variations()[0]->setShippingClass($code);
         app(\EasyCo\Catalog\Contracts\ProductRepository::class)->save($product);
 

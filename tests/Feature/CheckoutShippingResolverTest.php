@@ -73,7 +73,7 @@ class CheckoutShippingResolverTest extends TestCase
     {
         self::$counter++;
         $n = self::$counter;
-        $product = Product::createSimple("Resolver Product {$n}", "RP-{$n}", "resolver-product-{$n}");
+        $product = Product::createSimple("Resolver Product {$n}", "RP-{$n}", "resolver-product-{$n}", createdAt: now()->toDateTimeImmutable());
         $product->publish(); // SEC-2: only an ACTIVE product can be sold
 
         if ($class !== null) {

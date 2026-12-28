@@ -30,7 +30,7 @@ class ProductControllerUpdateBrandTest extends TestCase
         self::$counter++;
         $suffix = (string) self::$counter;
 
-        $product = Product::createSimple("Product {$suffix}", "SKU-{$suffix}", "product-slug-{$suffix}");
+        $product = Product::createSimple("Product {$suffix}", "SKU-{$suffix}", "product-slug-{$suffix}", createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         return $product;

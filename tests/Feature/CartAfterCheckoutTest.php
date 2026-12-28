@@ -54,7 +54,7 @@ final class CartAfterCheckoutTest extends TestCase
         self::$productCounter++;
         $suffix = (string) self::$productCounter;
 
-        $product = Product::createSimple("Product {$suffix}", "SKU-{$suffix}", "cart-after-checkout-{$suffix}");
+        $product = Product::createSimple("Product {$suffix}", "SKU-{$suffix}", "cart-after-checkout-{$suffix}", createdAt: now()->toDateTimeImmutable());
         $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
 

@@ -30,7 +30,7 @@ class CatalogProductLifecycleRepositoryTest extends TestCase
     {
         $productRepository = app(ProductRepository::class);
 
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         $productRepository->save($product);
 
         $product->rename('Air Max 2026');
@@ -45,7 +45,7 @@ class CatalogProductLifecycleRepositoryTest extends TestCase
     {
         $productRepository = app(ProductRepository::class);
 
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         $productRepository->save($product);
 
         $product->publish();
@@ -60,7 +60,7 @@ class CatalogProductLifecycleRepositoryTest extends TestCase
     {
         $productRepository = app(ProductRepository::class);
 
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         $product->publish();
         $productRepository->save($product);
 
@@ -76,7 +76,7 @@ class CatalogProductLifecycleRepositoryTest extends TestCase
     {
         $productRepository = app(ProductRepository::class);
 
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         $productRepository->save($product);
 
         $product->archive();
@@ -91,7 +91,7 @@ class CatalogProductLifecycleRepositoryTest extends TestCase
     {
         $productRepository = app(ProductRepository::class);
 
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         $productRepository->save($product);
 
         $product->changeDescription('A classic silhouette.');
@@ -106,7 +106,7 @@ class CatalogProductLifecycleRepositoryTest extends TestCase
     {
         $productRepository = app(ProductRepository::class);
 
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         $product->changeDescription('A classic silhouette.');
         $productRepository->save($product);
 
@@ -122,7 +122,7 @@ class CatalogProductLifecycleRepositoryTest extends TestCase
     {
         $productRepository = app(ProductRepository::class);
 
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         $productRepository->save($product);
 
         $product->changeBaseSku('SKU-2026');
@@ -141,10 +141,10 @@ class CatalogProductLifecycleRepositoryTest extends TestCase
     {
         $productRepository = app(ProductRepository::class);
 
-        $existing = Product::createSimple('Air Force 1', 'SKU-TAKEN', 'air-force-1');
+        $existing = Product::createSimple('Air Force 1', 'SKU-TAKEN', 'air-force-1', createdAt: now()->toDateTimeImmutable());
         $productRepository->save($existing);
 
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         $productRepository->save($product);
 
         $product->changeBaseSku('SKU-TAKEN');
@@ -170,7 +170,7 @@ class CatalogProductLifecycleRepositoryTest extends TestCase
         $black = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'Black');
         $valueRepository->save($black);
 
-        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt');
+        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black])]);
         $variation = $product->addStandardVariation([$definition->id() => $black->id()], 'SKU-2');
         $variation->archive();

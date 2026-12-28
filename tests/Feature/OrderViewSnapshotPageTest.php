@@ -162,7 +162,7 @@ class OrderViewSnapshotPageTest extends TestCase
         self::$counter++;
         $suffix = (string) self::$counter;
 
-        $product = Product::createSimple("Simple {$suffix}", "SKU-S{$suffix}", "simple-{$suffix}");
+        $product = Product::createSimple("Simple {$suffix}", "SKU-S{$suffix}", "simple-{$suffix}", createdAt: now()->toDateTimeImmutable());
         $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
         $variationId = $product->variations()[0]->id();
@@ -191,7 +191,7 @@ class OrderViewSnapshotPageTest extends TestCase
         $value = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: $valueLabel);
         app(AttributeValueRepository::class)->save($value);
 
-        $product = Product::createVariable("Variable {$suffix}", "SKU-V{$suffix}", "variable-{$suffix}");
+        $product = Product::createVariable("Variable {$suffix}", "SKU-V{$suffix}", "variable-{$suffix}", createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$value])]);
         $variation = $product->addStandardVariation([$definition->id() => $value->id()], "SKU-V{$suffix}-0");
         $variation->activate();

@@ -66,7 +66,7 @@ class CartLineDisplayFieldsTest extends TestCase
         $name = "Product {$suffix}";
         $sku = "SKU-{$suffix}";
 
-        $product = Product::createSimple($name, $sku, "product-slug-{$suffix}");
+        $product = Product::createSimple($name, $sku, "product-slug-{$suffix}", createdAt: now()->toDateTimeImmutable());
         $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
 
@@ -91,7 +91,7 @@ class CartLineDisplayFieldsTest extends TestCase
         $attributeValue = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: $value);
         app(AttributeValueRepository::class)->save($attributeValue);
 
-        $product = Product::createVariable($name, $sku, "variable-slug-{$suffix}");
+        $product = Product::createVariable($name, $sku, "variable-slug-{$suffix}", createdAt: now()->toDateTimeImmutable());
         $product->setCatalogVisibility(CatalogVisibility::VISIBLE);
         $product->declareVariationAxes([new VariationAxis($definition, [$attributeValue])]);
         $variation = $product->addStandardVariation([$definition->id() => $attributeValue->id()], "{$sku}-{$value}");

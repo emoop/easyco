@@ -30,7 +30,7 @@ final class ProductAxisRedeclarationGuardTest extends TestCase
 
     public function test_redeclaring_the_identical_axis_set_is_allowed_once_a_standard_variation_exists(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt');
+        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->axis('1', 'color', ['5', '6'])]);
         $product->addStandardVariation([1 => 5], 'SKU-2');
 
@@ -49,7 +49,7 @@ final class ProductAxisRedeclarationGuardTest extends TestCase
      */
     public function test_redeclaring_the_identical_axis_set_is_allowed_with_only_an_archived_standard_variation(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt');
+        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->axis('1', 'color', ['5', '6'])]);
         $variation = $product->addStandardVariation([1 => 5], 'SKU-2');
         $variation->activate();
@@ -62,7 +62,7 @@ final class ProductAxisRedeclarationGuardTest extends TestCase
 
     public function test_redeclaring_a_different_axis_set_is_refused_while_a_live_standard_variation_exists(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt');
+        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->axis('1', 'color', ['5', '6'])]);
         $product->addStandardVariation([1 => 5], 'SKU-2');
 
@@ -75,7 +75,7 @@ final class ProductAxisRedeclarationGuardTest extends TestCase
 
     public function test_declare_variation_axes_still_works_normally_with_zero_variations(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt');
+        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt', createdAt: now()->toDateTimeImmutable());
 
         $product->declareVariationAxes([$this->axis('1', 'color', ['5', '6'])]);
 
@@ -91,7 +91,7 @@ final class ProductAxisRedeclarationGuardTest extends TestCase
         // unrelated reason (LogicException), so this exercises the guard
         // via changeToVariable() instead, which archives the Universal
         // variation but never creates a STANDARD one.
-        $product = Product::createSimple('Nike Air Max', 'SKU-1', 'nike-air-max');
+        $product = Product::createSimple('Nike Air Max', 'SKU-1', 'nike-air-max', createdAt: now()->toDateTimeImmutable());
         $product->changeToVariable();
 
         $product->declareVariationAxes([$this->axis('1', 'color', ['5', '6'])]);
@@ -109,7 +109,7 @@ final class ProductAxisRedeclarationGuardTest extends TestCase
      */
     public function test_adding_a_value_to_an_existing_axis_is_allowed_with_a_live_variation_and_leaves_it_unchanged(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt');
+        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->axis('1', 'color', ['5', '6'])]);
         $variation = $product->addStandardVariation([1 => 5], 'SKU-BLACK');
 
@@ -137,7 +137,7 @@ final class ProductAxisRedeclarationGuardTest extends TestCase
      */
     public function test_removing_an_axis_is_refused_with_a_live_standard_variation_and_lists_its_id(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt');
+        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([
             $this->axis('1', 'color', ['5', '6']),
             $this->axis('2', 'size', ['9', '10']),
@@ -156,7 +156,7 @@ final class ProductAxisRedeclarationGuardTest extends TestCase
     /** R2's own release valve: the same axis removal is allowed once that dependent variation is archived. */
     public function test_removing_an_axis_is_allowed_once_the_dependent_variation_is_archived(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt');
+        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([
             $this->axis('1', 'color', ['5', '6']),
             $this->axis('2', 'size', ['9', '10']),
@@ -173,7 +173,7 @@ final class ProductAxisRedeclarationGuardTest extends TestCase
     /** R3: introducing a brand-new axis is refused while any live variation exists. */
     public function test_adding_a_new_axis_is_refused_with_a_live_standard_variation(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt');
+        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->axis('1', 'color', ['5', '6'])]);
         $product->addStandardVariation([1 => 5], 'SKU-1');
 
@@ -187,7 +187,7 @@ final class ProductAxisRedeclarationGuardTest extends TestCase
     /** R3's own release valve: adding a new axis is allowed once every standard variation is archived. */
     public function test_adding_a_new_axis_is_allowed_once_every_standard_variation_is_archived(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt');
+        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->axis('1', 'color', ['5', '6'])]);
         $variation = $product->addStandardVariation([1 => 5], 'SKU-1');
         $variation->activate();
@@ -204,7 +204,7 @@ final class ProductAxisRedeclarationGuardTest extends TestCase
     /** R4: removing a value a live variation actually uses is refused. */
     public function test_removing_a_value_a_live_variation_uses_is_refused(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt');
+        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->axis('1', 'color', ['5', '6'])]);
         $product->addStandardVariation([1 => 5], 'SKU-1');
 
@@ -216,7 +216,7 @@ final class ProductAxisRedeclarationGuardTest extends TestCase
     /** R4: removing a value NO variation uses at all is allowed. */
     public function test_removing_a_value_no_variation_uses_is_allowed(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt');
+        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->axis('1', 'color', ['5', '6'])]);
         $product->addStandardVariation([1 => 5], 'SKU-1');
 
@@ -229,7 +229,7 @@ final class ProductAxisRedeclarationGuardTest extends TestCase
     /** R4: removing a value only an ARCHIVED variation uses is allowed — archived variations never count. */
     public function test_removing_a_value_only_an_archived_variation_uses_is_allowed(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt');
+        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->axis('1', 'color', ['5', '6'])]);
         $archived = $product->addStandardVariation([1 => 5], 'SKU-ARCHIVED');
         $archived->activate();
