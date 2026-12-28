@@ -19,6 +19,7 @@ use App\Filament\Support\OrderBlockActions;
 use App\Filament\Support\OrderMatchesCard;
 use App\Filament\Support\OrderPageDate;
 use App\Support\OrderDeliveryGeo;
+use App\Support\StoreDateTime;
 use App\Services\Exceptions\MoneyOnlyRefundRefusedException;
 use App\Services\Exceptions\OperationKeyReusedException;
 use App\Services\Exceptions\PaymentReceiptRefusedException;
@@ -122,7 +123,6 @@ use Filament\Support\Enums\IconPosition;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\TextSize;
-use Filament\Support\Facades\FilamentTimezone;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Columns\IconColumn;
@@ -2768,11 +2768,13 @@ class OrderResource extends Resource
                     ->label(__('orders.refunds.mark_paid_out.paid_out_at'))
                     ->required()
                     ->seconds(false)
-                    ->default(fn (): string => now()->format('Y-m-d H:i'))
-                    // The picker holds the merchant's LOCAL time (Filament hydrates it from, and dehydrates it back to, the app
-                    // timezone), and the rule compares the typed value with this one as plain text: so "now" must be given in
-                    // the same timezone, or every payout time after midnight-UTC-minus-offset is refused as "in the future".
-                    ->maxDate(fn (): Carbon => now(FilamentTimezone::get())),
+                    // VAL-4e: a store date-time like every other (StoreDateTime's class docblock): pinned so the picker converts nothing,
+                    // its text is the store's wall clock — filled with toStoreText(), read back with StoreDateTime::parse() below.
+                    ->timezone(StoreDateTime::pickerTimezone())
+                    ->default(fn (): string => substr((string) StoreDateTime::toStoreText(now()), 0, 16))
+                    // The rule compares the typed value with this one as plain text, both in the store's wall clock: a payout time
+                    // later than the store's "now" is refused as "in the future", at any hour of the day.
+                    ->maxDate(fn (): string => substr((string) StoreDateTime::toStoreText(now()), 0, 16)),
                 TextInput::make('reference')
                     ->label(__('orders.refunds.mark_paid_out.reference'))
                     ->required($channel === RefundChannel::BANK->value)
@@ -2793,9 +2795,8 @@ class OrderResource extends Resource
                     $livewire,
                     fn () => app(RefundStatusChanger::class)->markPaidOut(
                         $refundId,
-                        // The action receives the value already converted back to the APP timezone (UTC) by Filament
-                        // (the picker itself shows the store timezone: ApplyStoreTimezone -> FilamentTimezone).
-                        new DateTimeImmutable((string) $data['paid_out_at'], new \DateTimeZone(config('app.timezone'))),
+                        // The picker is pinned (no conversion): its text is the store's wall clock, StoreDateTime::parse() gives the UTC instant.
+                        StoreDateTime::parse((string) $data['paid_out_at']),
                         $data['reference'] ?? null,
                         $data['note'] ?? null,
                         now()->toDateTimeImmutable(),

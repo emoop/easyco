@@ -61,12 +61,27 @@
         return payload;
     }
 
+    // VAL-4e: the decimal places of each currency come from the server (EasyCo\Pricing\Currency); this script assumes none.
+    var decimalPlaces = @js(\EasyCo\Pricing\Currency::decimalPlacesByCode());
+
+    // Minor units as decimal text, by string (no float): 1500 with 2 places is "15.00", with 0 places "1500", with 3 places "1.500".
+    function decimalText(minor, places) {
+        var digits = String(Math.abs(minor)).padStart(places + 1, '0');
+        var text = places === 0 ? digits : digits.slice(0, -places) + '.' + digits.slice(-places);
+
+        return (minor < 0 ? '-' : '') + text;
+    }
+
     function money(amount) {
         if (amount === null || amount === undefined) {
             return '—';
         }
 
-        return (amount.minor / 100).toFixed(2) + ' ' + amount.currency;
+        if (decimalPlaces[amount.currency] === undefined) {
+            return amount.minor + ' (minor units) ' + amount.currency;
+        }
+
+        return decimalText(amount.minor, decimalPlaces[amount.currency]) + ' ' + amount.currency;
     }
 
     /** The ordered, human-readable attribute list the cart API returns per line. */

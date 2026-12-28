@@ -6,6 +6,7 @@ use App\Filament\Resources\OrderResource;
 use App\Filament\Support\HelpLink;
 use App\Services\Exceptions\PaymentReceiptRefusedException;
 use App\Services\MoneyInput;
+use App\Services\PriceDisplayFormatter;
 use App\Services\OrderAdminReader;
 use App\Services\PaymentReceiptRecorder;
 use App\Services\PaymentReceiptReader;
@@ -705,6 +706,6 @@ final class PaymentReceiptDialog
 
     private static function format(Money $money): string
     {
-        return $money->decimalValue().' '.$money->currency()->code();
+        return app(PriceDisplayFormatter::class)->withCode($money);
     }
 }

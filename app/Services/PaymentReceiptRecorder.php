@@ -7,6 +7,7 @@ use App\Rules\StaffText;
 use App\Services\Exceptions\OperationKeyReusedException;
 use App\Services\Exceptions\PaymentReconcilePermissionDeniedException;
 use App\Services\Exceptions\PaymentReceiptRefusedException as Refused;
+use App\Services\PriceDisplayFormatter;
 use App\Settings\StoreTimezone;
 use Closure;
 use DateTimeImmutable;
@@ -286,7 +287,7 @@ final class PaymentReceiptRecorder
                 }
 
                 if (! $acceptedAmount->currency()->equals($status->received()->currency()) || ! $acceptedAmount->equals($status->received())) {
-                    throw new Refused(Refused::ACCEPTED_AMOUNT_CHANGED, ['received' => $status->received()->decimalValue().' '.$status->received()->currency()->code()]);
+                    throw new Refused(Refused::ACCEPTED_AMOUNT_CHANGED, ['received' => app(PriceDisplayFormatter::class)->withCode($status->received())]);
                 }
 
                 $this->events->record(

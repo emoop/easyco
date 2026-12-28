@@ -7,6 +7,7 @@ use App\Rules\StaffText;
 use App\Services\MoneyInput;
 use App\Services\OrderAdminSaleLineView;
 use App\Services\OrderReturnFactsReader;
+use App\Services\PriceDisplayFormatter;
 use App\Services\RefundFormContext;
 use App\Services\RefundFormReader;
 use App\Services\RefundRequest;
@@ -466,6 +467,6 @@ final class RefundDialog
             return '—';
         }
 
-        return $money->decimalValue().' '.$money->currency()->code();
+        return app(PriceDisplayFormatter::class)->withCode($money);
     }
 }

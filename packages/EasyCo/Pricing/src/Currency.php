@@ -49,6 +49,17 @@ final class Currency
         return new self($normalized, self::KNOWN[$normalized]);
     }
 
+    /**
+     * VAL-4e: every supported code with its decimal places, for a page script that has to write minor units as text (the developer
+     * sandbox): the server sends the places, the script never assumes two.
+     *
+     * @return array<string, int>
+     */
+    public static function decimalPlacesByCode(): array
+    {
+        return self::KNOWN;
+    }
+
     // Small convenience sugar for the currencies EasyCo will use most.
     public static function EUR(): self
     {

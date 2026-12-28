@@ -136,7 +136,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         var discount = cart.subtotal && cart.total ? cart.subtotal.minor - cart.total.minor : null;
         document.getElementById('cart-discount').textContent =
-            discount === null ? '—' : (discount / 100).toFixed(2) + ' ' + cart.total.currency;
+            discount === null ? '—' : api.money({ minor: discount, currency: cart.total.currency });
 
         var notes = [];
         var changed = lines.filter(function (line) { return line.price_changed_since_add; });

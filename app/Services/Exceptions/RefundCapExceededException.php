@@ -2,6 +2,7 @@
 
 namespace App\Services\Exceptions;
 
+use App\Services\PriceDisplayFormatter;
 use EasyCo\Pricing\Money;
 use InvalidArgumentException;
 
@@ -42,7 +43,7 @@ final class RefundCapExceededException extends InvalidArgumentException
         $room = $room->isNegative() ? Money::zero($room->currency()) : $room;
 
         return new self($cap, $room, __('orders.refund_caps.'.$cap, [
-            'room' => $room->decimalValue().' '.$room->currency()->code(),
+            'room' => app(PriceDisplayFormatter::class)->withCode($room),
             'line' => $saleLineId ?? '',
         ]));
     }

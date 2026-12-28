@@ -2,6 +2,7 @@
 
 namespace App\Services\Exceptions;
 
+use App\Services\PriceDisplayFormatter;
 use EasyCo\Pricing\Money;
 use RuntimeException;
 
@@ -21,7 +22,7 @@ final class PaymentReceiptUnreconciledException extends RuntimeException
     public function __construct(private readonly Money $received)
     {
         parent::__construct(__('orders.payment_receipt.unreconciled', [
-            'received' => $received->decimalValue().' '.$received->currency()->code(),
+            'received' => app(PriceDisplayFormatter::class)->withCode($received),
         ]));
     }
 
