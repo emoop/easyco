@@ -819,7 +819,7 @@ final class StorefrontAppearance
         }
 
         $zone = $this->timezone->zone();
-        $now = ($now ?? new DateTimeImmutable('now'))->setTimezone($zone);
+        $now = ($now ?? now()->toDateTimeImmutable())->setTimezone($zone);
 
         foreach (['starts_at' => 1, 'ends_at' => -1] as $field => $direction) {
             if ($banner[$field] === null) {

@@ -423,7 +423,7 @@ class PriceListResource extends Resource
             return 'inactive';
         }
 
-        $now ??= new DateTimeImmutable();
+        $now ??= now()->toDateTimeImmutable();
 
         if ($list->valid_from !== null && $list->valid_from->toDateTimeImmutable() > $now) {
             return 'planned';

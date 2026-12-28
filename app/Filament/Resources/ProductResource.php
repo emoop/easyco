@@ -23,7 +23,6 @@ use App\Services\ProductPricingAndStock;
 use App\Services\ProductPriceRangeProvider;
 use App\Services\ProductStatusChanger;
 use App\Services\ProductTimelinePromoter;
-use DateTimeImmutable;
 use App\Settings\Contracts\SiteSettingsRepository;
 use BackedEnum;
 use EasyCo\Catalog\AttributeDefinition;
@@ -2211,7 +2210,7 @@ class ProductResource extends Resource
     /**
      * "Избутай напред" ("Move to front") — the product timeline
      * promotion row action, App\Services\ProductTimelinePromoter's real
-     * admin-panel entry point. $at is `new DateTimeImmutable()`, called
+     * admin-panel entry point. $at is `now()->toDateTimeImmutable()`, called
      * HERE at the outermost Livewire-action edge (never inside the
      * service — see that class's own "explicit required parameter,
      * never internal now()" docblock).
@@ -2242,7 +2241,7 @@ class ProductResource extends Resource
             ->modalCancelActionLabel(__('products.actions.promote_confirm_cancel'))
             ->visible(fn (ProductModel $record): bool => static::canEdit($record) && $record->status !== ProductStatus::ARCHIVED->value)
             ->action(function (ProductModel $record): void {
-                app(ProductTimelinePromoter::class)->promote((string) $record->id, new DateTimeImmutable());
+                app(ProductTimelinePromoter::class)->promote((string) $record->id, now()->toDateTimeImmutable());
 
                 Notification::make()
                     ->title(__('products.actions.promote_done'))

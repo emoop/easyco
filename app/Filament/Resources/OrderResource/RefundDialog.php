@@ -282,7 +282,7 @@ final class RefundDialog
         } else {
             $lines[] = e(__('orders.refund_dialog.facts_delivered', [
                 'date' => $day($facts->deliveredAt),
-                'days' => (string) $facts->daysSinceDelivery(new DateTimeImmutable('now')),
+                'days' => (string) $facts->daysSinceDelivery(now()->toDateTimeImmutable()),
             ]));
         }
 

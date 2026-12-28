@@ -302,7 +302,7 @@ final class CheckoutOrchestrator
                 status: $attempt->status(),
                 providerReference: $attempt->providerReference(),
                 failureReason: $attempt->failureReason(),
-                attemptedAt: new DateTimeImmutable(),
+                attemptedAt: now()->toDateTimeImmutable(),
             );
             $this->payments->save($payment);
         } catch (Throwable $e) {

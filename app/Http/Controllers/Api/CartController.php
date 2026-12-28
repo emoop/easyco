@@ -390,7 +390,7 @@ class CartController extends Controller
     /** 30 days for account carts, 10 for guest carts — cart-domain-design.md §9. */
     private function expiry(bool $isAccountCart): DateTimeImmutable
     {
-        return new DateTimeImmutable($isAccountCart ? '+30 days' : '+10 days');
+        return now()->addDays($isAccountCart ? 30 : 10)->toDateTimeImmutable();
     }
 
     private function serializeCart(?Cart $cart, bool $withPublicPromotions = false): array

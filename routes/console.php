@@ -43,7 +43,7 @@ Schedule::command('accounts:prune-unverified')->daily();
 // closure), never when this file loads, so no artisan command pays a settings query at boot.
 Schedule::command('prices:refresh-boundaries')->everyMinute()->withoutOverlapping();
 Schedule::command('prices:refresh-from')->everyMinute()->withoutOverlapping()
-    ->when(static fn (): bool => (new DateTimeImmutable('now', app(StoreTimezone::class)->zone()))->format('H:i') === '03:30');
+    ->when(static fn (): bool => now(app(StoreTimezone::class)->zone())->format('H:i') === '03:30');
 
 // P8d: the bot-challenge mode is pushed to the cache layer every minute (Varnish forgets it on a restart). The null switch does nothing until P8c.
 Schedule::command('security:push-bot-challenge')->everyMinute()->withoutOverlapping();

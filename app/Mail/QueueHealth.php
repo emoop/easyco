@@ -39,7 +39,7 @@ final class QueueHealth
         foreach ($rows as $row) {
             $snapshot[(string) $row->queue] = [
                 'pending' => (int) $row->pending,
-                'oldest_age_seconds' => $row->oldest === null ? null : max(0, time() - (int) $row->oldest),
+                'oldest_age_seconds' => $row->oldest === null ? null : max(0, now()->getTimestamp() - (int) $row->oldest),
             ];
         }
 

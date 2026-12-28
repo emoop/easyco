@@ -2,7 +2,6 @@
 
 namespace EasyCo\Pricing\Persistence\Eloquent;
 
-use DateTimeImmutable;
 use EasyCo\Pricing\Contracts\PriceContext;
 use EasyCo\Pricing\Contracts\PriceListRepository;
 use EasyCo\Pricing\Contracts\PriceListScopeRepository;
@@ -60,7 +59,7 @@ final class EloquentPriceResolver implements PriceResolver
 
     public function resolve(PriceContext $context): PriceQuote
     {
-        $at = $context->at ?? new DateTimeImmutable();
+        $at = $context->at ?? now()->toDateTimeImmutable();
 
         $regularList = $this->priceListRepository->findSystemListByName(self::REGULAR_PRICES_LIST_NAME);
 

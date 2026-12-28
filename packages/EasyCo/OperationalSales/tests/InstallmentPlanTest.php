@@ -340,6 +340,8 @@ final class InstallmentPlanTest extends TestCase
         // NOT be "now"/recordedAt.
         $this->assertEquals($originalEffectiveAt, $settlement->effectiveAt());
         $this->assertNotEquals($originalEffectiveAt, $settlement->recordedAt());
+        // VAL-4f: no clock is read in the package — the settlement is recorded at the instant of the payment that settled it.
+        $this->assertEquals($this->now(), $settlement->recordedAt());
     }
 
     /**

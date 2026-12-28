@@ -19,8 +19,6 @@ class StoreDateTimeParsingTest extends TestCase
 
     /** file => the parses found there, each reading a STORED value (the reason) */
     private const KNOWN_SITES = [
-        // a cart's expiry the controller picks itself (a constant relative offset, no input in it)
-        'app/Http/Controllers/Api/CartController.php' => ["new DateTimeImmutable(\$isAccountCart ? '+30 days' : '+10 days'"],
         // the stored expiry of an email-change token
         'app/Http/Controllers/Api/AccountEmailController.php' => ['Carbon::parse($change->expires_at'],
         // the stored creation time of a password-reset row

@@ -46,7 +46,7 @@ final class StoreTimezone
     /** Today's calendar day ('Y-m-d') in the store timezone. */
     public function today(): string
     {
-        return $this->dayOf(new DateTimeImmutable('now'));
+        return $this->dayOf(now()->toDateTimeImmutable());
     }
 
     /** Whole calendar days from one 'Y-m-d' day to another (negative when the second is earlier). */

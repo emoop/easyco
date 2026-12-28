@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use DateTimeImmutable;
 use EasyCo\Pricing\Money;
 use EasyCo\Promotions\Enums\PromotionScopeMode;
 use EasyCo\Promotions\Enums\PromotionScopeType;
@@ -94,7 +93,7 @@ final class PromotionValidator
             return PromotionValidationResult::invalid('inactive');
         }
 
-        $now = new DateTimeImmutable();
+        $now = now()->toDateTimeImmutable();
 
         if (! $keptOnOrder && ! $promotion->isValidAt($now)) {
             if ($promotion->validFrom() !== null && $now < $promotion->validFrom()) {

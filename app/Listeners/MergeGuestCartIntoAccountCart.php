@@ -3,7 +3,6 @@
 namespace App\Listeners;
 
 use App\Services\Quantities;
-use DateTimeImmutable;
 use EasyCo\Cart\Cart;
 use EasyCo\Cart\CartLine;
 use EasyCo\Cart\Contracts\CartRepository;
@@ -64,13 +63,13 @@ class MergeGuestCartIntoAccountCart
 
         $accountId = (string) $event->user->getAuthIdentifier();
         $accountCart = $this->carts->findByAccountId($accountId)
-            ?? Cart::forAccount($accountId, new DateTimeImmutable('+30 days'));
+            ?? Cart::forAccount($accountId, now()->addDays(30)->toDateTimeImmutable());
 
         foreach ($guestCart->lines() as $guestLine) {
             $this->mergeLine($accountCart, $guestLine);
         }
 
-        $accountCart->refreshExpiry(new DateTimeImmutable('+30 days'));
+        $accountCart->refreshExpiry(now()->addDays(30)->toDateTimeImmutable());
         $this->carts->save($accountCart);
         $this->carts->delete($guestCart->id());
 
