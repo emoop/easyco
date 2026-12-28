@@ -2,6 +2,8 @@
 
 Binding for the core and every module. Each VAL package updates §3 and §6 in the same change.
 
+Looking for the door of one rule? [rule-index.md](rule-index.md) lists them: one line per question.
+
 Source: the VAL-0 inventory (2026-12-12). `CLAUDE.md` and `module-api.md` link to this document.
 
 This document is binding for the core and for every module or extension. A rule that is not followed here is enforced by an architecture test. A rule that has no test yet is marked **planned** and gets one in the package named next to it.
@@ -233,6 +235,8 @@ Architecture tests in `tests/Unit/Architecture/` scan `app/` and `packages/EasyC
 | `MoneyDisplayDoorTest` | money written as text by hand in `app/`, the packages' `src`, the Blade views and `resources/js`: `number_format(`, `/ 100`, `* 100`, `intdiv(…, 100)`, `% 100`, `%.2f`, `toFixed(`, `toLocaleString(`, `decimalValue() . ' ' . code` on a money value, outside `PriceDisplayFormatter`, `PriceFormatter` and `Money`; the three pinned files (a courier wire format, a refusal text inside the Pricing package, the percent maths of `Rounding`) carry their reasons (scanner tested on its own) | in force (VAL-4e) |
 | `StorePickerTimezoneTest` | a `DateTimePicker` in `app/` not pinned with `->timezone(StoreDateTime::pickerTimezone())`, one in a file that does not fill with `toStoreText()` or whose text is not read back by `StoreDateTime::parse()`; a `DatePicker` / `TimePicker` not classified with its reason (scanner tested on its own) | in force (VAL-4e) |
 | `ClockDoorTest` | a «now» read outside `now()` / `Carbon::now()` / `Date::now()` in `app/`, `routes/`, `config/`; any «now» (the Laravel door too) in the pure side of a package. What is pinned is not a business decision — a duration for a log, a preview file's age, a cache-buster, a format that names every field — each with its reason (scanner tested on its own; no package file is pinned) | in force (VAL-4f) |
+| `OrderSaveCallersTest` | an existing order saved through `OrderRepository` by a caller that did not load it under the row lock, inside the transaction that saves it; a new caller of `save()` is pinned with its kind (scanner read off the source) | in force (VAL-4d.1) |
+| `RuleIndexTest` | a named door, member or test in `rule-index.md` that does not exist; an «in force» test of this table missing from the index (or an architecture test in the index missing from this table); a module-guide door that is not in the index or not in `module-api.md` (parser tested on its own) | in force (DOC-1) |
 | `SourceEncodingTest` | a `.php` / `.js` file under `app/`, `resources/`, `lang/` or `packages/EasyCo/*/src` that is not valid UTF-8 (a Windows-1252 dash pasted into a comment; scanner tested on bad-byte samples) | in force (FIX-1) |
 | `StaffTextDoorTest` | a note, reason or reference box in `app/Filament` whose chain names no `StaffText` limit (the three with another owner are pinned with the reason); a change in which services ask `StaffText` (scanner tested on its own) | in force (VAL-4b) |
 | `PostalCodeDoorTest` | a postcode pattern or second normaliser, `BgPostcodes::isPostcode(` outside the factory, a `PostalCode` built outside `PostalCodes`; the JS keeps one pinned hint; the zone matcher compares in `PostalCode::compact()` (scanner tested on its own) | in force (VAL-3b) |

@@ -250,6 +250,21 @@ Each one has its reason, and the check or the core enforces it.
 | **Do not repeat a rule the core owns**: a phone (`PhoneNumbers::parse`), the amount to collect (`CollectOnDelivery::minor`), a tracking number (`TrackingNumber::isValid`). Call the owner. | Two copies of a rule drift apart; the core checks the draft against its own copy anyway. | [validation-architecture.md](validation-architecture.md) §3; the draft check |
 | **Ask the gate only before creating**; never before printing, cancelling, or showing a status. | A shop with a missing or expired key must still print and cancel what it already created. A module that gates these is wrong, not strict. | review; module-api.md §4 |
 
+### Before you write a rule
+
+Look the question up in [rule-index.md](rule-index.md): one line per question, with the door to call. If a door exists, call it and do not write the check again. A module may call only the doors below (all in the list of module-api.md §3, which `easyco:check-module` reads); the other lines of the index are the core's own.
+
+- a phone number: `PhoneNumbers::parse`
+- a courier code: `CourierDirectory::canonicalCode`
+- a tracking number: `TrackingNumber::isValid`; recording one on an order: `OrderTrackingRecorder::record`
+- the amount to collect on delivery: `CollectOnDelivery::minor`
+- your own settings: `ModuleSettings`
+- a refusal that names a field: `ShipmentRefusedException::forField`
+- a default value in the panel: `CarrierRegistration::panelDefaultsKey`
+- one courier point, one module: `ModulePoints::provide`
+
+If the rule you need is not here, ask for its door to be added to the list; do not copy it.
+
 ---
 
 ## 5. The panel kit
