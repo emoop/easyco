@@ -2,6 +2,7 @@
 
 > **Checked against the code at `15b57ff0` (2026-12-15).**
 > - **Scope:** a map, not a registry. The binding rules are in [validation-architecture.md](validation-architecture.md) (rules and doors), the module surface in [module-api.md](module-api.md), the page cache in [storefront-cache-contract.md](storefront-cache-contract.md), the deployment in [deploy-docker.md](deploy-docker.md), the CI in [ci.md](ci.md). Where this map and one of them differ, that document is right.
+> - **Rule index:** [rule-index.md](rule-index.md) answers «where is the rule for X?», one line per question.
 > - **Upkeep:** when a door, a package or a layer rule changes, this map changes in the same commit.
 
 ---
@@ -209,6 +210,7 @@ The doors and the package boundaries are pinned by the tokenizer tests in `tests
 | `StaffWriteDoorTest` | staff and role writes only through `StaffAdministration` |
 | `StockWriteCallersTest`, `RepeatableReadCallersTest`, `StoreDateTimeParsingTest` | stock, locks, store date-times |
 | `ClockDoorTest` | a «now» read outside the one clock: `new DateTimeImmutable()` with no date, `time()`, `date()` with no timestamp …; any «now» in a package's pure side (VAL-4f) |
+| `RuleIndexTest` | a door, member or test named in `rule-index.md` that does not exist; a §6 test missing from the index (DOC-1) |
 | `SourceEncodingTest` | a PHP / JS source under `app/`, `resources/`, `lang/`, `packages/EasyCo/*/src` that is not valid UTF-8 (FIX-1) |
 | `MoneyDisplayDoorTest` | money turned into text by hand (`number_format(`, `/ 100`, `* 100`, `%.2f`, `toFixed(`) outside the one formatter (VAL-4e) |
 | `StorePickerTimezoneTest` | a Filament date-time picker not pinned to the store's wall clock (VAL-4e) |
