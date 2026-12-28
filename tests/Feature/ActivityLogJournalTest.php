@@ -172,4 +172,42 @@ class ActivityLogJournalTest extends TestCase
         $this->assertCount(1, $rows);
         $this->assertSame('product-aaa', $rows->first()->entity_id);
     }
+
+    /** @return list<string> the entity ids the journal lists after the day filter */
+    private function idsForDays(?string $from, ?string $until): array
+    {
+        return Livewire::test(ActivityLogJournal::class)
+            ->filterTable('occurred_at', ['from' => $from, 'until' => $until])
+            ->instance()->getTable()->getRecords()->pluck('entity_id')->sort()->values()->all();
+    }
+
+    /** FIX-1: the day a merchant picks is a STORE day; the log keeps UTC. */
+    public function test_the_day_filter_is_a_store_day_in_winter_and_in_summer(): void
+    {
+        app(SiteSettingsRepository::class)->set('admin.activity_log_enabled', '1');
+        app(SiteSettingsRepository::class)->set('site.timezone', 'Europe/Sofia');
+        $this->actingAsStaffRole('Administrator');
+
+        // 01:30 in Sofia on 15.01 is 23:30 UTC on 14.01 (UTC+2); 01:30 on 15.07 is 22:30 UTC on 14.07 (UTC+3); and the minute before the next store midnight.
+        foreach (['winter' => '2031-01-14 23:30:00', 'summer' => '2031-07-14 22:30:00', 'winter-late' => '2031-01-15 21:59:00', 'winter-next' => '2031-01-15 22:00:00'] as $id => $utc) {
+            ActivityLogModel::create(['entity_type' => 'product', 'entity_id' => $id, 'action' => 'created', 'occurred_at' => $utc]);
+        }
+
+        $this->assertSame(['winter', 'winter-late'], $this->idsForDays('2031-01-15', '2031-01-15'), 'from 15.01 until 15.01: 00:00 to 24:00 store time');
+        $this->assertSame([], $this->idsForDays('2031-01-14', '2031-01-14'), 'the UTC date of the entry is 14.01, the store day is 15.01');
+        $this->assertSame(['winter-next'], $this->idsForDays('2031-01-16', '2031-01-16'), '00:00 on 16.01 store time starts the next day');
+        $this->assertSame(['summer'], $this->idsForDays('2031-07-15', '2031-07-15'), 'summer time: UTC+3');
+        $this->assertSame([], $this->idsForDays('2031-07-14', '2031-07-14'));
+        $this->assertSame(['summer', 'winter', 'winter-late', 'winter-next'], $this->idsForDays(null, null), 'no day, no limit');
+        $this->assertSame(['summer', 'winter-next'], $this->idsForDays('2031-01-16', null), 'only «from»: the end stays open');
+    }
+
+    public function test_the_store_day_range_follows_the_length_of_the_day_around_a_clock_change(): void
+    {
+        app(SiteSettingsRepository::class)->set('site.timezone', 'Europe/Sofia');
+
+        // 2031-03-30 is the spring change in Sofia (UTC+2 to UTC+3 at 03:00): a 23-hour day.
+        $this->assertSame(['2031-03-29 22:00:00', '2031-03-30 21:00:00'], ActivityLogJournal::utcRange('2031-03-30', '2031-03-30'));
+        $this->assertSame([null, null], ActivityLogJournal::utcRange('', 'not a date'));
+    }
 }

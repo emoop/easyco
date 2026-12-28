@@ -17,8 +17,8 @@ use Tests\TestCase;
  * packages' `src/` the code is read through those constants, and a code GUESSED from stored text goes through `CourierDirectory::canonicalCode()`. A new literal fails here until
  * someone uses the constant (or, with a reason, pins the file below). The scanner is tested on its own, further down.
  *
- * NOT covered: `resources/js` (a script cannot read a PHP constant; its one comparison, BOX NOW's message in `storefront-courier-map.js`, is the courier's own protocol) and the language files
- * (their keys are the codes, not comparisons).
+ * `resources/js` is scanned too (FIX-1): a script cannot read a PHP constant, so the page gives it the codes it needs (the checkout's map dialog carries `data-couriers`: code -> the shape of
+ * that courier's map message, built from the constants). NOT covered: the language files (their keys are the codes, not comparisons).
  */
 class CourierCodeLiteralTest extends TestCase
 {
@@ -37,7 +37,11 @@ class CourierCodeLiteralTest extends TestCase
 
         foreach ($this->sources() as $path => $source) {
             $scanned++;
-            $hits = str_ends_with($path, '.blade.php') ? CourierCodeLiteralScanner::inBlade($source) : CourierCodeLiteralScanner::inPhp($source);
+            $hits = match (true) {
+                str_ends_with($path, '.blade.php') => CourierCodeLiteralScanner::inBlade($source),
+                str_ends_with($path, '.js') => CourierCodeLiteralScanner::inJs($source),
+                default => CourierCodeLiteralScanner::inPhp($source),
+            };
 
             if ($hits !== []) {
                 $found[$path] = count($hits);
@@ -54,7 +58,7 @@ class CourierCodeLiteralTest extends TestCase
     private function sources(): array
     {
         $sources = [];
-        $roots = [base_path('app'), base_path('config'), base_path('routes'), base_path('resources/views'), ...glob(base_path('packages/EasyCo/*/src'))];
+        $roots = [base_path('app'), base_path('config'), base_path('routes'), base_path('resources/views'), base_path('resources/js'), ...glob(base_path('packages/EasyCo/*/src'))];
 
         foreach ($roots as $root) {
             if (preg_match('~packages/EasyCo/('.implode('|', self::COURIER_PACKAGES).')/src$~', str_replace('\\', '/', $root)) === 1) {
@@ -62,7 +66,7 @@ class CourierCodeLiteralTest extends TestCase
             }
 
             foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS)) as $file) {
-                if ($file->getExtension() === 'php') {
+                if (in_array($file->getExtension(), ['php', 'js'], true)) {
                     $sources[str_replace('\\', '/', substr($file->getPathname(), strlen(base_path()) + 1))] = (string) file_get_contents($file->getPathname());
                 }
             }
@@ -134,5 +138,21 @@ BLADE;
 
         $this->assertSame([2, 7, 7], array_column(CourierCodeLiteralScanner::inBlade($view), 'line'));
         $this->assertSame(["'boxnow'", '"econt"', '"Speedy"'], array_column(CourierCodeLiteralScanner::inBlade($view), 'literal'));
+    }
+
+    public function test_the_scanner_reads_a_javascript_file_without_its_comments(): void
+    {
+        $script = <<<'JS'
+// carrier === 'boxnow' in a line comment
+/* a block 'econt'
+   'speedy' */
+if (carrier === 'boxnow') {}
+var url = 'https://x.test/a' + "econt"; // 'speedy' here is a comment
+var map = { boxnow: 1, 'speedy': 2 };
+var ok = 'boxnow.bg' + 'speedy_site_id' + codes.boxnow + shapes[carrier];
+JS;
+
+        $this->assertSame([4, 5, 6], array_column(CourierCodeLiteralScanner::inJs($script), 'line'));
+        $this->assertSame(["'boxnow'", '"econt"', "'speedy'"], array_column(CourierCodeLiteralScanner::inJs($script), 'literal'));
     }
 }

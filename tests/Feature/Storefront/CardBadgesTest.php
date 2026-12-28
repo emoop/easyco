@@ -30,6 +30,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 /**
@@ -250,6 +251,29 @@ class CardBadgesTest extends TestCase
 
         $this->assertSame(['Нови'], $labels['product-1']);
         $this->assertSame([], $labels['product-2']);
+    }
+
+    /**
+     * FIX-1: the decision follows the frozen clock (the one door), by STORE calendar days. A product created 2031-06-30 23:59 Sofia (20:59 UTC) is «new» through
+     * the whole store day 14.07 (days = 14) and not from 15.07 00:00 Sofia, however close to midnight the clock is.
+     */
+    public function test_new_follows_the_frozen_clock_by_store_calendar_days(): void
+    {
+        app(SiteSettingsRepository::class)->set(StoreTimezone::KEY, 'Europe/Sofia');
+        $this->makeProduct(1, ['price' => '10.00', 'stock' => 9]);
+        DB::table('catalog_products')->where('id', 1)->update(['created_at' => '2031-06-30 20:59:00']);
+        $this->publish([BadgeSet::NEW => ['enabled' => true, 'days' => 14]]);
+
+        try {
+            foreach (['2031-07-14 23:59:00' => ['Нови'], '2031-07-15 00:00:00' => [], '2031-06-30 23:59:30' => ['Нови']] as $sofiaTime => $expected) {
+                Carbon::setTestNow(new DateTimeImmutable($sofiaTime, new \DateTimeZone('Europe/Sofia')));
+                $this->app->forgetScopedInstances();
+
+                $this->assertSame($expected, $this->labels($this->listed())['product-1'], 'at '.$sofiaTime.' Sofia');
+            }
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 
     // ================================================================ «Последни бройки»

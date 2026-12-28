@@ -209,6 +209,7 @@ The doors and the package boundaries are pinned by the tokenizer tests in `tests
 | `StaffWriteDoorTest` | staff and role writes only through `StaffAdministration` |
 | `StockWriteCallersTest`, `RepeatableReadCallersTest`, `StoreDateTimeParsingTest` | stock, locks, store date-times |
 | `ClockDoorTest` | a «now» read outside the one clock: `new DateTimeImmutable()` with no date, `time()`, `date()` with no timestamp …; any «now» in a package's pure side (VAL-4f) |
+| `SourceEncodingTest` | a PHP / JS source under `app/`, `resources/`, `lang/`, `packages/EasyCo/*/src` that is not valid UTF-8 (FIX-1) |
 | `MoneyDisplayDoorTest` | money turned into text by hand (`number_format(`, `/ 100`, `* 100`, `%.2f`, `toFixed(`) outside the one formatter (VAL-4e) |
 | `StorePickerTimezoneTest` | a Filament date-time picker not pinned to the store's wall clock (VAL-4e) |
 | `ListedReachableDoorTest` | a list that decides on `catalog_visibility` itself, or asks whether a page is reachable (VAL-4a.3) |
@@ -217,7 +218,7 @@ The doors and the package boundaries are pinned by the tokenizer tests in `tests
 | `UploadedFileDoorTest` | file type and stored name of an upload |
 | `PasswordFieldsUsePolicyTest`, `AdminLabelsTest` | password fields, admin labels |
 | `BuiltInActionsAreAuthorizedTest` | a built-in Filament action in `app/Filament` that is not tied to a permission (SEC-5e) |
-| `CourierCodeLiteralTest` | a courier code written as a literal outside `CourierDirectory` and the courier packages (VAL-2c) |
+| `CourierCodeLiteralTest` | a courier code written as a literal outside `CourierDirectory` and the courier packages, in PHP, Blade and `resources/js`; the map script's shapes come from `CourierDirectory::mapShapes()` (VAL-2c, FIX-1) |
 | `ModuleBoundaryDoorsTest` | the draft verifier before any write or call, the tracking-number rule's single home, the settings repository out of module code, the panel's sanitiser and data (SEC-5d) |
 | `CheckModuleCommandTest`, `CoreUseScannerTest` | the module check `php artisan easyco:check-module <path>` (`app/Modules/Check`, VAL-2e): static, never runs the module; it shares the scanner of these tests (`app/Support/Scan`) |
 

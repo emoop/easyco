@@ -168,7 +168,7 @@ final class OrderEditor
      * SEC-5e (F-006): every "add" change keeps only the variation id, the quantity and the manual discount the caller sent; the price,
      * the cost, the product name and the sku are the live ones, resolved through OrderAddLinePricer (sellable-now rule included: a
      * variation that cannot be sold, or has no price in the order's currency, refuses the whole edit with that class's own exception,
-     * before any write). The manual discount stays the caller's — OrderLineEditor guards it with ORDER_DISCOUNT and the line's own
+     * before any write). The manual discount stays the caller's â€” OrderLineEditor guards it with ORDER_DISCOUNT and the line's own
      * total; the promotion share is overwritten by the promotion plan afterwards. An entry that is not shaped like an add (no usable
      * variation id or quantity) is left as it is, so OrderLineEditor refuses it with its usual message.
      *
@@ -263,7 +263,7 @@ final class OrderEditor
         // 4. The order's current lines.
         $currentLines = $this->currentLinesResolver->resolve($order);
 
-        // 4b. SEC-5e (F-006): an added line is resolved HERE, from the variation and the quantity alone — whatever price, cost, name
+        // 4b. SEC-5e (F-006): an added line is resolved HERE, from the variation and the quantity alone â€” whatever price, cost, name
         // or sku the caller carried is replaced by the live ones (OrderAddLinePricer, the one rule the storefront checkout prices by).
         $lineChanges = $this->resolveAddedLines($lineChanges, $order->currency());
 

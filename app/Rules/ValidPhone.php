@@ -12,11 +12,14 @@ use Illuminate\Contracts\Validation\ValidationRule;
  * A phone number that is VALID in the country it is delivered to (stage PH-1; PhoneNumbers is the one reader). The country is the value of
  * `$countryField` in the same request; when `$addressField` is given and present, the SAVED address's country is used instead (the request then
  * carries no country). A number written with `+` or `00` may belong to any country. A NATIONAL number needs a country (VAL-3): with none (missing or
- * unknown) it is refused with the stable code `phone.needs_country` («choose the delivery country»), never let through unchecked. The other message never says
+ * unknown) it is refused with the stable code NEEDS_COUNTRY («choose the delivery country»), never let through unchecked. The other message never says
  * why a number failed beyond "check that no digit is missing".
  */
 final class ValidPhone implements DataAwareRule, ValidationRule
 {
+    /** The code (and the message key) of «a national number needs a country»: whoever must tell this refusal from the others compares with it, never with the text of a message. */
+    public const NEEDS_COUNTRY = 'checkout.phone_needs_country';
+
     /** @var array<string, mixed> */
     private array $data = [];
 
@@ -48,7 +51,7 @@ final class ValidPhone implements DataAwareRule, ValidationRule
         $international = str_starts_with(ltrim($value), '+') || str_starts_with(ltrim($value), '00');
 
         if ($country === null && ! $international) {
-            $fail('checkout.phone_needs_country')->translate();
+            $fail(self::NEEDS_COUNTRY)->translate();
 
             return;
         }
