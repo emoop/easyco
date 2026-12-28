@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Settings\Contracts\SiteSettingsRepository;
 use EasyCo\Pricing\Currency;
+use EasyCo\Pricing\Money;
 
 /**
  * Formats an already-resolved decimal price string for display, with an
@@ -92,6 +93,16 @@ class PriceDisplayFormatter
     public function symbolFor(Currency $currency): ?string
     {
         return self::SYMBOLS[$currency->code()] ?? null;
+    }
+
+    /**
+     * VAL-4e: the amount with the currency's own ISO CODE after it, "25.50 EUR" / "1500 JPY" / "1.500 KWD" — the plain, symbol-free form
+     * the staff panel's dialogs, the voucher block and the refusal texts use (a refusal names the code, so it is read the same in any
+     * position setting). The digits are Money::decimalValue() (the currency's own places), never a hand-made `/ 100`.
+     */
+    public function withCode(Money $money): string
+    {
+        return $money->decimalValue().' '.$money->currency()->code();
     }
 
     /**

@@ -8,7 +8,9 @@
     $state = $block['state'];
     $shipment = $block['shipment'];
     $courier = $block['courier'];
-    $money = static fn (?int $minor, ?string $currency): string => number_format(((int) $minor) / 100, 2, '.', ' ').' '.$currency;
+    // VAL-4e: an amount is written by the ONE formatter (the currency's own decimals), never by hand from minor units: "25.50 EUR", "1500 JPY", "1.500 KWD".
+    $prices = app(\App\Services\PriceDisplayFormatter::class);
+    $money = static fn (?int $minor, ?string $currency): string => $currency === null ? '' : $prices->withCode(\EasyCo\Pricing\Money::fromMinorUnits((int) $minor, $currency));
     $caption = ['none' => 'none', 'requesting' => 'requesting', 'requesting_stale' => 'requesting', 'created' => 'created', 'failed' => 'failed', 'unknown' => 'unknown', 'cancel_requested' => 'cancel_requested', 'cancelled' => 'cancelled'][$state];
     $color = ['created' => 'success', 'failed' => 'danger', 'unknown' => 'warning', 'cancel_requested' => 'warning', 'requesting' => 'warning', 'cancelled' => 'gray', 'none' => 'gray'][$caption];
     $showStatusHint = in_array($state, ['none', 'created', 'failed', 'cancelled', 'unknown', 'cancel_requested'], true);

@@ -222,6 +222,38 @@ class OrderRefundsSectionTest extends TestCase
         $this->assertSame('owed', $this->refundStatus($refund->id()));
     }
 
+    /** VAL-4e: the picker is pinned (it converts nothing); its text is the store's wall clock, read back by StoreDateTime::parse(). In WINTER time, and as the second season of the store zone. */
+    public function test_a_payout_time_typed_in_the_store_zone_in_winter_is_stored_as_that_instant_and_shown_back_the_same(): void
+    {
+        $this->actingAsStaff('Administrator');
+        ['order' => $order, 'refund' => $refund] = $this->owedRefund('cash_on_delivery');
+
+        // Sofia is UTC+2 in January (the other test is summer time, UTC+3). ApplyStoreTimezone sets the panel's zone on every request; a Livewire test sets it by hand.
+        app(SiteSettingsRepository::class)->set('site.timezone', 'Europe/Sofia');
+        FilamentTimezone::set('Europe/Sofia');
+        Carbon::setTestNow('2027-01-15 10:00:00'); // 12:00 in Sofia
+
+        try {
+            $opened = $this->page($order['orderId'])->mountAction($this->action('mark_refund_paid_out', $refund->id()));
+            $this->assertSame('2027-01-15 12:00', $opened->instance()->mountedActions[0]['data']['paid_out_at'] ?? null, 'the dialog opens on the store\'s "now", as wall-clock text');
+
+            $this->page($order['orderId'])
+                ->callAction($this->action('mark_refund_paid_out', $refund->id()), data: ['paid_out_at' => '2027-01-15 12:01', 'reference' => null, 'note' => null])
+                ->assertHasActionErrors(['paid_out_at']);
+            $this->assertSame('owed', $this->refundStatus($refund->id()), 'a minute after the store\'s now is in the future');
+
+            // 10:30 on the Sofia wall clock is 08:30 UTC.
+            $this->page($order['orderId'])
+                ->callAction($this->action('mark_refund_paid_out', $refund->id()), data: ['paid_out_at' => '2027-01-15 10:30', 'reference' => null, 'note' => null])
+                ->assertHasNoActionErrors();
+
+            $this->assertSame('2027-01-15 08:30:00', (string) DB::table('payment_refunds')->where('id', $refund->id())->value('paid_out_at'), 'stored as the UTC instant');
+            $this->page($order['orderId'])->assertSee('15.01.2027 10:30')->assertDontSee('15.01.2027 08:30');
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
     public function test_the_payout_time_is_entered_stored_and_shown_in_the_merchants_timezone(): void
     {
         $this->actingAsStaff('Administrator');
