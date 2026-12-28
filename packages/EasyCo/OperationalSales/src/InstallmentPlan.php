@@ -331,7 +331,7 @@ final class InstallmentPlan
             return [];
         }
 
-        $settlementLines = $this->buildSettlementSaleLines();
+        $settlementLines = $this->buildSettlementSaleLines($paymentLine->recordedAt());
 
         $this->paymentLines[] = $paymentLine;
         $this->status = InstallmentPlanStatus::COMPLETED;
@@ -363,9 +363,8 @@ final class InstallmentPlan
      *
      * @return SaleLine[]
      */
-    private function buildSettlementSaleLines(): array
+    private function buildSettlementSaleLines(DateTimeImmutable $recordedAt): array
     {
-        $recordedAt = new DateTimeImmutable();
         $settlementLines = [];
 
         foreach ($this->reservedLines as $reservedLine) {

@@ -425,7 +425,7 @@ final class PaymentReceiptDialog
         $run(
             $record,
             $livewire,
-            fn () => app(PaymentReceiptRecorder::class)->record((string) $payment->id(), $amount, $day, $reference, new DateTimeImmutable(), $key),
+            fn () => app(PaymentReceiptRecorder::class)->record((string) $payment->id(), $amount, $day, $reference, now()->toDateTimeImmutable(), $key),
             __('orders.receipt.record.done'),
         );
     }
@@ -455,7 +455,7 @@ final class PaymentReceiptDialog
         $run(
             $record,
             $livewire,
-            fn () => app(PaymentReceiptRecorder::class)->acceptMismatch((string) $payment->id(), $accepted, $reason, new DateTimeImmutable(), $key),
+            fn () => app(PaymentReceiptRecorder::class)->acceptMismatch((string) $payment->id(), $accepted, $reason, now()->toDateTimeImmutable(), $key),
             __('orders.receipt.accept.done'),
         );
     }
@@ -488,7 +488,7 @@ final class PaymentReceiptDialog
         $run(
             $record,
             $livewire,
-            fn () => app(PaymentReceiptRecorder::class)->correct($receiptId, $amount, $day, $reference, $reason, new DateTimeImmutable(), $key),
+            fn () => app(PaymentReceiptRecorder::class)->correct($receiptId, $amount, $day, $reference, $reason, now()->toDateTimeImmutable(), $key),
             __('orders.receipt.correct.done'),
         );
     }

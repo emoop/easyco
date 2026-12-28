@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\ActivityLogModel;
 use App\Settings\Contracts\SiteSettingsRepository;
-use DateTimeImmutable;
 
 /**
  * A compact, generic activity log — app/ layer, not an EasyCo\* domain
@@ -144,7 +143,7 @@ final class ActivityLogger
             'new_value' => $newValue,
             'staff_id' => $staff?->id,
             'staff_name' => $staff?->name,
-            'occurred_at' => new DateTimeImmutable(),
+            'occurred_at' => now()->toDateTimeImmutable(),
         ]);
     }
 }

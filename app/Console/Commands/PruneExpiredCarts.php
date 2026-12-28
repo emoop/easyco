@@ -2,7 +2,6 @@
 
 namespace App\Console\Commands;
 
-use DateTimeImmutable;
 use EasyCo\Cart\Contracts\CartRepository;
 use Illuminate\Console\Command;
 
@@ -30,7 +29,7 @@ class PruneExpiredCarts extends Command
 
     public function handle(CartRepository $carts): int
     {
-        $deleted = $carts->deleteExpired(new DateTimeImmutable());
+        $deleted = $carts->deleteExpired(now()->toDateTimeImmutable());
 
         $this->info("Pruned {$deleted} expired cart(s).");
 

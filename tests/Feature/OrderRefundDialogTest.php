@@ -448,6 +448,25 @@ class OrderRefundDialogTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/late|overdue|window|expired/i', $texts, 'facts, never a verdict');
     }
 
+    /** VAL-4f: «days since delivery» counts to the ONE clock's now, so a frozen clock decides it. */
+    public function test_the_days_since_delivery_follow_the_frozen_clock(): void
+    {
+        $order = $this->settledOrder();
+        app(OrderStatusChanger::class)->deliver($order['orderId'], new DateTimeImmutable('2026-09-29 22:30:00', new DateTimeZone('UTC'))); // 30 Sep in Sofia
+
+        try {
+            \Illuminate\Support\Carbon::setTestNow('2026-10-10 09:00:00');
+            $texts = implode("\n", $this->texts($this->page($order['orderId'])->mountAction('record_return')));
+            $this->assertStringContainsString('Delivered 2026-09-30 · days since delivery: 10', $texts);
+
+            \Illuminate\Support\Carbon::setTestNow('2026-10-14 09:00:00');
+            $texts = implode("\n", $this->texts($this->page($order['orderId'])->mountAction('record_return')));
+            $this->assertStringContainsString('Delivered 2026-09-30 · days since delivery: 14', $texts);
+        } finally {
+            \Illuminate\Support\Carbon::setTestNow();
+        }
+    }
+
     public function test_the_announced_day_travels_through_the_dialog_and_shows_in_the_history_row(): void
     {
         $order = $this->settledOrder();

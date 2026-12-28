@@ -64,7 +64,7 @@ final class EloquentPriceRangeResolver implements PriceRangeResolver
             return [];
         }
 
-        $now = new DateTimeImmutable();
+        $now = now()->toDateTimeImmutable();
         $groups = $this->groupContextsByAt($contexts, $now);
 
         $results = [];

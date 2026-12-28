@@ -46,7 +46,7 @@ final class LaravelMediaStorageAdapter implements MediaStorageAdapter
     public function store(string $content, string $originalFilename, ?string $disk = null, ?DateTimeImmutable $at = null): StoredFile
     {
         $resolvedDisk = $disk ?? $this->defaultDisk;
-        $at ??= new DateTimeImmutable();
+        $at ??= now()->toDateTimeImmutable();
 
         // SEC-MEDIA: the type is found in the CONTENT and must be on the list, BEFORE anything is read further or written; the client's name is only text (the original name of the details).
         $mime = UploadedFileType::assertAllowed($content);

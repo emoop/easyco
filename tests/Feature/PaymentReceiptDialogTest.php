@@ -171,6 +171,30 @@ class PaymentReceiptDialogTest extends TestCase
             ->assertSee('Test Administrator');
     }
 
+    /** VAL-4f: the three dialogs stamp what they write with the ONE clock (now()), so a frozen clock decides the receipt's and the events' time. */
+    public function test_the_record_accept_and_correct_dialogs_follow_the_frozen_clock(): void
+    {
+        $order = $this->bankOrder();
+        $day = app(\App\Settings\StoreTimezone::class)->today();
+
+        try {
+            \Illuminate\Support\Carbon::setTestNow('2031-03-04 10:00:00');
+            $this->page($order)->callAction('mark_as_received', data: $this->submission('90.00', 'BG-CLOCK-1', $day))->assertHasNoActionErrors();
+            $receipt = DB::table('payment_receipts')->first();
+            $this->assertSame('2031-03-04 10:00:00', $receipt->recorded_at, 'record: the receipt\'s recorded_at is the frozen now');
+
+            \Illuminate\Support\Carbon::setTestNow('2031-03-04 11:00:00');
+            $this->page($order)->callAction('accept_mismatch', data: ['accepted_amount' => '90.00', 'reason' => 'agreed with the customer', 'operation_key' => (string) Str::uuid()])->assertHasNoActionErrors();
+            $this->assertSame('2031-03-04 11:00:00', DB::table('order_events')->where('order_id', $order['orderId'])->orderByDesc('id')->value('occurred_at'), 'accept: the event\'s time is the frozen now');
+
+            \Illuminate\Support\Carbon::setTestNow('2031-03-04 12:00:00');
+            $this->page($order)->callAction('correct_receipt', data: ['receipt_id' => $receipt->id, 'amount' => '90.00', 'received_on' => $day, 'bank_reference' => 'BG-CLOCK-2', 'reason' => 'a typo', 'operation_key' => (string) Str::uuid()])->assertHasNoActionErrors();
+            $this->assertSame('2031-03-04 12:00:00', DB::table('payment_receipts')->orderByDesc('recorded_at')->value('recorded_at'), 'correct: the new receipt\'s recorded_at is the frozen now');
+        } finally {
+            \Illuminate\Support\Carbon::setTestNow();
+        }
+    }
+
     public function test_a_short_transfer_is_recorded_does_not_settle_and_shows_the_neutral_difference_line(): void
     {
         $order = $this->bankOrder();
