@@ -167,7 +167,7 @@ class EditVariableProductTest extends TestCase
     {
         [$definition, $black] = $this->persistedColorDefinition();
 
-        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black])]);
         $variation = $product->addStandardVariation([$definition->id() => $black->id()], 'SKU-VAR-BLACK');
         $variation->setBarcode('1112223334445');
@@ -186,7 +186,7 @@ class EditVariableProductTest extends TestCase
     {
         [$definition, $black, $white] = $this->persistedColorDefinition();
 
-        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black, $white])]);
         $blackVariation = $product->addStandardVariation([$definition->id() => $black->id()], 'SKU-VAR-BLACK');
         $whiteVariation = $product->addStandardVariation([$definition->id() => $white->id()], 'SKU-VAR-WHITE');
@@ -564,7 +564,7 @@ class EditVariableProductTest extends TestCase
     {
         $this->actingAsPanelAdministrator();
 
-        $product = Product::createSimple('Simple Shirt', 'SKU-SIMPLE', 'simple-shirt');
+        $product = Product::createSimple('Simple Shirt', 'SKU-SIMPLE', 'simple-shirt', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
         $productModel = ProductModel::find($product->id());
 
@@ -588,7 +588,7 @@ class EditVariableProductTest extends TestCase
         $this->actingAsPanelAdministrator();
 
         [$definition, $black] = $this->persistedColorDefinition();
-        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black])]);
         $variation = $product->addStandardVariation([$definition->id() => $black->id()], 'SKU-VAR-BLACK');
         $variation->activate();
@@ -676,7 +676,7 @@ class EditVariableProductTest extends TestCase
         $this->actingAsPanelAdministrator();
 
         [$definition, $black, $white] = $this->persistedColorDefinition();
-        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black, $white])]);
         app(ProductRepository::class)->save($product);
         $productModel = ProductModel::find($product->id());
@@ -1607,7 +1607,7 @@ class EditVariableProductTest extends TestCase
         // Case 4: a product with zero variations never needs confirming
         // at all, even with a genuinely different base_sku — nothing to
         // cascade to.
-        $emptyProduct = Product::createVariable('Empty Variable', 'SKU-EMPTY', 'empty-variable');
+        $emptyProduct = Product::createVariable('Empty Variable', 'SKU-EMPTY', 'empty-variable', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($emptyProduct);
         $emptyProductModel = ProductModel::find($emptyProduct->id());
 
@@ -1711,7 +1711,7 @@ class EditVariableProductTest extends TestCase
         // collision waiting to happen, not a simulated one. SIMPLE (not
         // a second VARIABLE product) deliberately, so it needs no
         // second "color" AttributeDefinition/axis of its own at all.
-        $otherProduct = Product::createSimple('Other Product', 'TAKEN-SKU', 'other-product');
+        $otherProduct = Product::createSimple('Other Product', 'TAKEN-SKU', 'other-product', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($otherProduct);
 
         [$product, $variationId] = $this->persistedVariableProductWithOneVariation();
@@ -2518,7 +2518,7 @@ class EditVariableProductTest extends TestCase
         $blue = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'Blue');
         app(AttributeValueRepository::class)->save($blue);
 
-        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black, $white])]);
         $blackVariation = $product->addStandardVariation([$definition->id() => $black->id()], 'SKU-VAR-BLACK');
         $whiteVariation = $product->addStandardVariation([$definition->id() => $white->id()], 'SKU-VAR-WHITE');

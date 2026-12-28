@@ -97,7 +97,7 @@ class VariableProductFeaturedTest extends TestCase
         $black = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'Black');
         app(AttributeValueRepository::class)->save($black);
 
-        $product = Product::createVariable('Featured Shirt', 'SKU-FEAT', 'featured-shirt');
+        $product = Product::createVariable('Featured Shirt', 'SKU-FEAT', 'featured-shirt', createdAt: now()->toDateTimeImmutable());
         $product->setFeatured($featured);
         $product->declareVariationAxes([new VariationAxis($definition, [$black])]);
         $variation = $product->addStandardVariation([$definition->id() => $black->id()], 'SKU-FEAT-BLACK');

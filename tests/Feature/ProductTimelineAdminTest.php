@@ -55,7 +55,7 @@ class ProductTimelineAdminTest extends TestCase
 
     private function persistedProduct(string $name, string $slug): ProductModel
     {
-        $product = Product::createSimple($name, 'SKU-'.strtoupper($slug), $slug);
+        $product = Product::createSimple($name, 'SKU-'.strtoupper($slug), $slug, createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         return ProductModel::find($product->id());
@@ -217,7 +217,7 @@ class ProductTimelineAdminTest extends TestCase
     {
         $this->actingAsStaffRole('Administrator');
 
-        $domainProduct = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $domainProduct = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         $domainProduct->archive();
         app(ProductRepository::class)->save($domainProduct);
         // Promote it directly at the domain level (bypassing the
@@ -246,7 +246,7 @@ class ProductTimelineAdminTest extends TestCase
         $staff = Staff::create('view.only@example.com', app(PasswordHasher::class)->hash('password123'), 'View Only', $role);
         app(StaffRepository::class)->save($staff);
 
-        $domainProduct = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $domainProduct = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         $domainProduct->promote($domainProduct->createdAt()->modify('+1 day'));
         app(ProductRepository::class)->save($domainProduct);
 
@@ -266,7 +266,7 @@ class ProductTimelineAdminTest extends TestCase
     {
         $this->actingAsStaffRole('Administrator');
 
-        $source = Product::createSimple('Air Max', 'SKU-SOURCE', 'air-max');
+        $source = Product::createSimple('Air Max', 'SKU-SOURCE', 'air-max', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($source);
         app(ProductTimelinePromoter::class)->promote($source->id(), $source->createdAt()->modify('+5 days'));
 

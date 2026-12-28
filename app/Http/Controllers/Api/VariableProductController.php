@@ -65,7 +65,7 @@ class VariableProductController extends Controller
         $baseSku = Hook::apply('catalog.product.base_sku', $validated['base_sku'] ?? '');
         $slug = Hook::apply('catalog.product.slug', $validated['slug'] ?? '', $validated['name']);
 
-        $product = Product::createVariable($validated['name'], $baseSku, $slug);
+        $product = Product::createVariable($validated['name'], $baseSku, $slug, now()->toDateTimeImmutable());
 
         try {
             $axes = [];

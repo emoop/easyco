@@ -693,7 +693,7 @@ class OrderStatusChangerTest extends TestCase
         self::$returnProductCounter++;
         $suffix = (string) self::$returnProductCounter;
 
-        $product = Product::createSimple("Return Product {$suffix}", "RET-SKU-{$suffix}", "order-status-changer-return-{$suffix}");
+        $product = Product::createSimple("Return Product {$suffix}", "RET-SKU-{$suffix}", "order-status-changer-return-{$suffix}", createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         return $product->variations()[0]->id();

@@ -94,7 +94,7 @@ class EditVariableProductAxesNeverFatalTest extends TestCase
         [$size, $sizes] = $this->definition('size', 'Size', ['S', 'M', 'L']);
         [$colour, $colours] = $this->definition('colour', 'Colour', ['Red', 'Blue']);
 
-        $product = Product::createVariable('Dress', 'SKU-D', 'dress');
+        $product = Product::createVariable('Dress', 'SKU-D', 'dress', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($size, [$sizes[0], $sizes[1]])]);
 
         foreach ([[$sizes[0], 'S'], [$sizes[1], 'M']] as [$value, $suffix]) {

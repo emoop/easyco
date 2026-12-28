@@ -23,7 +23,7 @@ final class ProductVariationRestoreTest extends TestCase
 
     public function test_restoring_an_archived_variation_returns_it_to_draft_with_everything_else_unchanged(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt');
+        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->axis('1', 'color', ['5', '6'])]);
         $variation = $product->addStandardVariation([1 => 5], 'SKU-BLACK');
         $variation->activate();
@@ -59,13 +59,13 @@ final class ProductVariationRestoreTest extends TestCase
 
     public function test_restoring_a_variation_belonging_to_another_product_throws(): void
     {
-        $productA = Product::createVariable('T-Shirt A', 'SKU-A', 't-shirt-a');
+        $productA = Product::createVariable('T-Shirt A', 'SKU-A', 't-shirt-a', createdAt: now()->toDateTimeImmutable());
         $productA->declareVariationAxes([$this->axis('1', 'color', ['5', '6'])]);
         $variationOfA = $productA->addStandardVariation([1 => 5], 'SKU-A-BLACK');
         $variationOfA->activate();
         $variationOfA->archive();
 
-        $productB = Product::createVariable('T-Shirt B', 'SKU-B', 't-shirt-b');
+        $productB = Product::createVariable('T-Shirt B', 'SKU-B', 't-shirt-b', createdAt: now()->toDateTimeImmutable());
         $productB->declareVariationAxes([$this->axis('1', 'color', ['5', '6'])]);
 
         $this->expectException(\LogicException::class);
@@ -75,7 +75,7 @@ final class ProductVariationRestoreTest extends TestCase
 
     public function test_restoring_a_universal_variation_throws(): void
     {
-        $product = Product::createSimple('Nike Air Max', 'SKU-1', 'nike-air-max');
+        $product = Product::createSimple('Nike Air Max', 'SKU-1', 'nike-air-max', createdAt: now()->toDateTimeImmutable());
         $universal = $product->universalVariation();
 
         $this->expectException(\LogicException::class);
@@ -85,7 +85,7 @@ final class ProductVariationRestoreTest extends TestCase
 
     public function test_restoring_a_draft_variation_throws(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt');
+        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->axis('1', 'color', ['5', '6'])]);
         $variation = $product->addStandardVariation([1 => 5], 'SKU-BLACK');
 
@@ -98,7 +98,7 @@ final class ProductVariationRestoreTest extends TestCase
 
     public function test_restoring_an_active_variation_throws(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt');
+        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->axis('1', 'color', ['5', '6'])]);
         $variation = $product->addStandardVariation([1 => 5], 'SKU-BLACK');
         $variation->activate();
@@ -117,7 +117,7 @@ final class ProductVariationRestoreTest extends TestCase
      */
     public function test_restoring_fails_when_its_own_axis_was_removed_while_only_archived_variations_existed(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt');
+        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([
             $this->axis('1', 'color', ['5', '6']),
             $this->axis('2', 'size', ['9', '10']),
@@ -141,7 +141,7 @@ final class ProductVariationRestoreTest extends TestCase
      */
     public function test_restoring_fails_when_a_new_axis_was_added_while_only_archived_variations_existed(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt');
+        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->axis('1', 'color', ['5', '6'])]);
         $variation = $product->addStandardVariation([1 => 5], 'SKU-1');
         $variation->activate();
@@ -165,7 +165,7 @@ final class ProductVariationRestoreTest extends TestCase
      */
     public function test_a_value_only_extension_of_an_existing_axis_does_not_make_an_archived_variation_unrestorable(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt');
+        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->axis('1', 'color', ['5', '6'])]);
         $variation = $product->addStandardVariation([1 => 5], 'SKU-1');
         $variation->activate();

@@ -42,7 +42,7 @@ trait BuildsAllKindsQuote
     {
         self::$akCounter++;
         $n = self::$akCounter;
-        $product = Product::createSimple('All kinds product '.$n, 'AK-'.$n, 'all-kinds-product-'.$n);
+        $product = Product::createSimple('All kinds product '.$n, 'AK-'.$n, 'all-kinds-product-'.$n, createdAt: now()->toDateTimeImmutable());
         $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
         $variationId = $product->variations()[0]->id();

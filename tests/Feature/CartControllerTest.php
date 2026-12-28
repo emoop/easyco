@@ -71,7 +71,7 @@ class CartControllerTest extends TestCase
         self::$productCounter++;
         $suffix = (string) self::$productCounter;
 
-        $product = Product::createSimple("Product {$suffix}", "SKU-{$suffix}", "product-slug-{$suffix}");
+        $product = Product::createSimple("Product {$suffix}", "SKU-{$suffix}", "product-slug-{$suffix}", createdAt: now()->toDateTimeImmutable());
         $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
 
@@ -401,7 +401,7 @@ class CartControllerTest extends TestCase
     {
         self::$productCounter++;
         $suffix = (string) self::$productCounter;
-        $product = Product::createSimple("Product {$suffix}", "SKU-{$suffix}", "product-slug-{$suffix}");
+        $product = Product::createSimple("Product {$suffix}", "SKU-{$suffix}", "product-slug-{$suffix}", createdAt: now()->toDateTimeImmutable());
         $product->publish(); // SEC-2: only an ACTIVE product can be sold
         $variation = $product->variations()[0];
         $variation->setPurchasable(false);

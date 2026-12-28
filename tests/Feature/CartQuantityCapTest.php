@@ -48,7 +48,7 @@ class CartQuantityCapTest extends TestCase
     /** A published simple product priced 10.00 EUR with plenty of stock. */
     private function variationId(int $stock = 500): string
     {
-        $product = Product::createSimple('Capped', 'SKU-CAP', 'capped');
+        $product = Product::createSimple('Capped', 'SKU-CAP', 'capped', createdAt: now()->toDateTimeImmutable());
         $product->publish();
         $product->setCatalogVisibility(CatalogVisibility::VISIBLE);
         app(ProductRepository::class)->save($product);

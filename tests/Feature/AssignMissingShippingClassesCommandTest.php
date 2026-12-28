@@ -75,7 +75,7 @@ class AssignMissingShippingClassesCommandTest extends TestCase
     {
         self::$counter++;
         $n = self::$counter;
-        $product = Product::createSimple("Missing Product {$n}", "MP-{$n}", "missing-product-{$n}");
+        $product = Product::createSimple("Missing Product {$n}", "MP-{$n}", "missing-product-{$n}", createdAt: now()->toDateTimeImmutable());
         $product->publish(); // SEC-2: only an ACTIVE product can be sold
         $product->variations()[0]->setShippingClass($stored);
         app(ProductRepository::class)->save($product);
@@ -335,7 +335,7 @@ class AssignMissingShippingClassesCommandTest extends TestCase
         $white = new \EasyCo\Catalog\AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'White');
         app(\EasyCo\Catalog\Contracts\AttributeValueRepository::class)->save($white);
 
-        $product = Product::createVariable('Archived Shirt', 'ARCH', 'archived-shirt');
+        $product = Product::createVariable('Archived Shirt', 'ARCH', 'archived-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black, $white])]);
         $live = $product->addStandardVariation([$definition->id() => $black->id()], 'ARCH-BLACK');
         $live->activate();

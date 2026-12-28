@@ -189,12 +189,12 @@ class CatalogCategoryRepositoryTest extends TestCase
         $categoryRepository->save($bags);
 
         for ($i = 1; $i <= 3; $i++) {
-            $product = Product::createSimple("Product {$i}", "SKU-{$i}", "product-{$i}");
+            $product = Product::createSimple("Product {$i}", "SKU-{$i}", "product-{$i}", createdAt: now()->toDateTimeImmutable());
             $productRepository->save($product);
             $productCategoryRepository->save(new ProductCategory(id: null, productId: $product->id(), categoryId: $shoes->id()));
         }
 
-        $unrelated = Product::createSimple('Unrelated', 'SKU-unrelated', 'unrelated');
+        $unrelated = Product::createSimple('Unrelated', 'SKU-unrelated', 'unrelated', createdAt: now()->toDateTimeImmutable());
         $productRepository->save($unrelated);
         $productCategoryRepository->save(new ProductCategory(id: null, productId: $unrelated->id(), categoryId: $bags->id()));
 

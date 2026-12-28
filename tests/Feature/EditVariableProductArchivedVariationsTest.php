@@ -148,7 +148,7 @@ class EditVariableProductArchivedVariationsTest extends TestCase
         [$color, $black, $white] = $this->persistedColorDefinition();
         [$size, $small, $medium] = $this->persistedSizeDefinition();
 
-        $product = Product::createVariable('Variable Shirt', 'SKU-AX', 'variable-shirt');
+        $product = Product::createVariable('Variable Shirt', 'SKU-AX', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([
             new VariationAxis($color, [$black, $white]),
             new VariationAxis($size, [$small, $medium]),

@@ -19,14 +19,14 @@ final class ProductSlugTest extends TestCase
 {
     public function test_a_cyrillic_slug_is_accepted(): void
     {
-        $product = Product::createSimple('Червена рокля', 'SKU-1', 'червена-рокля');
+        $product = Product::createSimple('Червена рокля', 'SKU-1', 'червена-рокля', createdAt: now()->toDateTimeImmutable());
 
         $this->assertSame('червена-рокля', $product->slug());
     }
 
     public function test_a_turkish_diacritic_slug_is_accepted(): void
     {
-        $product = Product::createSimple('Kırmızı Elbise', 'SKU-1', 'kırmızı-elbise');
+        $product = Product::createSimple('Kırmızı Elbise', 'SKU-1', 'kırmızı-elbise', createdAt: now()->toDateTimeImmutable());
 
         $this->assertSame('kırmızı-elbise', $product->slug());
     }
@@ -35,7 +35,7 @@ final class ProductSlugTest extends TestCase
     public function test_invalid_slug_formats_are_rejected(string $invalidSlug): void
     {
         $this->expectException(InvalidArgumentException::class);
-        Product::createSimple('Nike Air Max', 'SKU-1', $invalidSlug);
+        Product::createSimple('Nike Air Max', 'SKU-1', $invalidSlug, createdAt: now()->toDateTimeImmutable());
     }
 
     /** @return array<string, array{0: string}> */
@@ -59,7 +59,7 @@ final class ProductSlugTest extends TestCase
 
     public function test_change_slug_updates_to_a_new_valid_value(): void
     {
-        $product = Product::createSimple('Nike Air Max', 'SKU-1', 'nike-air-max');
+        $product = Product::createSimple('Nike Air Max', 'SKU-1', 'nike-air-max', createdAt: now()->toDateTimeImmutable());
 
         $product->changeSlug('nike-air-max-2026');
 
@@ -68,7 +68,7 @@ final class ProductSlugTest extends TestCase
 
     public function test_change_slug_rejects_an_invalid_new_value(): void
     {
-        $product = Product::createSimple('Nike Air Max', 'SKU-1', 'nike-air-max');
+        $product = Product::createSimple('Nike Air Max', 'SKU-1', 'nike-air-max', createdAt: now()->toDateTimeImmutable());
 
         $this->expectException(InvalidArgumentException::class);
         $product->changeSlug('Invalid Slug!');
@@ -76,7 +76,7 @@ final class ProductSlugTest extends TestCase
 
     public function test_change_slug_leaves_the_slug_untouched_after_a_rejected_change(): void
     {
-        $product = Product::createSimple('Nike Air Max', 'SKU-1', 'nike-air-max');
+        $product = Product::createSimple('Nike Air Max', 'SKU-1', 'nike-air-max', createdAt: now()->toDateTimeImmutable());
 
         try {
             $product->changeSlug('--bad--');
@@ -90,7 +90,7 @@ final class ProductSlugTest extends TestCase
 
     public function test_change_slug_with_the_exact_same_value_is_a_harmless_no_op(): void
     {
-        $product = Product::createSimple('Nike Air Max', 'SKU-1', 'nike-air-max');
+        $product = Product::createSimple('Nike Air Max', 'SKU-1', 'nike-air-max', createdAt: now()->toDateTimeImmutable());
 
         $product->changeSlug('nike-air-max');
 

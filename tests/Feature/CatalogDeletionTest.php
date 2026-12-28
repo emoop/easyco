@@ -85,7 +85,7 @@ class CatalogDeletionTest extends TestCase
     {
         [$definition, $black, $white] = $this->persistedColorDefinition();
 
-        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black, $white])]);
         $blackVariation = $product->addStandardVariation([$definition->id() => $black->id()], 'SKU-VAR-BLACK');
         $whiteVariation = $product->addStandardVariation([$definition->id() => $white->id()], 'SKU-VAR-WHITE');
@@ -99,7 +99,7 @@ class CatalogDeletionTest extends TestCase
     {
         [$definition, $black] = $this->persistedColorDefinition();
 
-        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black])]);
         $variation = $product->addStandardVariation([$definition->id() => $black->id()], $sku);
         app(ProductRepository::class)->save($product);
@@ -620,7 +620,7 @@ class CatalogDeletionTest extends TestCase
      */
     public function test_delete_variation_refuses_a_universal_variation(): void
     {
-        $product = Product::createSimple('Simple Hat', 'SKU-HAT', 'simple-hat');
+        $product = Product::createSimple('Simple Hat', 'SKU-HAT', 'simple-hat', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         $universalId = (string) $product->universalVariation()->id();

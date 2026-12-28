@@ -67,7 +67,7 @@ class EloquentProductRepositoryVariationSkuCollisionTest extends TestCase
 
         $repository = app(ProductRepository::class);
 
-        $product = Product::createVariable('T-Shirt', '154215', 't-shirt');
+        $product = Product::createVariable('T-Shirt', '154215', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$axis]);
 
         $blackVariation = $product->addStandardVariation([$colorId => $valueIds[0]], '154215-2');
@@ -95,7 +95,7 @@ class EloquentProductRepositoryVariationSkuCollisionTest extends TestCase
 
         $repository = app(ProductRepository::class);
 
-        $product = Product::createVariable('T-Shirt', '154215', 't-shirt');
+        $product = Product::createVariable('T-Shirt', '154215', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$axis]);
 
         // Occupy the base sku and all 3 suffix variants the retry loop

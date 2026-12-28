@@ -76,7 +76,7 @@ class VariationWeightAdminTest extends TestCase
         $white = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'White');
         app(AttributeValueRepository::class)->save($white);
 
-        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black, $white])]);
         $a = $product->addStandardVariation([$definition->id() => $black->id()], 'SKU-VAR-BLACK');
         $b = $product->addStandardVariation([$definition->id() => $white->id()], 'SKU-VAR-WHITE');
@@ -215,7 +215,7 @@ class VariationWeightAdminTest extends TestCase
     public function test_a_simple_product_field_saves_logs_and_clears(): void
     {
         $this->adminLogin();
-        $product = Product::createSimple('Simple Tee', 'SKU-S', 'simple-tee');
+        $product = Product::createSimple('Simple Tee', 'SKU-S', 'simple-tee', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
         $variationId = (string) app(ProductRepository::class)->findByIdWithVariations((string) $product->id())->universalVariation()->id();
         DB::table('activity_log')->delete();
@@ -247,7 +247,7 @@ class VariationWeightAdminTest extends TestCase
 
     public function test_a_simple_duplicate_copies_the_weight_and_a_variable_duplicate_has_no_variations(): void
     {
-        $simple = Product::createSimple('Simple Tee', 'SKU-S', 'simple-tee');
+        $simple = Product::createSimple('Simple Tee', 'SKU-S', 'simple-tee', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($simple);
         DB::table('catalog_variations')->where('product_id', $simple->id())->update(['weight_grams' => 330, 'length_mm' => 50]);
 

@@ -117,7 +117,7 @@ class MeasurementsProductTabTest extends TestCase
             $axes[] = new VariationAxis($size, $sizes);
         }
 
-        $product = Product::createVariable("Shirt {$n}", "SHIRT-{$n}", "shirt-{$n}");
+        $product = Product::createVariable("Shirt {$n}", "SHIRT-{$n}", "shirt-{$n}", createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes($axes);
         $i = 0;
         foreach ($colours as $c) {
@@ -139,7 +139,7 @@ class MeasurementsProductTabTest extends TestCase
     private function simple(): string
     {
         $n = ++$this->n;
-        app(ProductRepository::class)->save(Product::createSimple("Phone {$n}", "PHONE-{$n}", "phone-{$n}"));
+        app(ProductRepository::class)->save(Product::createSimple("Phone {$n}", "PHONE-{$n}", "phone-{$n}", createdAt: now()->toDateTimeImmutable()));
 
         return (string) ProductModel::where('slug', "phone-{$n}")->value('id');
     }

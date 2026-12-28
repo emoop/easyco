@@ -62,7 +62,7 @@ class OrderAdminReaderTest extends TestCase
         $suffix = (string) self::$productCounter;
         $name = ($namePrefix ?? 'Product').' '.$suffix;
 
-        $product = Product::createSimple($name, "SKU-{$suffix}", "product-slug-{$suffix}");
+        $product = Product::createSimple($name, "SKU-{$suffix}", "product-slug-{$suffix}", createdAt: now()->toDateTimeImmutable());
         $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
 

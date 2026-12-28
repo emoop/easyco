@@ -106,7 +106,7 @@ class OrderViewActionsTest extends TestCase
         self::$productCounter++;
         $suffix = (string) self::$productCounter;
 
-        $product = Product::createSimple("{$name} {$suffix}", "SKU-{$suffix}", "order-actions-{$suffix}");
+        $product = Product::createSimple("{$name} {$suffix}", "SKU-{$suffix}", "order-actions-{$suffix}", createdAt: now()->toDateTimeImmutable());
         $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
 

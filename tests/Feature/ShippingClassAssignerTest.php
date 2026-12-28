@@ -58,7 +58,7 @@ class ShippingClassAssignerTest extends TestCase
         self::$counter++;
         $n = self::$counter;
 
-        $product = Product::createSimple("Assign Product {$n}", "AP-{$n}", "assign-product-{$n}");
+        $product = Product::createSimple("Assign Product {$n}", "AP-{$n}", "assign-product-{$n}", createdAt: now()->toDateTimeImmutable());
         $product->publish(); // SEC-2: only an ACTIVE product can be sold
         $product->variations()[0]->setShippingClass($class);
         app(ProductRepository::class)->save($product);
@@ -194,7 +194,7 @@ class ShippingClassAssignerTest extends TestCase
     public function test_a_variable_product_has_no_variation_of_its_own_and_is_refused(): void
     {
         $heavy = $this->classId('heavy');
-        $product = Product::createVariable('Shirt', 'SH-1', 'shirt');
+        $product = Product::createVariable('Shirt', 'SH-1', 'shirt', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
         $this->spyOnClassHooks();
 

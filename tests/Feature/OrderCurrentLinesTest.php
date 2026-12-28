@@ -63,7 +63,7 @@ class OrderCurrentLinesTest extends TestCase
 
     private function variation(string $key, string $name, string $price): void
     {
-        $product = Product::createSimple($name, 'SKU-'.strtoupper($key), 'slug-'.strtolower($key).'-'.strtolower(Str::random(4)));
+        $product = Product::createSimple($name, 'SKU-'.strtoupper($key), 'slug-'.strtolower($key).'-'.strtolower(Str::random(4)), createdAt: now()->toDateTimeImmutable());
         $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
         $variationId = $product->variations()[0]->id();

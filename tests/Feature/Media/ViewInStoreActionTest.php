@@ -46,7 +46,7 @@ class ViewInStoreActionTest extends TestCase
 
     private function product(string $status = 'active', string $visibility = 'visible', string $slug = 'summer-dress'): ProductModel
     {
-        $product = Product::createSimple('Summer dress', 'SKU-'.strtoupper($slug), $slug);
+        $product = Product::createSimple('Summer dress', 'SKU-'.strtoupper($slug), $slug, createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         return tap(ProductModel::where('slug', $slug)->firstOrFail(), fn (ProductModel $model) => $model->forceFill(['status' => $status, 'catalog_visibility' => $visibility])->save());
@@ -158,7 +158,7 @@ class ViewInStoreActionTest extends TestCase
         app(AttributeDefinitionRepository::class)->save($definition);
         $black = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'Black');
         app(AttributeValueRepository::class)->save($black);
-        $variable = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $variable = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $variable->declareVariationAxes([new VariationAxis($definition, [$black])]);
         $variable->addStandardVariation([$definition->id() => $black->id()], 'SKU-VAR-BLACK');
         app(ProductRepository::class)->save($variable);

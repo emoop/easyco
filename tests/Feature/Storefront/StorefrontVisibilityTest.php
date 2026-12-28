@@ -163,7 +163,7 @@ class StorefrontVisibilityTest extends TestCase
     public function test_the_domain_creates_a_simple_product_the_rule_shows(): void
     {
         // A product made by the real aggregate (not raw rows): proves the rule matches what the domain writes.
-        $product = Product::createSimple('Real one', 'SKU-REAL', 'real-one');
+        $product = Product::createSimple('Real one', 'SKU-REAL', 'real-one', createdAt: now()->toDateTimeImmutable());
         $product->setCatalogVisibility(\EasyCo\Catalog\Enums\CatalogVisibility::VISIBLE);
         $product->publish();
         app(ProductRepository::class)->save($product);

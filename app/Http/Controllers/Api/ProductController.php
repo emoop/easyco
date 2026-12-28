@@ -50,7 +50,7 @@ class ProductController extends Controller
         // merchant-supplied slug still gets cleaned up and deduped.
         $slug = Hook::apply('catalog.product.slug', $validated['slug'] ?? '', $validated['name']);
 
-        $product = Product::createSimple($validated['name'], $baseSku, $slug);
+        $product = Product::createSimple($validated['name'], $baseSku, $slug, now()->toDateTimeImmutable());
 
         // No default listener exists (or ever will, by design) for this
         // hook — barcode format/length/checksum requirements vary too

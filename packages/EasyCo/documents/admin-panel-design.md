@@ -829,9 +829,10 @@ is the defense-in-depth behind this UI guard, never trusted alone):
   fresh per-row domain reload — requires confirmation, calls
   `ProductTimelinePromoter::unpromote()`, success notification.
 
-**Duplicate needed no change at all:** `DuplicateProduct` already calls
-`Product::createSimple()` with no `createdAt`/`timelineAt` override, so
-the domain's own "defaults to now" construction (§3.18) already makes
+**Duplicate needed no change at all:** `DuplicateProduct` calls
+`Product::createSimple()` with no `timelineAt` override (since FIX-1b it
+passes `createdAt` = `now()`, the duplicate is created now), so the
+domain's construction (§3.18, the timeline starts at `createdAt`) makes
 every duplicate start un-promoted, even when the source was promoted —
 confirmed with a real test, not merely asserted by inspection.
 

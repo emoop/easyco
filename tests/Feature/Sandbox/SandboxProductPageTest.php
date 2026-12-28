@@ -120,7 +120,7 @@ final class SandboxProductPageTest extends TestCase
         ?int $stock = null,
         bool $purchasable = true,
     ): ProductModel {
-        $product = Product::createSimple("Product {$slug}", 'SKU-'.strtoupper($slug), $slug);
+        $product = Product::createSimple("Product {$slug}", 'SKU-'.strtoupper($slug), $slug, createdAt: now()->toDateTimeImmutable());
         $product->setCatalogVisibility(CatalogVisibility::from($visibility));
 
         if (! $purchasable) {
@@ -169,7 +169,7 @@ final class SandboxProductPageTest extends TestCase
             $values[] = $value;
         }
 
-        $product = Product::createVariable("Product {$slug}", 'SKU-'.strtoupper($slug), $slug);
+        $product = Product::createVariable("Product {$slug}", 'SKU-'.strtoupper($slug), $slug, createdAt: now()->toDateTimeImmutable());
         $product->setCatalogVisibility(CatalogVisibility::VISIBLE);
         $product->declareVariationAxes([new VariationAxis($definition, $values)]);
 

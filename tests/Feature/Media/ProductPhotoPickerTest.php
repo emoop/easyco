@@ -64,7 +64,7 @@ class ProductPhotoPickerTest extends TestCase
 
     private function product(string $slug = 'photo-product', string $name = 'Photo Product'): ProductModel
     {
-        $product = Product::createSimple($name, 'SKU-'.strtoupper($slug), $slug);
+        $product = Product::createSimple($name, 'SKU-'.strtoupper($slug), $slug, createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         return ProductModel::where('slug', $slug)->firstOrFail();
@@ -400,7 +400,7 @@ class ProductPhotoPickerTest extends TestCase
         app(AttributeDefinitionRepository::class)->save($definition);
         $black = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'Black');
         app(AttributeValueRepository::class)->save($black);
-        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black])]);
         $product->addStandardVariation([$definition->id() => $black->id()], 'SKU-VAR-BLACK');
         app(ProductRepository::class)->save($product);

@@ -31,7 +31,7 @@ class VideoCountGuardTest extends TestCase
         self::$productCounter++;
         $suffix = (string) self::$productCounter;
 
-        $product = Product::createSimple("Video Product {$suffix}", "SKU-VID-{$suffix}", "video-product-slug-{$suffix}");
+        $product = Product::createSimple("Video Product {$suffix}", "SKU-VID-{$suffix}", "video-product-slug-{$suffix}", createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         return $product->id();

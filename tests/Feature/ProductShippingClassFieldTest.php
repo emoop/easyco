@@ -57,7 +57,7 @@ class ProductShippingClassFieldTest extends TestCase
         static $n = 0;
         $n++;
 
-        $product = Product::createSimple("Form Product {$n}", "FP-{$n}", "form-product-{$n}");
+        $product = Product::createSimple("Form Product {$n}", "FP-{$n}", "form-product-{$n}", createdAt: now()->toDateTimeImmutable());
         $product->variations()[0]->setShippingClass($storedClass);
         app(ProductRepository::class)->save($product);
 
@@ -225,7 +225,7 @@ class ProductShippingClassFieldTest extends TestCase
         $white = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'White');
         app(AttributeValueRepository::class)->save($white);
 
-        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black, $white])]);
         $blackVariation = $product->addStandardVariation([$definition->id() => $black->id()], 'SKU-VAR-BLACK');
         $whiteVariation = $product->addStandardVariation([$definition->id() => $white->id()], 'SKU-VAR-WHITE');

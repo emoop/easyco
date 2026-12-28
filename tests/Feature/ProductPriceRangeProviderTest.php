@@ -49,7 +49,7 @@ class ProductPriceRangeProviderTest extends TestCase
     {
         $this->seedRegularPricesList();
 
-        $product = Product::createSimple('Unpriced', 'SKU-UNPRICED', 'unpriced');
+        $product = Product::createSimple('Unpriced', 'SKU-UNPRICED', 'unpriced', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         $range = $this->provider()->forProduct($product->id());
@@ -61,7 +61,7 @@ class ProductPriceRangeProviderTest extends TestCase
     {
         $regularList = $this->seedRegularPricesList();
 
-        $product = Product::createSimple('Priced', 'SKU-PRICED', 'priced');
+        $product = Product::createSimple('Priced', 'SKU-PRICED', 'priced', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         $this->addItem($regularList, PriceListItemTargetType::PRODUCT, $product->id(), '19.99');
@@ -76,7 +76,7 @@ class ProductPriceRangeProviderTest extends TestCase
     {
         $regularList = $this->seedRegularPricesList();
 
-        $product = Product::createSimple('Override', 'SKU-OVERRIDE', 'override');
+        $product = Product::createSimple('Override', 'SKU-OVERRIDE', 'override', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
         $variationId = $product->variations()[0]->id();
 
@@ -92,7 +92,7 @@ class ProductPriceRangeProviderTest extends TestCase
     {
         $regularList = $this->seedRegularPricesList();
 
-        $product = Product::createSimple('Archived', 'SKU-ARCHIVED', 'archived');
+        $product = Product::createSimple('Archived', 'SKU-ARCHIVED', 'archived', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
         $variation = $product->variations()[0];
         $this->addItem($regularList, PriceListItemTargetType::VARIATION, $variation->id(), '9.99');
@@ -110,11 +110,11 @@ class ProductPriceRangeProviderTest extends TestCase
     {
         $regularList = $this->seedRegularPricesList();
 
-        $pricedProduct = Product::createSimple('Priced', 'SKU-PRICED-2', 'priced-2');
+        $pricedProduct = Product::createSimple('Priced', 'SKU-PRICED-2', 'priced-2', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($pricedProduct);
         $this->addItem($regularList, PriceListItemTargetType::VARIATION, $pricedProduct->variations()[0]->id(), '14.99');
 
-        $unpricedProduct = Product::createSimple('Unpriced', 'SKU-UNPRICED-2', 'unpriced-2');
+        $unpricedProduct = Product::createSimple('Unpriced', 'SKU-UNPRICED-2', 'unpriced-2', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($unpricedProduct);
 
         $ranges = $this->provider()->forProducts([$pricedProduct->id(), $unpricedProduct->id()]);
@@ -129,7 +129,7 @@ class ProductPriceRangeProviderTest extends TestCase
     {
         $regularList = $this->seedRegularPricesList();
 
-        $product = Product::createSimple('Priced', 'SKU-PRICED-3', 'priced-3');
+        $product = Product::createSimple('Priced', 'SKU-PRICED-3', 'priced-3', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
         $this->addItem($regularList, PriceListItemTargetType::VARIATION, $product->variations()[0]->id(), '9.99');
 
@@ -155,7 +155,7 @@ class ProductPriceRangeProviderTest extends TestCase
 
         $productIds = [];
         for ($i = 1; $i <= 5; $i++) {
-            $product = Product::createSimple("Memo Product {$i}", "SKU-MEMO-{$i}", "memo-product-{$i}");
+            $product = Product::createSimple("Memo Product {$i}", "SKU-MEMO-{$i}", "memo-product-{$i}", createdAt: now()->toDateTimeImmutable());
             app(ProductRepository::class)->save($product);
             $this->addItem($regularList, PriceListItemTargetType::VARIATION, $product->variations()[0]->id(), '9.99');
             $productIds[] = $product->id();
@@ -195,11 +195,11 @@ class ProductPriceRangeProviderTest extends TestCase
     {
         $regularList = $this->seedRegularPricesList();
 
-        $cachedProduct = Product::createSimple('Cached', 'SKU-MIX-CACHED', 'mix-cached');
+        $cachedProduct = Product::createSimple('Cached', 'SKU-MIX-CACHED', 'mix-cached', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($cachedProduct);
         $this->addItem($regularList, PriceListItemTargetType::VARIATION, $cachedProduct->variations()[0]->id(), '9.99');
 
-        $newProduct = Product::createSimple('New', 'SKU-MIX-NEW', 'mix-new');
+        $newProduct = Product::createSimple('New', 'SKU-MIX-NEW', 'mix-new', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($newProduct);
         $this->addItem($regularList, PriceListItemTargetType::VARIATION, $newProduct->variations()[0]->id(), '14.99');
 
@@ -220,7 +220,7 @@ class ProductPriceRangeProviderTest extends TestCase
 
         $productIds = [];
         for ($i = 1; $i <= 25; $i++) {
-            $product = Product::createSimple("Product {$i}", "SKU-QC-{$i}", "qc-product-{$i}");
+            $product = Product::createSimple("Product {$i}", "SKU-QC-{$i}", "qc-product-{$i}", createdAt: now()->toDateTimeImmutable());
             app(ProductRepository::class)->save($product);
             $this->addItem($regularList, PriceListItemTargetType::VARIATION, $product->variations()[0]->id(), '9.99');
             $productIds[] = $product->id();

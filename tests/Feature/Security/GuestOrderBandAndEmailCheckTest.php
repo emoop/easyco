@@ -70,7 +70,7 @@ final class GuestOrderBandAndEmailCheckTest extends TestCase
     private function variation(): string
     {
         $n = (string) ++self::$counter;
-        $product = Product::createSimple("Band Product {$n}", "BAND-{$n}", "band-product-{$n}");
+        $product = Product::createSimple("Band Product {$n}", "BAND-{$n}", "band-product-{$n}", createdAt: now()->toDateTimeImmutable());
         $product->publish();
         app(ProductRepository::class)->save($product);
         $variationId = (string) $product->variations()[0]->id();

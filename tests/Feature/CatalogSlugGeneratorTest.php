@@ -109,14 +109,14 @@ class CatalogSlugGeneratorTest extends TestCase
      */
     private function assertConstructibleAsProductSlug(string $slug): void
     {
-        $product = Product::createSimple('Test Product', 'SKU-'.uniqid(), $slug);
+        $product = Product::createSimple('Test Product', 'SKU-'.uniqid(), $slug, createdAt: now()->toDateTimeImmutable());
 
         $this->assertSame($slug, $product->slug());
     }
 
     private function persistProductWithSlug(string $slug): void
     {
-        $product = Product::createSimple('Existing Product', 'SKU-'.uniqid(), $slug);
+        $product = Product::createSimple('Existing Product', 'SKU-'.uniqid(), $slug, createdAt: now()->toDateTimeImmutable());
 
         app(ProductRepository::class)->save($product);
     }

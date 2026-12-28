@@ -209,7 +209,7 @@ class AttributeDefinitionResourceTest extends TestCase
         app(AttributeDefinitionRepository::class)->save($definition);
 
         for ($i = 1; $i <= 3; $i++) {
-            $product = Product::createSimple("Descriptive {$i}", "SKU-D{$i}", "descriptive-{$i}");
+            $product = Product::createSimple("Descriptive {$i}", "SKU-D{$i}", "descriptive-{$i}", createdAt: now()->toDateTimeImmutable());
             app(ProductRepository::class)->save($product);
             $this->attachDescriptively($definition, $product);
         }
@@ -220,7 +220,7 @@ class AttributeDefinitionResourceTest extends TestCase
         app(AttributeValueRepository::class)->save($black);
 
         for ($i = 1; $i <= 3; $i++) {
-            $product = Product::createVariable("Axis {$i}", "SKU-A{$i}", "axis-{$i}");
+            $product = Product::createVariable("Axis {$i}", "SKU-A{$i}", "axis-{$i}", createdAt: now()->toDateTimeImmutable());
             $product->declareVariationAxes([new VariationAxis($selectDefinition, [$black])]);
             $product->addStandardVariation([$selectDefinition->id() => $black->id()], "SKU-A{$i}-BLACK");
             app(ProductRepository::class)->save($product);
@@ -242,7 +242,7 @@ class AttributeDefinitionResourceTest extends TestCase
         $black = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'Black');
         app(AttributeValueRepository::class)->save($black);
 
-        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt');
+        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black])]);
         $product->addStandardVariation([$definition->id() => $black->id()], 'SKU-1-BLACK');
         app(ProductRepository::class)->save($product);
@@ -261,7 +261,7 @@ class AttributeDefinitionResourceTest extends TestCase
         $definition = new AttributeDefinition(id: null, code: 'material', name: 'Material', type: AttributeType::TEXT);
         app(AttributeDefinitionRepository::class)->save($definition);
 
-        $product = Product::createSimple('Plain Shirt', 'SKU-1', 'plain-shirt');
+        $product = Product::createSimple('Plain Shirt', 'SKU-1', 'plain-shirt', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
         $this->attachDescriptively($definition, $product);
 
@@ -303,18 +303,18 @@ class AttributeDefinitionResourceTest extends TestCase
         $definition = new AttributeDefinition(id: null, code: 'material', name: 'Material', type: AttributeType::TEXT);
         app(AttributeDefinitionRepository::class)->save($definition);
 
-        $usingDescriptively = Product::createSimple('Using Descriptively', 'SKU-USING', 'using-descriptively');
+        $usingDescriptively = Product::createSimple('Using Descriptively', 'SKU-USING', 'using-descriptively', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($usingDescriptively);
         $this->attachDescriptively($definition, $usingDescriptively);
 
-        $notUsing = Product::createSimple('Not Using', 'SKU-NOT-USING', 'not-using');
+        $notUsing = Product::createSimple('Not Using', 'SKU-NOT-USING', 'not-using', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($notUsing);
 
         $axisDefinition = new AttributeDefinition(id: null, code: 'color', name: 'Color', type: AttributeType::SELECT);
         app(AttributeDefinitionRepository::class)->save($axisDefinition);
         $black = new AttributeValue(id: null, attributeDefinitionId: $axisDefinition->id(), value: 'Black');
         app(AttributeValueRepository::class)->save($black);
-        $axisProduct = Product::createVariable('Axis Product', 'SKU-AXIS', 'axis-product');
+        $axisProduct = Product::createVariable('Axis Product', 'SKU-AXIS', 'axis-product', createdAt: now()->toDateTimeImmutable());
         $axisProduct->declareVariationAxes([new VariationAxis($axisDefinition, [$black])]);
         $axisProduct->addStandardVariation([$axisDefinition->id() => $black->id()], 'SKU-AXIS-BLACK');
         app(ProductRepository::class)->save($axisProduct);
@@ -390,7 +390,7 @@ class AttributeDefinitionResourceTest extends TestCase
         $black = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'Black');
         app(AttributeValueRepository::class)->save($black);
 
-        $axisProduct = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt');
+        $axisProduct = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt', createdAt: now()->toDateTimeImmutable());
         $axisProduct->declareVariationAxes([new VariationAxis($definition, [$black])]);
         $axisProduct->addStandardVariation([$definition->id() => $black->id()], 'SKU-1-BLACK');
         app(ProductRepository::class)->save($axisProduct);

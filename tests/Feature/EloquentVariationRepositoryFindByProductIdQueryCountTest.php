@@ -73,7 +73,7 @@ class EloquentVariationRepositoryFindByProductIdQueryCountTest extends TestCase
 
     public function test_query_count_does_not_grow_with_the_number_of_variations_lacking_assignments(): void
     {
-        $product = Product::createSimple('Product', 'SKU-BASE', 'product-base');
+        $product = Product::createSimple('Product', 'SKU-BASE', 'product-base', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
         // createSimple() already gives this product one UNIVERSAL
         // (assignment-less) variation; add nine more directly.
@@ -83,7 +83,7 @@ class EloquentVariationRepositoryFindByProductIdQueryCountTest extends TestCase
 
         $queriesForTen = $this->countQueries(fn () => app(VariationRepository::class)->findByProductId($product->id()));
 
-        $productWithOne = Product::createSimple('Product One', 'SKU-BASE-ONE', 'product-base-one');
+        $productWithOne = Product::createSimple('Product One', 'SKU-BASE-ONE', 'product-base-one', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($productWithOne);
 
         $queriesForOne = $this->countQueries(fn () => app(VariationRepository::class)->findByProductId($productWithOne->id()));
@@ -96,7 +96,7 @@ class EloquentVariationRepositoryFindByProductIdQueryCountTest extends TestCase
     /** The literal comparison the task asked for: assignment-less vs. a product whose variations DO have assignment rows. */
     public function test_query_count_for_a_product_with_no_assignments_equals_a_product_with_assignment_rows(): void
     {
-        $noAssignmentsProduct = Product::createSimple('No Assignments', 'SKU-NOASSIGN', 'no-assignments');
+        $noAssignmentsProduct = Product::createSimple('No Assignments', 'SKU-NOASSIGN', 'no-assignments', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($noAssignmentsProduct);
 
         $queriesForNoAssignments = $this->countQueries(
@@ -104,7 +104,7 @@ class EloquentVariationRepositoryFindByProductIdQueryCountTest extends TestCase
         );
 
         [$definition, $black] = $this->persistedColorAxis();
-        $withAssignmentsProduct = \EasyCo\Catalog\Product::createVariable('Variable', 'SKU-VAR', 'variable-product');
+        $withAssignmentsProduct = \EasyCo\Catalog\Product::createVariable('Variable', 'SKU-VAR', 'variable-product', createdAt: now()->toDateTimeImmutable());
         $withAssignmentsProduct->declareVariationAxes([new \EasyCo\Catalog\VariationAxis($definition, [$black])]);
         $withAssignmentsProduct->addStandardVariation([$definition->id() => $black->id()], 'SKU-VAR-BLACK');
         app(ProductRepository::class)->save($withAssignmentsProduct);

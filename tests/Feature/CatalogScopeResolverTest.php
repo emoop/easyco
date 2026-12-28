@@ -45,7 +45,7 @@ class CatalogScopeResolverTest extends TestCase
     private function simpleVariationId(): string
     {
         $suffix = $this->suffix();
-        $product = Product::createSimple("Product {$suffix}", "SKU-{$suffix}", "product-slug-{$suffix}");
+        $product = Product::createSimple("Product {$suffix}", "SKU-{$suffix}", "product-slug-{$suffix}", createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         return $product->variations()[0]->id();
@@ -64,7 +64,7 @@ class CatalogScopeResolverTest extends TestCase
     public function test_a_variation_whose_product_has_a_brand_categories_and_tags_returns_all_three_populated(): void
     {
         $suffix = $this->suffix();
-        $product = Product::createSimple("Product {$suffix}", "SKU-{$suffix}", "product-slug-{$suffix}");
+        $product = Product::createSimple("Product {$suffix}", "SKU-{$suffix}", "product-slug-{$suffix}", createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
         $variationId = $product->variations()[0]->id();
 
@@ -111,7 +111,7 @@ class CatalogScopeResolverTest extends TestCase
         app(AttributeValueRepository::class)->save($black);
         app(AttributeValueRepository::class)->save($white);
 
-        $product = Product::createVariable("Variable {$suffix}", "SKU-VAR-{$suffix}", "variable-slug-{$suffix}");
+        $product = Product::createVariable("Variable {$suffix}", "SKU-VAR-{$suffix}", "variable-slug-{$suffix}", createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($colorDefinition, [$black, $white])]);
         $variation = $product->addStandardVariation([$colorDefinition->id() => $black->id()], "SKU-VAR-{$suffix}-BLK");
         app(ProductRepository::class)->save($product);
@@ -135,7 +135,7 @@ class CatalogScopeResolverTest extends TestCase
     public function test_for_variation_agrees_with_for_variations_for_the_same_id(): void
     {
         $suffix = $this->suffix();
-        $product = Product::createSimple("Product {$suffix}", "SKU-{$suffix}", "product-slug-{$suffix}");
+        $product = Product::createSimple("Product {$suffix}", "SKU-{$suffix}", "product-slug-{$suffix}", createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
         $variationId = $product->variations()[0]->id();
 
@@ -161,7 +161,7 @@ class CatalogScopeResolverTest extends TestCase
     public function test_for_variations_batches_multiple_variations_across_multiple_products_correctly(): void
     {
         $suffixA = $this->suffix();
-        $productA = Product::createSimple("Product {$suffixA}", "SKU-{$suffixA}", "product-slug-{$suffixA}");
+        $productA = Product::createSimple("Product {$suffixA}", "SKU-{$suffixA}", "product-slug-{$suffixA}", createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($productA);
         $variationA = $productA->variations()[0]->id();
 
@@ -175,7 +175,7 @@ class CatalogScopeResolverTest extends TestCase
         app(ProductCategoryRepository::class)->save(new ProductCategory(null, $productA->id(), $categoryOne->id()));
 
         $suffixB = $this->suffix();
-        $productB = Product::createSimple("Product {$suffixB}", "SKU-{$suffixB}", "product-slug-{$suffixB}");
+        $productB = Product::createSimple("Product {$suffixB}", "SKU-{$suffixB}", "product-slug-{$suffixB}", createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($productB);
         $variationB = $productB->variations()[0]->id();
 

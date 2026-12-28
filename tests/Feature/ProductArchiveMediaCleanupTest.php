@@ -67,7 +67,7 @@ class ProductArchiveMediaCleanupTest extends TestCase
 
     private function persistedProduct(string $slug = 'archive-media-product'): ProductModel
     {
-        $product = Product::createSimple('Archive Media Product', 'SKU-'.strtoupper($slug), $slug);
+        $product = Product::createSimple('Archive Media Product', 'SKU-'.strtoupper($slug), $slug, createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         return ProductModel::where('slug', $slug)->firstOrFail();

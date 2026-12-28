@@ -100,7 +100,7 @@ class MeasurementKindsDataLayerTest extends TestCase
             $axes[] = new VariationAxis($sizeDefinition, $sizes);
         }
 
-        $product = Product::createVariable("Phone {$n}", "PH-{$n}", "phone-{$n}");
+        $product = Product::createVariable("Phone {$n}", "PH-{$n}", "phone-{$n}", createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes($axes);
         $i = 0;
         foreach ($colours as $c) {
@@ -121,7 +121,7 @@ class MeasurementKindsDataLayerTest extends TestCase
     private function simple(): string
     {
         $n = ++$this->n;
-        $product = Product::createSimple("Simple {$n}", "SM-{$n}", "simple-{$n}");
+        $product = Product::createSimple("Simple {$n}", "SM-{$n}", "simple-{$n}", createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         return (string) $product->id();

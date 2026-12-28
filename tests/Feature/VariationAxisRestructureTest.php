@@ -106,7 +106,7 @@ class VariationAxisRestructureTest extends TestCase
      */
     private function variableProduct(string $baseSku, string $slug, array $axes, array $variations): Product
     {
-        $product = Product::createVariable('Variable Shirt', $baseSku, $slug);
+        $product = Product::createVariable('Variable Shirt', $baseSku, $slug, createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes($axes);
 
         foreach ($variations as $spec) {

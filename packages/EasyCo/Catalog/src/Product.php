@@ -62,19 +62,10 @@ final class Product
         private ?string $seasonId = null,
         private ?string $description = null,
         private ?string $productGroupId = null,
-        // Optional, defaulting to "now" — plain PHP DateTimeImmutable(),
-        // never Laravel's now() (CLAUDE.md rule 1: framework-agnostic).
-        // Every real creation path (createSimple()/createVariable(),
-        // and therefore CreateProduct/CreateVariableProduct/
-        // ProductController/VariableProductController/DuplicateProduct)
-        // never passes either argument, so this default is what makes
-        // "a new product starts with timelineAt = createdAt" true for
-        // every one of them with zero call-site changes — mirrors this
-        // exact codebase's own EloquentPriceResolver::resolve() ("$at =
-        // $context->at ?? new DateTimeImmutable()") default-fallback
-        // idiom, not OperationalSales\SaleLine's fully-required-param
-        // style (a financial/audit record, a materially higher-stakes
-        // case than "when was this product made").
+        // FIX-1b: the caller's instant, never a clock of this package (CLAUDE.md rule 1; validation-architecture.md, «Now»). createSimple() /
+        // createVariable() take it as a REQUIRED `$createdAt` and reconstituteFromStorage() passes both stored values; the constructor keeps
+        // the nullable default only so that no parameter order changes, and a missing creation time is refused loudly below.
+        // A new product starts with timelineAt = createdAt.
         private ?\DateTimeImmutable $createdAt = null,
         private ?\DateTimeImmutable $timelineAt = null,
         // P1: the «Препоръчан» flag (catalog_products.is_featured); a plain on / off, new products start off
@@ -84,7 +75,7 @@ final class Product
         self::assertValidBaseSku($baseSku);
         self::assertValidSlug($slug);
 
-        $this->createdAt ??= new \DateTimeImmutable();
+        $this->createdAt ?? throw new \InvalidArgumentException('A product needs its creation time from the caller: this package reads no clock.');
         $this->timelineAt ??= $this->createdAt;
     }
 
@@ -146,10 +137,12 @@ final class Product
      * variation's sku is set to exactly $baseSku, with no suffix: a SIMPLE
      * product has exactly one sellable thing, so a distinguishing suffix
      * would be meaningless.
+     *
+     * `$createdAt` is the caller's instant (the app passes `now()->toDateTimeImmutable()`): this package reads no clock. The timeline starts there too.
      */
-    public static function createSimple(string $name, string $baseSku, string $slug): self
+    public static function createSimple(string $name, string $baseSku, string $slug, \DateTimeImmutable $createdAt): self
     {
-        $product = new self(id: null, name: $name, type: ProductType::SIMPLE, baseSku: $baseSku, slug: $slug);
+        $product = new self(id: null, name: $name, type: ProductType::SIMPLE, baseSku: $baseSku, slug: $slug, createdAt: $createdAt);
         $universal = $product->newUniversalVariation();
         $product->variations[spl_object_id($universal)] = $universal;
 
@@ -178,10 +171,12 @@ final class Product
      * Creates a brand-new VARIABLE product with no variations yet — the
      * merchant adds them afterwards via addStandardVariation() or a
      * VariationCombinationGenerator run.
+     *
+     * `$createdAt` is the caller's instant, as for createSimple().
      */
-    public static function createVariable(string $name, string $baseSku, string $slug): self
+    public static function createVariable(string $name, string $baseSku, string $slug, \DateTimeImmutable $createdAt): self
     {
-        return new self(id: null, name: $name, type: ProductType::VARIABLE, baseSku: $baseSku, slug: $slug);
+        return new self(id: null, name: $name, type: ProductType::VARIABLE, baseSku: $baseSku, slug: $slug, createdAt: $createdAt);
     }
 
     /**

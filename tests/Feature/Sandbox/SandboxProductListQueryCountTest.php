@@ -136,7 +136,7 @@ final class SandboxProductListQueryCountTest extends TestCase
     {
         $suffix = (string) ++self::$counter;
 
-        $product = Product::createSimple("Sandbox Q {$index}", "SKU-SBQ-{$suffix}", "sbq-{$suffix}");
+        $product = Product::createSimple("Sandbox Q {$index}", "SKU-SBQ-{$suffix}", "sbq-{$suffix}", createdAt: now()->toDateTimeImmutable());
         $product->setCatalogVisibility(CatalogVisibility::VISIBLE);
         $product->publish();
         app(ProductRepository::class)->save($product);

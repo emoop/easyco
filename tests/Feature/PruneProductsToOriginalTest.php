@@ -49,7 +49,7 @@ class PruneProductsToOriginalTest extends TestCase
     /** Creates a SIMPLE product with one universal variation, returns its variation id. */
     private function createProductWithVariation(string $name, string $slug): array
     {
-        $product = Product::createSimple($name, 'SKU-'.strtoupper($slug), $slug);
+        $product = Product::createSimple($name, 'SKU-'.strtoupper($slug), $slug, createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         $productId = $product->id();

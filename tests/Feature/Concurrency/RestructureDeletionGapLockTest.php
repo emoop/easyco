@@ -62,7 +62,7 @@ class RestructureDeletionGapLockTest extends TestCase
         $small = new AttributeValue(id: null, attributeDefinitionId: $size->id(), value: 'S');
         app(AttributeValueRepository::class)->save($small);
 
-        $product = Product::createVariable('Gap Lock Shirt', 'SKU-GAP', 'gap-lock-shirt');
+        $product = Product::createVariable('Gap Lock Shirt', 'SKU-GAP', 'gap-lock-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($color, [$black, $white]), new VariationAxis($size, [$small])]);
         $product->addStandardVariation([$color->id() => $black->id(), $size->id() => $small->id()], 'SKU-GAP-1');
         app(ProductRepository::class)->save($product);

@@ -102,7 +102,7 @@ final class SandboxCheckoutFlowTest extends TestCase
         $name = "Product {$suffix}";
         $sku = "SKU-{$suffix}";
 
-        $product = Product::createSimple($name, $sku, "sandbox-flow-{$suffix}");
+        $product = Product::createSimple($name, $sku, "sandbox-flow-{$suffix}", createdAt: now()->toDateTimeImmutable());
         $product->setCatalogVisibility(CatalogVisibility::VISIBLE);
         $variation = $product->variations()[0];
         $variation->activate();

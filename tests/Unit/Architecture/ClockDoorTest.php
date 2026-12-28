@@ -28,8 +28,6 @@ class ClockDoorTest extends TestCase
         'app/Mail/Dns/DnsChecker.php' => 2,
         // a cache-buster in a preview URL, never compared with anything
         'app/Filament/Design/Zones/ProductPageZone.php' => 1,
-        // `new DateTimeImmutable()` as the default of Product::$createdAt. Product.php is FROZEN (CLAUDE.md, «Do not touch without explicit instruction»): the fix (a `createdAt` parameter of createSimple()/createVariable(), or a ClockInterface) waits for the owner's word
-        'packages/EasyCo/Catalog/src/Product.php' => 1,
         // `createFromFormat('Y-m-d H:i:s', $month.'-01 00:00:00')`: the format names all six fields and the text gives all six, so nothing is taken from the clock (a month filter of the media list)
         'app/Media/MediaFilters.php' => 1,
         // the age of a temporary preview file is compared with the file's own modification time (the file system's clock), not with a stored instant

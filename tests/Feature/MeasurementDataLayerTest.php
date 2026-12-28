@@ -114,7 +114,7 @@ class MeasurementDataLayerTest extends TestCase
     private function variableProduct(array $axes): string
     {
         $n = ++$this->counter;
-        $product = Product::createVariable("Shirt {$n}", "SKU-{$n}", "shirt-{$n}");
+        $product = Product::createVariable("Shirt {$n}", "SKU-{$n}", "shirt-{$n}", createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes(array_map(fn (array $axis) => new VariationAxis($axis[0], $axis[1]), $axes));
 
         $combinations = [[]];
@@ -140,7 +140,7 @@ class MeasurementDataLayerTest extends TestCase
     private function simpleProduct(): string
     {
         $n = ++$this->counter;
-        $product = Product::createSimple("Simple {$n}", "SIMPLE-{$n}", "simple-{$n}");
+        $product = Product::createSimple("Simple {$n}", "SIMPLE-{$n}", "simple-{$n}", createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         return (string) $product->id();

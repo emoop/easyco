@@ -59,7 +59,7 @@ class MediaUsageRegistryTest extends TestCase
 
     private function product(string $name): ProductModel
     {
-        $product = Product::createSimple($name, 'SKU-'.strtoupper(substr(md5($name), 0, 6)), 'slug-'.strtolower(substr(md5($name), 0, 6)));
+        $product = Product::createSimple($name, 'SKU-'.strtoupper(substr(md5($name), 0, 6)), 'slug-'.strtolower(substr(md5($name), 0, 6)), createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         return ProductModel::query()->findOrFail($product->id());
@@ -77,7 +77,7 @@ class MediaUsageRegistryTest extends TestCase
         app(AttributeDefinitionRepository::class)->save($definition);
         $black = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'Черен');
         app(AttributeValueRepository::class)->save($black);
-        $product = Product::createVariable('Тениска', 'SKU-VAR', 'teniska');
+        $product = Product::createVariable('Тениска', 'SKU-VAR', 'teniska', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black])]);
         $product->addStandardVariation([$definition->id() => $black->id()], 'SKU-VAR-BLACK');
         app(ProductRepository::class)->save($product);

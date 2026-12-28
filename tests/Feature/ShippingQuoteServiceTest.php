@@ -90,7 +90,7 @@ class ShippingQuoteServiceTest extends TestCase
         self::$counter++;
         $n = self::$counter;
 
-        $product = Product::createSimple("Quote Product {$n}", "QP-{$n}", "quote-product-{$n}");
+        $product = Product::createSimple("Quote Product {$n}", "QP-{$n}", "quote-product-{$n}", createdAt: now()->toDateTimeImmutable());
         $product->publish(); // SEC-2: only an ACTIVE product can be sold
         $variation = $product->variations()[0];
 

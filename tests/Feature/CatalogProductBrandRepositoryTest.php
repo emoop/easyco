@@ -27,7 +27,7 @@ class CatalogProductBrandRepositoryTest extends TestCase
         $brand = new Brand(id: null, name: 'Nike', slug: 'nike');
         $brandRepository->save($brand);
 
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         $product->assignBrand($brand->id());
         $productRepository->save($product);
 
@@ -40,7 +40,7 @@ class CatalogProductBrandRepositoryTest extends TestCase
     {
         $productRepository = app(ProductRepository::class);
 
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         $productRepository->save($product);
 
         $found = $productRepository->findById($product->id());
@@ -59,7 +59,7 @@ class CatalogProductBrandRepositoryTest extends TestCase
         $adidas = new Brand(id: null, name: 'Adidas', slug: 'adidas');
         $brandRepository->save($adidas);
 
-        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max');
+        $product = Product::createSimple('Air Max', 'SKU-1', 'air-max', createdAt: now()->toDateTimeImmutable());
         $product->assignBrand($nike->id());
         $productRepository->save($product);
 

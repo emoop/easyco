@@ -82,7 +82,7 @@ class EloquentProductRepositoryVariationAxisTest extends TestCase
 
     public function test_reloaded_product_accepts_a_valid_combination_against_its_real_declared_axes(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt-1');
+        $product = Product::createVariable('T-Shirt', 'SKU-1', 't-shirt-1', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->colorAxis()]);
         $this->repository()->save($product);
 
@@ -107,7 +107,7 @@ class EloquentProductRepositoryVariationAxisTest extends TestCase
             'type' => 'select',
         ]);
 
-        $product = Product::createVariable('T-Shirt', 'SKU-2', 't-shirt-2');
+        $product = Product::createVariable('T-Shirt', 'SKU-2', 't-shirt-2', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->colorAxis()]); // only Color declared, never Material
         $this->repository()->save($product);
 
@@ -131,7 +131,7 @@ class EloquentProductRepositoryVariationAxisTest extends TestCase
             'sort_order' => 2,
         ]);
 
-        $product = Product::createVariable('T-Shirt', 'SKU-3', 't-shirt-3');
+        $product = Product::createVariable('T-Shirt', 'SKU-3', 't-shirt-3', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->colorAxis()]); // only Black/White enabled, not Red
         $this->repository()->save($product);
 
@@ -143,7 +143,7 @@ class EloquentProductRepositoryVariationAxisTest extends TestCase
 
     public function test_change_variation_combination_works_against_reloaded_axes(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-4', 't-shirt-4');
+        $product = Product::createVariable('T-Shirt', 'SKU-4', 't-shirt-4', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->colorAxis()]);
         $product->addStandardVariation([(int) $this->colorDefinitionModel->id => (int) $this->black->id], 'SKU-BLACK');
         $this->repository()->save($product);
@@ -166,7 +166,7 @@ class EloquentProductRepositoryVariationAxisTest extends TestCase
 
     public function test_reloaded_axis_declarations_match_exactly_what_was_originally_declared(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-5', 't-shirt-5');
+        $product = Product::createVariable('T-Shirt', 'SKU-5', 't-shirt-5', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->colorAxis()]);
         $this->repository()->save($product);
 
@@ -207,7 +207,7 @@ class EloquentProductRepositoryVariationAxisTest extends TestCase
      */
     public function test_an_axis_value_extension_survives_a_save_reload_round_trip(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-7', 't-shirt-7');
+        $product = Product::createVariable('T-Shirt', 'SKU-7', 't-shirt-7', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->colorAxis()]);
         $product->addStandardVariation([(int) $this->colorDefinitionModel->id => (int) $this->black->id], 'SKU-BLACK');
         $this->repository()->save($product);
@@ -258,7 +258,7 @@ class EloquentProductRepositoryVariationAxisTest extends TestCase
 
     public function test_adding_a_new_axis_after_a_save_reload_round_trip_is_still_refused_while_a_live_variation_exists(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-8', 't-shirt-8');
+        $product = Product::createVariable('T-Shirt', 'SKU-8', 't-shirt-8', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->colorAxis()]);
         $product->addStandardVariation([(int) $this->colorDefinitionModel->id => (int) $this->black->id], 'SKU-BLACK');
         $this->repository()->save($product);
@@ -271,7 +271,7 @@ class EloquentProductRepositoryVariationAxisTest extends TestCase
 
     public function test_adding_a_new_axis_after_archiving_every_variation_succeeds_and_persists(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-9', 't-shirt-9');
+        $product = Product::createVariable('T-Shirt', 'SKU-9', 't-shirt-9', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->colorAxis()]);
         $variation = $product->addStandardVariation([(int) $this->colorDefinitionModel->id => (int) $this->black->id], 'SKU-BLACK');
         $variation->activate();
@@ -299,7 +299,7 @@ class EloquentProductRepositoryVariationAxisTest extends TestCase
      */
     public function test_a_restored_archived_variation_persists_as_draft_after_a_save_reload_round_trip(): void
     {
-        $product = Product::createVariable('T-Shirt', 'SKU-10', 't-shirt-10');
+        $product = Product::createVariable('T-Shirt', 'SKU-10', 't-shirt-10', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([$this->colorAxis()]);
         $variation = $product->addStandardVariation([(int) $this->colorDefinitionModel->id => (int) $this->black->id], 'SKU-BLACK');
         $variation->activate();

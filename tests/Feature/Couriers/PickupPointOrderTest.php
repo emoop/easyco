@@ -62,7 +62,7 @@ class PickupPointOrderTest extends TestCase
     private function cart(): string
     {
         self::$counter++;
-        $product = Product::createSimple('Pick product '.self::$counter, 'PK-'.self::$counter, 'pick-product-'.self::$counter);
+        $product = Product::createSimple('Pick product '.self::$counter, 'PK-'.self::$counter, 'pick-product-'.self::$counter, createdAt: now()->toDateTimeImmutable());
         $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
         $variationId = $product->variations()[0]->id();

@@ -39,7 +39,7 @@ class CheckoutHeaderOrderReceivedTest extends TestCase
 
     private function placeOrder(): string
     {
-        $product = Product::createSimple('Received product', 'RCV-1', 'received-product');
+        $product = Product::createSimple('Received product', 'RCV-1', 'received-product', createdAt: now()->toDateTimeImmutable());
         $product->publish(); // SEC-2: only an ACTIVE product can be sold
         app(ProductRepository::class)->save($product);
         $variationId = $product->variations()[0]->id();

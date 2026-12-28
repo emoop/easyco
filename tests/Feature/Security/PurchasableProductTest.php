@@ -68,7 +68,7 @@ final class PurchasableProductTest extends TestCase
     private function product(bool $publish = true, int $stock = 5, bool $hidden = false): array
     {
         $n = (string) ++self::$counter;
-        $product = Product::createSimple("Sec2 Product {$n}", "SEC2-{$n}", "sec2-product-{$n}");
+        $product = Product::createSimple("Sec2 Product {$n}", "SEC2-{$n}", "sec2-product-{$n}", createdAt: now()->toDateTimeImmutable());
 
         if ($publish) {
             $product->publish();

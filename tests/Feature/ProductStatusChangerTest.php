@@ -59,7 +59,7 @@ class ProductStatusChangerTest extends TestCase
     /** A persisted SIMPLE product, DRAFT (the state Product::createSimple() starts in). */
     private function simpleProduct(string $slug = 'status-product', string $sku = 'SKU-STATUS'): ProductModel
     {
-        $product = Product::createSimple('Status Product', $sku, $slug);
+        $product = Product::createSimple('Status Product', $sku, $slug, createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         return ProductModel::where('slug', $slug)->firstOrFail();
@@ -80,7 +80,7 @@ class ProductStatusChangerTest extends TestCase
         $white = new AttributeValue(id: null, attributeDefinitionId: $definition->id(), value: 'White');
         app(AttributeValueRepository::class)->save($white);
 
-        $product = Product::createVariable('Status Variable', $baseSku, $slug);
+        $product = Product::createVariable('Status Variable', $baseSku, $slug, createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black, $white])]);
 
         if ($liveVariations > 0) {

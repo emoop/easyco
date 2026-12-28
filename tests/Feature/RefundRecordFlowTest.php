@@ -77,7 +77,7 @@ class RefundRecordFlowTest extends TestCase
     private function variationWithStock(int $stock): string
     {
         self::$counter++;
-        $product = Product::createSimple('Refund Product '.self::$counter, 'RFD-'.self::$counter, 'refund-flow-'.self::$counter);
+        $product = Product::createSimple('Refund Product '.self::$counter, 'RFD-'.self::$counter, 'refund-flow-'.self::$counter, createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
         $variationId = $product->variations()[0]->id();
         app(StockLevelRepository::class)->save(StockLevel::forVariation($variationId, $stock));

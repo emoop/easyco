@@ -62,7 +62,7 @@ class MediaLibraryPageTest extends TestCase
 
     private function product(string $name): ProductModel
     {
-        $product = Product::createSimple($name, 'SKU-'.strtoupper(substr(md5($name), 0, 6)), 'slug-'.strtolower(substr(md5($name), 0, 6)));
+        $product = Product::createSimple($name, 'SKU-'.strtoupper(substr(md5($name), 0, 6)), 'slug-'.strtolower(substr(md5($name), 0, 6)), createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         return ProductModel::query()->findOrFail($product->id());

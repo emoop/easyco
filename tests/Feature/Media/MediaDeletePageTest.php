@@ -71,7 +71,7 @@ class MediaDeletePageTest extends TestCase
 
     private function useOnProduct(MediaAssetModel $asset): ProductModel
     {
-        $product = Product::createSimple('Рокля '.$asset->id, 'SKU-'.$asset->id, 'slug-'.$asset->id);
+        $product = Product::createSimple('Рокля '.$asset->id, 'SKU-'.$asset->id, 'slug-'.$asset->id, createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
         $model = ProductModel::query()->findOrFail($product->id());
         ProductMediaModel::query()->create(['product_id' => $model->id, 'media_id' => $asset->id, 'sort_order' => 0, 'autoplay' => false]);

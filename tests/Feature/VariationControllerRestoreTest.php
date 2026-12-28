@@ -57,7 +57,7 @@ class VariationControllerRestoreTest extends TestCase
     {
         [$definition, $black, $white] = $this->persistedColorDefinition();
 
-        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black, $white])]);
         $liveVariation = $product->addStandardVariation([$definition->id() => $black->id()], 'SKU-VAR-BLACK');
         $liveVariation->activate();
@@ -91,7 +91,7 @@ class VariationControllerRestoreTest extends TestCase
     {
         [$definition, $black, $white] = $this->persistedColorDefinition();
 
-        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black, $white])]);
         $variation = $product->addStandardVariation([$definition->id() => $white->id()], 'SKU-VAR-WHITE');
         app(ProductRepository::class)->save($product);
@@ -109,7 +109,7 @@ class VariationControllerRestoreTest extends TestCase
     {
         [$definition, $black, $white] = $this->persistedColorDefinition();
 
-        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black, $white])]);
         $variation = $product->addStandardVariation([$definition->id() => $white->id()], 'SKU-VAR-WHITE');
         $variation->activate();
@@ -126,7 +126,7 @@ class VariationControllerRestoreTest extends TestCase
 
     public function test_a_simple_products_universal_variation_returns_422(): void
     {
-        $product = Product::createSimple('Simple Thing', 'SKU-SIMPLE', 'simple-thing');
+        $product = Product::createSimple('Simple Thing', 'SKU-SIMPLE', 'simple-thing', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         $variationId = $product->variations()[0]->id();
@@ -162,7 +162,7 @@ class VariationControllerRestoreTest extends TestCase
     {
         [$definition, $black, $white] = $this->persistedColorDefinition();
 
-        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black, $white])]);
         $variation = $product->addStandardVariation([$definition->id() => $white->id()], 'SKU-VAR-WHITE');
         $variation->activate();
@@ -189,7 +189,7 @@ class VariationControllerRestoreTest extends TestCase
         $small = new AttributeValue(id: null, attributeDefinitionId: $sizeDefinition->id(), value: 'S');
         app(AttributeValueRepository::class)->save($small);
 
-        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([
             new VariationAxis($colorDefinition, [$black, $white]),
             new VariationAxis($sizeDefinition, [$small]),
@@ -221,7 +221,7 @@ class VariationControllerRestoreTest extends TestCase
         $this->app['auth']->guard('staff')->logout();
 
         [$definition, $black, $white] = $this->persistedColorDefinition();
-        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black, $white])]);
         $variation = $product->addStandardVariation([$definition->id() => $white->id()], 'SKU-VAR-WHITE');
         $variation->activate();
@@ -243,7 +243,7 @@ class VariationControllerRestoreTest extends TestCase
         app(StaffRepository::class)->save($staff);
 
         [$definition, $black, $white] = $this->persistedColorDefinition();
-        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black, $white])]);
         $variation = $product->addStandardVariation([$definition->id() => $white->id()], 'SKU-VAR-WHITE');
         $variation->activate();

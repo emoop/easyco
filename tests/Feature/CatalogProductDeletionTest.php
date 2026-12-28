@@ -88,7 +88,7 @@ class CatalogProductDeletionTest extends TestCase
     /** @return array{0: Product, 1: string} the persisted SIMPLE product and its UNIVERSAL variation's id */
     private function simpleProduct(string $baseSku = 'SKU-HAT', string $slug = 'simple-hat'): array
     {
-        $product = Product::createSimple('Simple Hat', $baseSku, $slug);
+        $product = Product::createSimple('Simple Hat', $baseSku, $slug, createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($product);
 
         return [$product, (string) $product->universalVariation()->id()];
@@ -105,7 +105,7 @@ class CatalogProductDeletionTest extends TestCase
     {
         [$definition, $black, $white, $red] = $this->persistedColorDefinition();
 
-        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt');
+        $product = Product::createVariable('Variable Shirt', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         $product->declareVariationAxes([new VariationAxis($definition, [$black, $white, $red])]);
 
         $live = $product->addStandardVariation([$definition->id() => $black->id()], 'SKU-VAR-BLACK');
@@ -546,7 +546,7 @@ class CatalogProductDeletionTest extends TestCase
         $this->assertSame(2, DB::table('catalog_media')->count());
 
         // §3.19.11: both identifiers are free, proven by using them again.
-        $replacement = Product::createSimple('Simple Hat Again', 'SKU-HAT', 'simple-hat');
+        $replacement = Product::createSimple('Simple Hat Again', 'SKU-HAT', 'simple-hat', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($replacement);
 
         $this->assertNotNull($replacement->id());
@@ -625,7 +625,7 @@ class CatalogProductDeletionTest extends TestCase
         $this->assertSame($otherBefore, $this->productRowCounts($otherId, [$otherUniversalId]));
 
         // §3.19.11: both identifiers are free, proven by using them again.
-        $replacement = Product::createVariable('Variable Shirt Again', 'SKU-VAR', 'variable-shirt');
+        $replacement = Product::createVariable('Variable Shirt Again', 'SKU-VAR', 'variable-shirt', createdAt: now()->toDateTimeImmutable());
         app(ProductRepository::class)->save($replacement);
 
         $this->assertNotNull($replacement->id());

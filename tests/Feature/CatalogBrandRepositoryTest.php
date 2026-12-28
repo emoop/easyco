@@ -173,12 +173,12 @@ class CatalogBrandRepositoryTest extends TestCase
         $brandRepository->save($adidas);
 
         for ($i = 1; $i <= 3; $i++) {
-            $product = Product::createSimple("Product {$i}", "SKU-{$i}", "product-{$i}");
+            $product = Product::createSimple("Product {$i}", "SKU-{$i}", "product-{$i}", createdAt: now()->toDateTimeImmutable());
             $product->assignBrand($nike->id());
             $productRepository->save($product);
         }
 
-        $unrelated = Product::createSimple('Unrelated', 'SKU-unrelated', 'unrelated');
+        $unrelated = Product::createSimple('Unrelated', 'SKU-unrelated', 'unrelated', createdAt: now()->toDateTimeImmutable());
         $unrelated->assignBrand($adidas->id());
         $productRepository->save($unrelated);
 
