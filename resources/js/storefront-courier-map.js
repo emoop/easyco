@@ -8,20 +8,36 @@ import { api } from './storefront-cart.js';
 
 var LOAD_TIMEOUT_MS = 10000;
 
-/** What each courier's map sends when a point is chosen (verified 2026-12-04): the one field that is its reference. */
+/**
+ * What each courier's map sends when a point is chosen (verified 2026-12-04): the one field that is its reference, by the SHAPE of the message. Which
+ * courier speaks which shape is the server's (CourierDirectory, in the dialog's `data-couriers`: code -> shape): no courier code is written in this file.
+ */
 var REFERENCE = {
-    boxnow: function (data) { return data.boxnowLockerId; },
-    econt: function (data) { return data.office ? data.office.code : undefined; },
-    speedy: function (data) { return data.id; },
+    locker: function (data) { return data.boxnowLockerId; },
+    office: function (data) { return data.office ? data.office.code : undefined; },
+    point: function (data) { return data.id; },
 };
 
-/** The reference in a courier's message, or null: a short code or a whole number, nothing else. */
-export function mapReference(carrier, data) {
-    if (! Object.prototype.hasOwnProperty.call(REFERENCE, carrier) || data === null || typeof data !== 'object') {
+/** The server's map of courier code -> message shape ({} when the page gave none or it is not an object). */
+export function courierShapes(dialog) {
+    try {
+        var shapes = JSON.parse(dialog.getAttribute('data-couriers') || '{}');
+
+        return shapes !== null && typeof shapes === 'object' ? shapes : {};
+    } catch (error) {
+        return {};
+    }
+}
+
+/** The reference in a courier's message, or null: a short code or a whole number, nothing else. `shapes` is courierShapes(dialog). */
+export function mapReference(carrier, data, shapes) {
+    var shape = Object.prototype.hasOwnProperty.call(shapes, carrier) ? shapes[carrier] : undefined;
+
+    if (! Object.prototype.hasOwnProperty.call(REFERENCE, shape) || data === null || typeof data !== 'object') {
         return null;
     }
 
-    var value = REFERENCE[carrier](data);
+    var value = REFERENCE[shape](data);
 
     if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) {
         value = String(value);
@@ -43,6 +59,7 @@ export function createCourierMap(entry, dialog, hooks) {
     var body = dialog.querySelector('[data-sf-map-body]');
     var loading = dialog.querySelector('[data-sf-map-loading]');
     var failedLine = dialog.querySelector('[data-sf-map-failed]');
+    var shapes = courierShapes(dialog);
     var open = null; // the open map: {context, frame, origin, timer, busy}
 
     function fail(mine) {
@@ -91,13 +108,13 @@ export function createCourierMap(entry, dialog, hooks) {
 
         var data = event.data;
 
-        if (mine.context.carrier === 'boxnow' && data !== null && typeof data === 'object' && data.boxnowClose !== undefined) {
+        if (shapes[mine.context.carrier] === 'locker' && data !== null && typeof data === 'object' && data.boxnowClose !== undefined) {
             close();
 
             return;
         }
 
-        var reference = mapReference(mine.context.carrier, data);
+        var reference = mapReference(mine.context.carrier, data, shapes);
 
         if (reference === null || mine.busy) {
             return;

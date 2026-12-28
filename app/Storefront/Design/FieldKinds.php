@@ -404,7 +404,7 @@ final class FieldKinds
         }
 
         // a design phone is the shop's own contact number: a national number with no country in the spec is read in the STORE's country. That country is a settings read, so it is
-        // asked only when the number turns out to be national (ValidPhone says so with `phone_needs_country`): an international number, the usual one, costs no query.
+        // asked only when the number turns out to be national (ValidPhone says so with ValidPhone::NEEDS_COUNTRY): an international number, the usual one, costs no query.
         $country = isset($spec['country']) ? (string) $spec['country'] : null;
         $failed = self::phoneFails($value, $path, $country, $needsCountry);
 
@@ -429,7 +429,7 @@ final class FieldKinds
 
         ValidPhone::forCountry($country)->validate($path, $value, static function (string $message) use (&$failed, &$needsCountry) {
             $failed = true;
-            $needsCountry = $message === 'checkout.phone_needs_country';
+            $needsCountry = $message === ValidPhone::NEEDS_COUNTRY;
 
             return new class
             {

@@ -3,6 +3,7 @@
 namespace Tests\Unit\Storefront\Design;
 
 use App\Storefront\Design\FieldKinds;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
@@ -11,6 +12,8 @@ use Tests\TestCase;
  */
 class FieldKindsTest extends TestCase
 {
+    use RefreshDatabase;
+
     /** @param  array<string, mixed>  $spec  @return array{0: mixed, 1: list<array{0: string, 1: string, 2: array<string, mixed>}>} */
     private function check(mixed $value, array $spec, string $path = 'p'): array
     {
@@ -168,6 +171,28 @@ class FieldKindsTest extends TestCase
         foreach (['red', '#12', '#12345', '#1234567', 'url(x)', '#gggggg', '#aabbcc;'] as $bad) {
             $this->assertSame([null, [['p', 'bad_color', []]]], $this->check($bad, ['kind' => 'color']), $bad);
         }
+    }
+
+    /** FIX-1: «a national number needs a country» is a code ValidPhone owns; FieldKinds compares with it, not with the text of a message key. */
+    public function test_the_needs_country_refusal_is_the_code_valid_phone_owns_and_the_store_country_then_reads_the_number(): void
+    {
+        $refusals = [];
+        \App\Rules\ValidPhone::forCountry(null)->validate('p', '0888 123 456', function (string $message) use (&$refusals) {
+            $refusals[] = $message;
+
+            return new class
+            {
+                public function translate(): void {}
+            };
+        });
+
+        $this->assertSame([\App\Rules\ValidPhone::NEEDS_COUNTRY], $refusals);
+        $this->assertTrue(\Illuminate\Support\Facades\Lang::has(\App\Rules\ValidPhone::NEEDS_COUNTRY, 'en'), 'the code is a message that exists');
+
+        // no country in the spec and none in the shop: a national number is refused; with the shop's country it is read there
+        $this->assertSame(['', [['p', 'bad_phone', []]]], $this->check('0888 123 456', ['kind' => 'phone']));
+        app(\App\Settings\Contracts\SiteSettingsRepository::class)->set(\App\Settings\StoreCountry::KEY, 'BG');
+        $this->assertSame(['0888 123 456', []], $this->check('0888 123 456', ['kind' => 'phone']));
     }
 
     public function test_phone_goes_through_valid_phone(): void

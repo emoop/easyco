@@ -336,7 +336,7 @@
         </div>
         {{-- COUR-2b: the map's dialog, empty until the button is pressed: no iframe and no courier address is in the page. --}}
         @if ($courierMaps)
-            <dialog class="sf-map-dialog" data-sf-map aria-labelledby="sf-map-title" data-title="{{ __('storefront.checkout_map.title') }}" data-unavailable="{{ __('storefront.checkout_map.unavailable') }}">
+            <dialog class="sf-map-dialog" data-sf-map aria-labelledby="sf-map-title" data-couriers="{{ json_encode(\App\Couriers\CourierDirectory::mapShapes()) }}" data-title="{{ __('storefront.checkout_map.title') }}" data-unavailable="{{ __('storefront.checkout_map.unavailable') }}">
                 <div class="sf-map-head">
                     <h2 class="sf-map-title" id="sf-map-title"></h2>
                     <button type="button" class="sf-map-close" data-sf-map-close>{{ __('storefront.checkout_map.close') }}</button>

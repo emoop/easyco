@@ -81,6 +81,24 @@ class CourierCheckoutMapTest extends TestCase
         }
     }
 
+    public function test_the_dialog_gives_the_script_the_courier_codes_from_the_directory(): void
+    {
+        $this->allOn();
+        $html = $this->checkout()->getContent();
+
+        $this->assertSame(1, preg_match('/data-couriers="([^"]*)"/', $html, $found), 'the map dialog carries the codes');
+        $this->assertSame(\App\Couriers\CourierDirectory::mapShapes(), json_decode(html_entity_decode($found[1]), true), 'code -> the shape of that courier\'s map message (the script keys by shape, it holds no code)');
+    }
+
+    public function test_the_map_shapes_have_exactly_one_entry_per_integrated_courier_code(): void
+    {
+        $shapes = \App\Couriers\CourierDirectory::mapShapes();
+
+        $this->assertEqualsCanonicalizing([\App\Couriers\CourierDirectory::BOXNOW, \App\Couriers\CourierDirectory::ECONT, \App\Couriers\CourierDirectory::SPEEDY], array_keys($shapes), 'one entry per integrated courier code');
+        $this->assertSame(array_values(array_unique($shapes)), array_values($shapes), 'two couriers never share a shape');
+        $this->assertSame([], array_diff($shapes, ['locker', 'office', 'point']), 'only the shapes the script knows');
+    }
+
     public function test_no_button_when_every_courier_is_off_or_has_its_map_switched_off(): void
     {
         $this->assertStringNotContainsString('data-sf-map', $this->checkout()->getContent(), 'no courier is on');

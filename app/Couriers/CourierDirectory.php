@@ -194,6 +194,17 @@ final class CourierDirectory
         return array_values(array_filter($this->installed(), fn (CourierDescriptor $d): bool => $this->settings->isEnabled($d->code())));
     }
 
+    /**
+     * FIX-1.1: the SHAPE of the message each courier's own map sends when a point is chosen (storefront-courier-map.js reads the reference by shape, so the script holds no courier
+     * code): `locker` = BOX NOW's, `office` = Econt's, `point` = Speedy's. The checkout's map dialog carries it as `data-couriers`. One entry per integrated courier code.
+     *
+     * @return array<string, string> courier code => shape
+     */
+    public static function mapShapes(): array
+    {
+        return [self::BOXNOW => 'locker', self::ECONT => 'office', self::SPEEDY => 'point'];
+    }
+
     /** The name a courier is shown under in a choice (a courier without a translated name shows its code). */
     public static function label(string $code): string
     {

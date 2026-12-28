@@ -6,6 +6,7 @@ use App\Filament\Concerns\AuthorizesViaStaffPermission;
 use App\Filament\NavigationGroup;
 use App\Models\ActivityLogModel;
 use App\Settings\Contracts\SiteSettingsRepository;
+use App\Support\StoreDateTime;
 use BackedEnum;
 use EasyCo\Staff\Enums\Permission;
 use EasyCo\Staff\Persistence\Eloquent\RoleModel;
@@ -192,17 +193,36 @@ class ActivityLogJournal extends Page implements HasTable
                             ->label(__('journal.filters.date_until')),
                     ])
                     ->query(function (Builder $query, array $data): Builder {
+                        [$start, $end] = static::utcRange($data['from'] ?? null, $data['until'] ?? null);
+
                         return $query
-                            ->when(
-                                $data['from'] ?? null,
-                                fn (Builder $query, string $from): Builder => $query->whereDate('occurred_at', '>=', $from),
-                            )
-                            ->when(
-                                $data['until'] ?? null,
-                                fn (Builder $query, string $until): Builder => $query->whereDate('occurred_at', '<=', $until),
-                            );
+                            ->when($start, fn (Builder $query, string $start): Builder => $query->where('occurred_at', '>=', $start))
+                            ->when($end, fn (Builder $query, string $end): Builder => $query->where('occurred_at', '<', $end));
                     }),
             ]);
+    }
+
+    /**
+     * FIX-1: the day the merchant picks is a STORE day, and `occurred_at` is stored in UTC. «From 15.01 until 15.01» is therefore the UTC range
+     * [15.01 00:00 store time, 16.01 00:00 store time) — the day's own length in the store's zone (23 / 24 / 25 hours around a clock change),
+     * compared as a range, never with `whereDate()` on the UTC date. A blank or unreadable day leaves its side open.
+     *
+     * @return array{0: ?string, 1: ?string} the UTC start (inclusive) and end (exclusive) as 'Y-m-d H:i:s', each null when open
+     */
+    public static function utcRange(mixed $from, mixed $until): array
+    {
+        $edge = static function (mixed $day, int $plusDays): ?string {
+            if (! is_string($day) || preg_match('/^\d{4}-\d{2}-\d{2}/', $day) !== 1) {
+                return null;
+            }
+
+            // The calendar day, then the next one by plain date arithmetic; StoreDateTime reads «00:00» in the store's zone (summer time included).
+            $date = (new \DateTimeImmutable(substr($day, 0, 10), new \DateTimeZone('UTC')))->modify(($plusDays >= 0 ? '+' : '').$plusDays.' day')->format('Y-m-d');
+
+            return StoreDateTime::tryParse($date.' 00:00:00')?->format('Y-m-d H:i:s');
+        };
+
+        return [$edge($from, 0), $edge($until, 1)];
     }
 
     /**
