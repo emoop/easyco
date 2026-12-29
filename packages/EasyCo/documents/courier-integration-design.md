@@ -1045,7 +1045,7 @@ final class CourierOption { /* key, kind: choice|yes_no|text, list<string> value
 |---|---|---|---|---|
 | BOX NOW | `cod_accounting` | `merchant_receipt` «Касов бон от магазина в пратката» | stores it; on a COD order the block and the packing hint say: «Сложете касов бон в пратката» | nothing (BOX NOW has no receipt field) |
 | Speedy | `cod_accounting` | `courier_receipt` «Касов бон от куриера» | stores it | `fiscalReceiptItems` with the VAT group setting (default «Б»), the delivery as its own line, `includeShippingPrice` off |
-| Econt | `cod_accounting` | `cod_agreement` «по споразумение за наложен платеж» | stores it | `cdPayOptionsTemplate` from the profile; no receipt lines sent |
+| Econt | `cod_accounting` | `cod_agreement` «по споразумение за наложен платеж» | stores it | `cdPayOptionsTemplate` from the profile; the items are sent too (owner's decision 2026-12-29), read through `CollectOnDeliveryRows::forOrder` |
 
 The lists have exactly the agreed value each today: one value is a real, closed list that a later owner decision can widen. Each courier's option list is declared in its own package, so the setting appears when that package is installed.
 

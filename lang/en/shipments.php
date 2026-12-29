@@ -127,6 +127,7 @@ return [
         'not_a_locker_order' => 'The order is not for a BOX NOW locker, so a voucher cannot be created here.',
         'phone_invalid' => 'The recipient’s phone is not a valid mobile number. Correct it with «Edit» on the order and try again.',
         'cod_state_unclear' => 'The cash on delivery of this order is unclear (several pending payments, already confirmed, or voided). Check the payments of the order.',
+        'cod_rows_mismatch' => 'The total of the items and the delivery does not match the cash on delivery. Check the order.',
         'order_incomplete' => 'The order lacks data for the voucher (country or settlement). Complete it with «Edit».',
         'bad_size' => 'The compartment size is not valid. Pick one of the offered sizes.',
         'bad_input' => 'A value in the waybill form is not valid.',
