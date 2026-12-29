@@ -3,9 +3,9 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Couriers\CourierDirectory;
+use App\Couriers\WaybillRules;
 use App\Shipments\ShipmentResult;
 use App\Shipments\ShipmentService;
-use App\Shipments\VoucherBlock;
 use App\Shipments\VoucherMessages;
 use EasyCo\Order\Contracts\OrderRepository;
 use EasyCo\Shipments\Contracts\ShipmentRepository;
@@ -37,7 +37,7 @@ final class VoucherLabelController
         private readonly OrderRepository $orders,
         private readonly ShipmentRepository $shipments,
         private readonly ShipmentService $service,
-        private readonly VoucherBlock $block,
+        private readonly WaybillRules $rules,
         private readonly CarrierRegistry $carriers,
         private readonly CourierDirectory $couriers,
     ) {}
@@ -74,10 +74,11 @@ final class VoucherLabelController
             return $this->refuse(ShipmentResult::refused(ShipmentResult::REFUSAL_NOT_CREATED), 409);
         }
 
-        // the same rule that shows the block: the order's courier creates waybills with one click; and the voucher's courier prints labels
-        $courier = $this->block->courierFor($found->carrierCode());
+        // COUR-4c: the SHIPMENT's courier, whatever the order says now and whatever the courier's mode: it must be usable and print labels.
+        $courier = $shipment->carrierCode();
+        $this->courierName = $courier;
 
-        if ($courier === null || $courier !== $shipment->carrierCode() || $this->carriers->find($courier)?->provides(CarrierCapability::LABEL) !== true) {
+        if ($this->rules->unavailableReason($courier) !== null || $this->carriers->find($courier)?->provides(CarrierCapability::LABEL) !== true) {
             return $this->refuse(ShipmentResult::refused(ShipmentResult::REFUSAL_COURIER_NOT_READY), 409);
         }
 

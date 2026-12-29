@@ -50,6 +50,11 @@ return [
             'status_other' => 'A voucher is created for a confirmed order.',
             'bank_transfer_unpaid' => 'The order is paid by bank transfer and the payment is not settled yet.',
         ],
+        'unavailable' => [
+            'courier_off' => ':courier is switched off, so printing, checking and cancelling are not available. Switch it on in Couriers → :courier.',
+            'no_gateway' => 'There is no active connection to :courier (its module is missing or off), so printing, checking and cancelling are not available.',
+        ],
+        'manual_locked' => 'This order has a voucher with a number. To change the number by hand, cancel the voucher first.',
         'history' => 'History (:n)',
     ],
 

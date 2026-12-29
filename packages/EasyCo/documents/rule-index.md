@@ -68,6 +68,9 @@ Names are short class names; where two classes share a name the full name is wri
 | Question | The door | Pinned by |
 |---|---|---|
 | A courier code | `CourierDirectory::canonicalCode`, `CourierDirectory::BOXNOW`, `CourierDirectory::ECONT`, `CourierDirectory::SPEEDY` | `CourierCodeLiteralTest` |
+| May a new waybill be created | `WaybillRules::newWaybillCourier` | `WaybillRulesDoorTest` |
+| What may be done with an existing waybill | `WaybillRules::unavailableReason` | `WaybillRulesDoorTest` |
+| May a number be typed over a live waybill | `WaybillRules::manualNumberLocked` | `WaybillRulesDoorTest` |
 | The shape of a courier map's message | `CourierDirectory::mapShapes` | `CourierCheckoutMapTest` |
 | A waybill built from a module's draft | `ShipmentDraftVerifier::verify` | `ShipmentDraftVerifierTest` |
 | The amount to collect on delivery | `CollectOnDelivery::minor` | `ModuleBoundaryDoorsTest` |

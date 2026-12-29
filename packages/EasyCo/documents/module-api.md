@@ -1,6 +1,6 @@
 # Module API
 
-*(MOD-1, extended in MOD-2 (1.1), MOD-4 (1.2), MOD-7a (1.3), MOD-7b (1.4), SEC-5d (1.5, the boundary: §8), VAL-2a (1.6, the panel styling kit: §9) VAL-2b (1.7, the parcel weight in the panel: §10) VAL-2d (1.8, a refusal names the field, defaults for the panel fields: §12) and VAL-2e (1.9, listed members, one module per point: §13); the design is `paid-modules-design.md` §1.3, §4.4. This file is generic: it names no module.)*
+*(MOD-1, extended in MOD-2 (1.1), MOD-4 (1.2), MOD-7a (1.3), MOD-7b (1.4), SEC-5d (1.5, the boundary: §8), VAL-2a (1.6, the panel styling kit: §9) VAL-2b (1.7, the parcel weight in the panel: §10) VAL-2d (1.8, a refusal names the field, defaults for the panel fields: §12) and VAL-2e (1.9, listed members, one module per point: §13) and COUR-4c (1.10, the three courier codes: §14); the design is `paid-modules-design.md` §1.3, §4.4. This file is generic: it names no module.)*
 
 A **module** is a composer package of type `easyco-module` that plugs into the core through a manifest (`EasyCo\Modules\ModuleManifest`). This file lists **every class a module may rely on**. Anything not listed here is **private to the core**, whatever its visibility: it may change or disappear in any release, and a module that uses it has no claim.
 
@@ -11,7 +11,7 @@ The core states its module API version in `config/easyco.php`:
 | Key | Meaning |
 |---|---|
 | `version` | the core's own release (`1.0.0`) |
-| `module_api` | the version of **this file** (`1.9`) |
+| `module_api` | the version of **this file** (`1.10`) |
 
 A module's manifest says which range of `module_api` it works with (`requiresModuleApi()`: `^1.0`, `~1.2` or an exact `1.0`). At boot the core registers the module only when the range fits; otherwise the module is **incompatible** and nothing of it is registered (one log line; the «Модули» page, MOD-3, says why).
 
@@ -150,6 +150,9 @@ App\Couriers\CourierSettings::plainValues
 App\Couriers\CourierSettings::secretState
 App\Couriers\CourierSettings::credentials
 App\Couriers\CourierDirectory
+App\Couriers\CourierDirectory::BOXNOW
+App\Couriers\CourierDirectory::ECONT
+App\Couriers\CourierDirectory::SPEEDY
 App\Couriers\CourierDirectory::descriptor
 App\Couriers\CourierDirectory::optionsOf
 App\Couriers\CourierDirectory::optionOf
@@ -755,3 +758,13 @@ The filters a module is most likely to listen to, and what is accepted of each:
 | `media.usages` | every provider that was there; providers may be added | the providers from before the listener |
 
 VAL-4b accepts `null` for a barcode and keeps a listener's new export sections where it used to drop them: nothing that was allowed is refused now, so `module_api` did not change.
+
+## 14. Additions of 1.10 (COUR-4c: the courier codes; what the waybill mode decides)
+
+**Minor**: one addition to the list, nothing removed or changed. A module that asks for `^1.0`–`^1.9` loads on 1.10 as before; one that uses the constants asks for `^1.10`.
+
+| Member | What it is for |
+|---|---|
+| `CourierDirectory::BOXNOW`, `::ECONT`, `::SPEEDY` | the three integrated couriers' codes, so that a module never writes one as a string |
+
+**A change of behaviour, not of the API.** `CourierDirectory::waybillMode()` answers as before, but the core now lets it decide only whether a **new** waybill may be created. An existing waybill is shown, and is printed, looked up and cancelled through its own courier's gateway, in either mode. The order block is therefore drawn for a live waybill of a courier in manual mode too: without a create form, so a module's panel (X3) is not drawn there.

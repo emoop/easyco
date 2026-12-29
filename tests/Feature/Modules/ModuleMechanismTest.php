@@ -317,7 +317,8 @@ class ModuleMechanismTest extends TestCase
     public function test_with_no_module_installed_the_shop_boots_as_before_and_touches_nothing(): void
     {
         $this->assertSame('1.0.0', config('easyco.version'));
-        $this->assertSame('1.9', config('easyco.module_api'));
+        $this->assertSame('1.10', config('easyco.module_api'));
+        $this->assertTrue(\EasyCo\Modules\ModuleApiRange::satisfies('^1.8', (string) config('easyco.module_api')), 'a module that asks for ^1.8 keeps working');
         $this->assertInstanceOf(ComposerModuleSource::class, $this->app->make(ModuleSource::class));
 
         $queries = 0;

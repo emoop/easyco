@@ -8,6 +8,9 @@
     $state = $block['state'];
     $shipment = $block['shipment'];
     $courier = $block['courier'];
+    // COUR-4c: why a live waybill cannot be printed, looked up or cancelled now (WaybillRules), or null.
+    $unavailable = $block['unavailable'];
+    $usable = $manage && $unavailable === null;
     // VAL-4e: an amount is written by the ONE formatter (the currency's own decimals), never by hand from minor units: "25.50 EUR", "1500 JPY", "1.500 KWD".
     $prices = app(\App\Services\PriceDisplayFormatter::class);
     $money = static fn (?int $minor, ?string $currency): string => $currency === null ? '' : $prices->withCode(\EasyCo\Pricing\Money::fromMinorUnits((int) $minor, $currency));
@@ -36,7 +39,7 @@
     @endif
 
     {{-- 4: created --}}
-    @if ($state === 'created' && $shipment !== null)
+    @if ($shipment !== null && ($state === 'created' || ($unavailable !== null && filled($shipment['tracking']))))
         <dl class="vb-facts">
             <dt>{{ __('shipments.block.tracking') }}</dt>
             <dd>
@@ -62,7 +65,7 @@
                 <dd data-voucher-phone>{{ $block['recipient']['phone'] }}</dd>
             @endif
         </dl>
-        @if ($manage)
+        @if ($usable && $state === 'created')
             <div class="vb-actions">
                 {{-- COUR-3a.7: a real link, so the label opens in a new tab straight from the click (no popup blocker) and is printed from the browser's viewer --}}
                 <x-filament::button size="sm" color="gray" tag="a" :href="route('filament.admin.orders.voucher-label', ['order' => $page->record->getKey()])" target="_blank" rel="noopener noreferrer" data-voucher-label>
@@ -98,11 +101,21 @@
         </div>
     @endif
 
-    @if ($manage && in_array($state, ['unknown', 'requesting_stale'], true))
+    @if ($usable && in_array($state, ['unknown', 'requesting_stale'], true))
         <div class="vb-actions">{{ $page->resolveVoucherAction }}</div>
     @endif
-    @if ($manage && $state === 'cancel_requested')
+    @if ($usable && $state === 'cancel_requested')
         <div class="vb-actions">{{ $page->cancelVoucherAction }}</div>
+    @endif
+
+    {{-- COUR-4c: the courier is off or nothing can talk to it: the number and the state stay, the buttons do not --}}
+    @if ($unavailable !== null)
+        <p class="vb-warn" data-voucher-unavailable="{{ $unavailable }}">{{ VoucherMessages::text('shipments.block.unavailable.'.$unavailable, $courier) }}</p>
+    @endif
+
+    {{-- COUR-4c.1: the manual number action is hidden while this waybill has a number --}}
+    @if ($manage && $block['manualLocked'])
+        <p class="vb-muted" data-voucher-manual-locked>{{ __('shipments.block.manual_locked') }}</p>
     @endif
 
     {{-- 2, 5, 8: no form, and why --}}

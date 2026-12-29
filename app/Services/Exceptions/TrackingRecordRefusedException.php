@@ -21,6 +21,9 @@ final class TrackingRecordRefusedException extends RuntimeException
 
     public const ORDER_NOT_FOUND = 'order_not_found';
 
+    /** COUR-4c.1: a number typed by hand while the order's live waybill has its own (WaybillRules::manualNumberLocked). Raised by the manual entry, not by the recorder. */
+    public const WAYBILL_LIVE = 'waybill_live';
+
     private function __construct(string $message, public readonly string $reason)
     {
         parent::__construct($message);
@@ -39,6 +42,11 @@ final class TrackingRecordRefusedException extends RuntimeException
     public static function notPermitted(): self
     {
         return new self(__('orders.tracking.refused.not_permitted'), self::NOT_PERMITTED);
+    }
+
+    public static function waybillLive(): self
+    {
+        return new self(__('shipments.block.manual_locked'), self::WAYBILL_LIVE);
     }
 
     public static function orderNotFound(string $orderId): self

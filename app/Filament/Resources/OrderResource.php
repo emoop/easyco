@@ -882,7 +882,7 @@ class OrderResource extends Resource
                         ->headerActions([static::editAction()]),
                     ])->columnSpan(['lg' => 2]),
                     Group::make([
-                    // COUR-3a.5: «Товарителница / ваучер» — only for an order whose courier creates the waybill with one click (no block for a manual courier).
+                    // COUR-3a.5: «Товарителница / ваучер» — for a live waybill, or where a new one may be created (VoucherBlock::appliesTo, COUR-4c).
                     Section::make(__('shipments.block.heading'))
                         ->compact()
                         ->extraAttributes(['data-voucher-section' => '1'])
@@ -1774,10 +1774,10 @@ class OrderResource extends Resource
                     ->validationMessages(['regex' => __('orders.tracking.refused.number_invalid')]),
             ], 'record_tracking'))
             ->visible(fn (OrderModel $record): bool => static::staffHasPermission(Permission::ORDER_MANAGE)
-                && OrderTrackingRecorder::allowsSetIn((string) $record->status))
+                && OrderTrackingRecorder::allowsSetIn((string) $record->status)
+                // COUR-4c.1: not over a live waybill's number (the voucher block says to cancel it first)
+                && ! app(\App\Couriers\WaybillRules::class)->manualNumberLocked((string) $record->id))
             ->action(function (array $data, OrderModel $record, $livewire): void {
-                $recorder = app(OrderTrackingRecorder::class);
-
                 if (trim((string) $record->tracking_number) === trim((string) $data['number'])) {
                     Notification::make()->title(__('orders.tracking.action.unchanged'))->warning()->send();
 
@@ -1787,10 +1787,29 @@ class OrderResource extends Resource
                 static::runOrderAction(
                     $record,
                     $livewire,
-                    fn () => $recorder->record((string) $record->id, (string) $data['number'], OrderTrackingRecorder::SOURCE_MANUAL, new DateTimeImmutable),
+                    fn () => static::recordManualNumber((string) $record->id, (string) $data['number']),
                     __('orders.tracking.action.done'),
                 );
             });
+    }
+
+    /**
+     * THE MANUAL ENTRY of a waybill number (the action above). COUR-4c.1: under the order's row lock (the one a voucher attempt takes), refused while the order's
+     * live waybill has its own usable number; then the one writer records it. A hidden button is not the lock: this is.
+     *
+     * @throws TrackingRecordRefusedException
+     */
+    public static function recordManualNumber(string $orderId, string $number): bool
+    {
+        return DB::transaction(static function () use ($orderId, $number): bool {
+            app(\EasyCo\Order\Contracts\OrderRepository::class)->findByIdForUpdate($orderId);
+
+            if (app(\App\Couriers\WaybillRules::class)->manualNumberLocked($orderId)) {
+                throw TrackingRecordRefusedException::waybillLive();
+            }
+
+            return app(OrderTrackingRecorder::class)->record($orderId, $number, OrderTrackingRecorder::SOURCE_MANUAL, new DateTimeImmutable);
+        });
     }
 
     public static function deliverAction(): Action
