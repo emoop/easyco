@@ -35,7 +35,7 @@ class MoneyDisplayTest extends TestCase
     private function noneBlock(int $codMinor, string $currency): array
     {
         return [
-            'state' => 'none', 'shipment' => null, 'courier' => 'boxnow', 'attempt' => 0, 'recipient' => null, 'showForm' => true, 'why' => null,
+            'state' => 'none', 'shipment' => null, 'courier' => 'boxnow', 'attempt' => 0, 'recipient' => null, 'showForm' => true, 'why' => null, 'unavailable' => null, 'manualLocked' => false,
             'collect' => ['kind' => 'cod', 'minor' => $codMinor, 'currency' => $currency], 'sizes' => [], 'history' => [],
         ];
     }
@@ -43,7 +43,7 @@ class MoneyDisplayTest extends TestCase
     private function createdBlock(int $codMinor, string $currency): array
     {
         return [
-            'state' => 'created', 'courier' => 'boxnow', 'attempt' => 1, 'recipient' => null, 'showForm' => false, 'why' => null, 'collect' => null, 'sizes' => [], 'history' => [],
+            'state' => 'created', 'courier' => 'boxnow', 'attempt' => 1, 'recipient' => null, 'showForm' => false, 'why' => null, 'unavailable' => null, 'manualLocked' => false, 'collect' => null, 'sizes' => [], 'history' => [],
             'shipment' => ['tracking' => 'T-1', 'parcels' => [], 'size' => null, 'codMinor' => $codMinor, 'currency' => $currency, 'errorCode' => null],
         ];
     }

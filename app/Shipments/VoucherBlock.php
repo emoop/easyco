@@ -3,12 +3,14 @@
 namespace App\Shipments;
 
 use App\Couriers\CourierDirectory;
-use App\Couriers\TrackingLinks;
+use App\Couriers\WaybillRules;
 use App\Filament\Support\OrderPageDate;
 use App\Modules\ModulePanelSanitizer;
 use App\Services\OrderStatusChanger;
+use App\Services\OrderTrackingRecorder;
 use App\Services\PhoneNumbers;
 use App\Settings\StoreTimezone;
+use Closure;
 use DateTimeImmutable;
 use EasyCo\Modules\ModulePoints;
 use EasyCo\Order\Contracts\OrderRepository;
@@ -18,7 +20,6 @@ use EasyCo\Shipments\Contracts\ShipmentRepository;
 use EasyCo\Shipments\Enums\ShipmentState;
 use EasyCo\Shipments\Shipment;
 use EasyCo\Shipping\Carrier\CarrierRegistration;
-use EasyCo\Shipping\Carrier\CourierOption;
 use EasyCo\Shipping\Contracts\ParcelSizes;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Support\Facades\Log;
@@ -47,8 +48,7 @@ final class VoucherBlock
     public const PANEL_KEYS = ['orderId', 'courier', 'courierName', 'state', 'attempt', 'showForm', 'sizes', 'collect', 'destination', 'parcelWeightGrams'];
 
     public function __construct(
-        private readonly CourierDirectory $couriers,
-        private readonly TrackingLinks $links,
+        private readonly WaybillRules $rules,
         private readonly ShipmentRepository $shipments,
         private readonly OrderRepository $orders,
         private readonly ShipmentRequestAssembler $assembler,
@@ -58,28 +58,20 @@ final class VoucherBlock
         private readonly ?ModulePoints $points = null,
     ) {}
 
-    /** The courier whose one-click mode applies to this order, or null when the block must not be shown (a manual courier, no courier, a courier without a gateway). */
-    public function courierFor(?string $storedCourier): ?string
+    /**
+     * Whether the block is shown for this order at all. COUR-4c: a LIVE waybill is always shown (to print, look up or cancel it), whatever the courier's mode, the
+     * order's courier or the delivery type. Otherwise only where a new one may be created (WaybillRules), and for a street address only where a module opened it.
+     * The order page's section and the page's data both ask THIS, so nothing is built for an order without a block.
+     */
+    public function appliesTo(?string $storedCourier, ?string $deliveryType, string $orderId, ?Closure $liveShipment = null): bool
     {
-        $code = $this->links->courierCode($storedCourier);
-
-        if ($code === null || $this->couriers->waybillMode($code) !== CourierOption::WAYBILLS_ONE_CLICK || ! $this->container->bound(CarrierRegistration::vouchersKey($code))) {
-            return null;
+        if (($liveShipment === null ? $this->shipments->findLiveByOrderId($orderId) : $liveShipment()) !== null) {
+            return true;
         }
 
-        return $code;
-    }
+        $code = $this->rules->newWaybillCourier($storedCourier);
 
-    /**
-     * Whether the block is shown for this order at all: the courier creates the waybill with one click, and a street-address order only while a voucher is still
-     * live on it (to print or cancel it; design §H 13). The order page's section and the page's data both ask THIS, so nothing is built for an order without a block.
-     */
-    public function appliesTo(?string $storedCourier, ?string $deliveryType, string $orderId): bool
-    {
-        $code = $this->courierFor($storedCourier);
-
-        return $code !== null
-            && ($deliveryType !== OrderDeliveryType::STREET_ADDRESS->value || $this->addressCapable($code) || $this->shipments->findLiveByOrderId($orderId) !== null);
+        return $code !== null && ($deliveryType !== OrderDeliveryType::STREET_ADDRESS->value || $this->addressCapable($code));
     }
 
     /**
@@ -99,18 +91,21 @@ final class VoucherBlock
      */
     public function forOrder(string $orderId, ?string $storedCourier, string $orderStatus): ?array
     {
-        $code = $this->courierFor($storedCourier);
+        $all = $this->shipments->findByOrderId($orderId);
+        $latest = $all === [] ? null : $all[array_key_last($all)];
+        $live = $latest !== null && $latest->isLive() ? $latest : null;
+        $newCourier = $this->rules->newWaybillCourier($storedCourier);
+        // COUR-4c: an existing waybill speaks with the courier stored on the SHIPMENT, not with the order's current one.
+        $code = $live?->carrierCode() ?? $newCourier;
 
         if ($code === null) {
             return null;
         }
 
-        $all = $this->shipments->findByOrderId($orderId);
-        $latest = $all === [] ? null : $all[array_key_last($all)];
         $state = $this->stateOf($latest);
         $confirmed = ShipmentService::statusAllowsVoucher(OrderStatus::tryFrom($orderStatus)); // the service's own rule (VAL-2a), not a copy of it
-        $senderData = $this->sender->for($code);
-        $isFree = $latest === null || ! $latest->isLive();
+        $isFree = $live === null;
+        $senderData = $isFree ? $this->sender->for($code) : ['missing' => []];
 
         // The create form is for an order that may get a voucher: confirmed, its payment allows shipping, and nothing live. Everything else says why not.
         $why = null;
@@ -125,6 +120,7 @@ final class VoucherBlock
         }
 
         $showForm = $isFree && $why === null;
+        $unavailable = $live === null ? null : $this->rules->unavailableReason($code);
 
         return [
             // module_api 1.3: what a module's panel may read: the order's id and a read-only destination (never a phone or an e-mail)
@@ -139,6 +135,9 @@ final class VoucherBlock
             'shipment' => $latest === null ? null : $this->shipmentFacts($latest),
             'showForm' => $showForm,
             'why' => $why,
+            'unavailable' => $unavailable,
+            // COUR-4c.1: the manual number action is hidden; the block says to cancel first (only where the action would otherwise be offered)
+            'manualLocked' => $live !== null && OrderTrackingRecorder::allowsSetIn($orderStatus) && $this->rules->manualNumberLocked($orderId, static fn (): Shipment => $live),
             'senderMissing' => $senderData['missing'],
             'sizes' => $this->sizes($code),
             'panel' => $this->panel($code),

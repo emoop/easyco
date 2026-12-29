@@ -198,14 +198,14 @@ class CheckModuleCommandTest extends TestCase
     {
         $this->assertSame([], $this->rulesOf($this->module(['composer.json' => $this->composerJson(), 'src/Manifest.php' => $this->manifest("'^1.0'")])));
         $this->assertSame([], $this->rulesOf($this->module(['composer.json' => $this->composerJson(), 'src/Manifest.php' => $this->manifest('self::RANGE')])));
-        $this->assertSame([], $this->rulesOf($this->module(['composer.json' => $this->composerJson(), 'src/Manifest.php' => $this->manifest("'1.9'")])), 'an exact version that is this core\'s');
+        $this->assertSame([], $this->rulesOf($this->module(['composer.json' => $this->composerJson(), 'src/Manifest.php' => $this->manifest("'1.10'")])), 'an exact version that is this core\'s');
     }
 
     public function test_a_range_that_does_not_parse_or_does_not_fit_is_a_finding(): void
     {
         $this->assertSame(['manifest.api-range'], $this->rulesOf($this->module(['composer.json' => $this->composerJson(), 'src/Manifest.php' => $this->manifest("'>=1.0'")])), 'not a range of the core\'s small grammar');
         $this->assertSame(['manifest.api-range'], $this->rulesOf($this->module(['composer.json' => $this->composerJson(), 'src/Manifest.php' => $this->manifest("'^2.0'")])));
-        $this->assertSame(['manifest.api-range'], $this->rulesOf($this->module(['composer.json' => $this->composerJson(), 'src/Manifest.php' => $this->manifest("'^1.10'")])), 'above this core\'s 1.9');
+        $this->assertSame(['manifest.api-range'], $this->rulesOf($this->module(['composer.json' => $this->composerJson(), 'src/Manifest.php' => $this->manifest("'^1.11'")])), 'above this core\'s 1.10');
     }
 
     public function test_a_range_that_is_not_written_out_cannot_be_read_and_is_a_finding(): void

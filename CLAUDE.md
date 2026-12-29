@@ -119,7 +119,7 @@ Read each domain's packages/EasyCo/documents/{domain}-domain-design.md
    configurable via config('services.pricing.default_currency')), and
    apply the same "configurable, fail-loud, no silent guessing" posture
    to any future default-value decision.
-   **Tone (Bulgarian):** Admin texts use «ти»; storefront pages use «ти»; API answers and mails to customers use «Вие».
+   **Tone (Bulgarian):** Admin texts use «вие»; storefront pages use «ти»; API answers and mails to customers use «Вие».
 
 9. **Cross-domain references are always by id/string contract, never by
    direct package dependency**, UNLESS the referenced thing is a pure

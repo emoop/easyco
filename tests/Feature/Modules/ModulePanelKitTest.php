@@ -160,9 +160,9 @@ class ModulePanelKitTest extends TestCase
         }
     }
 
-    public function test_module_api_is_1_9_where_it_is_pinned(): void
+    public function test_module_api_is_1_10_where_it_is_pinned(): void
     {
-        $this->assertSame('1.9', config('easyco.module_api'));
-        $this->assertMatchesRegularExpression('/`module_api`[^\n]*\(`1\.9`\)/', $this->root('packages/EasyCo/documents/module-api.md'));
+        $this->assertSame('1.10', config('easyco.module_api'));
+        $this->assertMatchesRegularExpression('/`module_api`[^\n]*\(`1\.10`\)/', $this->root('packages/EasyCo/documents/module-api.md'));
     }
 }

@@ -882,7 +882,7 @@ class OrderResource extends Resource
                         ->headerActions([static::editAction()]),
                     ])->columnSpan(['lg' => 2]),
                     Group::make([
-                    // COUR-3a.5: «Товарителница / ваучер» — only for an order whose courier creates the waybill with one click (no block for a manual courier).
+                    // COUR-3a.5: «Товарителница / ваучер» — for a live waybill, or where a new one may be created (VoucherBlock::appliesTo, COUR-4c).
                     Section::make(__('shipments.block.heading'))
                         ->compact()
                         ->extraAttributes(['data-voucher-section' => '1'])
@@ -1773,11 +1773,11 @@ class OrderResource extends Resource
                     ->regex(TrackingNumber::PATTERN)
                     ->validationMessages(['regex' => __('orders.tracking.refused.number_invalid')]),
             ], 'record_tracking'))
-            ->visible(fn (OrderModel $record): bool => static::staffHasPermission(Permission::ORDER_MANAGE)
-                && OrderTrackingRecorder::allowsSetIn((string) $record->status))
+            ->visible(fn (OrderModel $record, $livewire): bool => static::staffHasPermission(Permission::ORDER_MANAGE)
+                && OrderTrackingRecorder::allowsSetIn((string) $record->status)
+                // COUR-4c.1: not over a live waybill's number (the voucher block says to cancel it first)
+                && ! app(\App\Couriers\WaybillRules::class)->manualNumberLocked((string) $record->id, static::pageLiveShipment($livewire)))
             ->action(function (array $data, OrderModel $record, $livewire): void {
-                $recorder = app(OrderTrackingRecorder::class);
-
                 if (trim((string) $record->tracking_number) === trim((string) $data['number'])) {
                     Notification::make()->title(__('orders.tracking.action.unchanged'))->warning()->send();
 
@@ -1787,10 +1787,35 @@ class OrderResource extends Resource
                 static::runOrderAction(
                     $record,
                     $livewire,
-                    fn () => $recorder->record((string) $record->id, (string) $data['number'], OrderTrackingRecorder::SOURCE_MANUAL, new DateTimeImmutable),
+                    fn () => static::recordManualNumber((string) $record->id, (string) $data['number']),
                     __('orders.tracking.action.done'),
                 );
             });
+    }
+
+    /**
+     * THE MANUAL ENTRY of a waybill number (the action above). COUR-4c.1: under the order's row lock (the one a voucher attempt takes), refused while the order's
+     * live waybill has its own usable number; then the one writer records it. A hidden button is not the lock: this is.
+     *
+     * @throws TrackingRecordRefusedException
+     */
+    public static function recordManualNumber(string $orderId, string $number): bool
+    {
+        return DB::transaction(static function () use ($orderId, $number): bool {
+            app(\EasyCo\Order\Contracts\OrderRepository::class)->findByIdForUpdate($orderId);
+
+            if (app(\App\Couriers\WaybillRules::class)->manualNumberLocked($orderId)) {
+                throw TrackingRecordRefusedException::waybillLive();
+            }
+
+            return app(OrderTrackingRecorder::class)->record($orderId, $number, OrderTrackingRecorder::SOURCE_MANUAL, new DateTimeImmutable);
+        });
+    }
+
+    /** The order page's one lookup of the live waybill, to draw with; null elsewhere (the rule then reads it itself). */
+    private static function pageLiveShipment(mixed $livewire): ?Closure
+    {
+        return $livewire instanceof \App\Filament\Resources\OrderResource\Pages\ViewOrder ? $livewire->liveShipment(...) : null;
     }
 
     public static function deliverAction(): Action
@@ -2142,8 +2167,8 @@ class OrderResource extends Resource
                 && in_array($record->status, [OrderStatus::PLACED->value, OrderStatus::CONFIRMED->value], true)
                 && ! (static::forOrder($record)->latestPayment?->isSettled() ?? false))
             // COUR-3a.6: with a live voucher the button stays, greyed, and says why (the server refuses it too).
-            ->disabled(fn (OrderModel $record): bool => app(\App\Shipments\OrderEditGuard::class)->blocks((string) $record->id, OrderStatus::from((string) $record->status)))
-            ->tooltip(fn (OrderModel $record): ?string => app(\App\Shipments\OrderEditGuard::class)->blocks((string) $record->id, OrderStatus::from((string) $record->status)) ? __('shipments.edit_blocked') : null)
+            ->disabled(fn (OrderModel $record, $livewire): bool => app(\App\Shipments\OrderEditGuard::class)->blocks((string) $record->id, OrderStatus::from((string) $record->status), static::pageLiveShipment($livewire)))
+            ->tooltip(fn (OrderModel $record, $livewire): ?string => app(\App\Shipments\OrderEditGuard::class)->blocks((string) $record->id, OrderStatus::from((string) $record->status), static::pageLiveShipment($livewire)) ? __('shipments.edit_blocked') : null)
             ->action(function (array $data, OrderModel $record, $livewire): void {
                 try {
                     $order = app(OrderRepository::class)->findById((string) $record->id);
@@ -3020,6 +3045,17 @@ class OrderResource extends Resource
      */
     private static function runOrderAction(OrderModel $record, $livewire, Closure $operation, string $successTitle): void
     {
+        // COUR-4c.2: a status change may cancel the order's waybill: whatever the operation did, the page reads it again
+        $operation = static function () use ($operation, $livewire): void {
+            try {
+                $operation();
+            } finally {
+                if ($livewire instanceof \App\Filament\Resources\OrderResource\Pages\ViewOrder) {
+                    $livewire->forgetLiveShipment();
+                }
+            }
+        };
+
         try {
             $operation();
         } catch (OrderTransitionRefusedException $e) {

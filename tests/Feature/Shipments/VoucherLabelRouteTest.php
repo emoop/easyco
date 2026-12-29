@@ -198,15 +198,16 @@ class VoucherLabelRouteTest extends TestCase
         $this->assertSame([], $this->gateway->labels);
     }
 
-    public function test_a_courier_that_is_not_one_click_any_more_is_refused(): void
+    /** COUR-4c: the mode decides only about new waybills; an existing one still prints. */
+    public function test_a_courier_that_is_not_one_click_any_more_still_prints_an_existing_waybill(): void
     {
         $this->actAsPanelAdministrator();
         $orderId = $this->order();
         $this->shipment($orderId);
         app(SiteSettingsRepository::class)->set('couriers.boxnow.waybills', 'manual');
+        $this->gateway->answerLabel(FakeVoucherGateway::pdf());
 
-        $this->get($this->url($orderId))->assertStatus(409)->assertSee(\App\Shipments\VoucherMessages::text('shipments.reason.courier_not_ready', 'boxnow'));
-        $this->assertSame([], $this->gateway->labels);
+        $this->get($this->url($orderId))->assertOk();
     }
 
     public function test_bytes_that_are_not_a_pdf_or_are_too_big_give_the_friendly_page(): void

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\OrderResource\Pages;
 
+use App\Couriers\WaybillRules;
 use App\Filament\Resources\OrderResource;
 use App\Shipments\RefusedField;
 use App\Shipments\SenderProfile;
@@ -93,6 +94,28 @@ class ViewOrder extends ViewRecord
     protected ?RefusedField $voucherInvalidField = null;
 
     /**
+     * COUR-4c.2: the order's live waybill, looked up ONCE per request for everything the page draws (the section, the block, the manual and edit actions, the page's
+     * own methods). Protected, so it never outlives the request; forgotten after every write (forgetLiveShipment). The server's refusals do not use it.
+     *
+     * @var array{0: ?Shipment}|null
+     */
+    protected ?array $liveShipmentRead = null;
+
+    public function liveShipment(): ?Shipment
+    {
+        $this->liveShipmentRead ??= [app(ShipmentRepository::class)->findLiveByOrderId((string) $this->record->id)];
+
+        return $this->liveShipmentRead[0];
+    }
+
+    /** After a create, cancel, look-up or status change: the lookup AND the block already built from it are read again (the one place that forgets both). */
+    public function forgetLiveShipment(): void
+    {
+        $this->liveShipmentRead = null;
+        $this->voucherPrepared = null;
+    }
+
+    /**
      * A module's panel is drawn HERE, before the page's own view starts to render, never from inside it: a panel view that throws then cannot leave the page's
      * own render half-unwound (MOD-5 / A4). The page's view reads the result through voucherBlockData().
      */
@@ -119,7 +142,7 @@ class ViewOrder extends ViewRecord
         $blocks = app(VoucherBlock::class);
         $id = (string) $this->record->id;
 
-        return $this->voucherPrepared = $blocks->appliesTo($this->record->carrier_code, $this->record->delivery_type, $id)
+        return $this->voucherPrepared = $blocks->appliesTo($this->record->carrier_code, $this->record->delivery_type, $id, $this->liveShipment(...))
             ? ['applies' => true] + $blocks->forOrderWithPanel($id, $this->record->carrier_code, (string) $this->record->status, $this->voucherInvalidField)
             : ['applies' => false, 'block' => [], 'panelHtml' => null, 'defaults' => []];
     }
@@ -169,21 +192,22 @@ class ViewOrder extends ViewRecord
         return is_numeric($id) ? (int) $id : null;
     }
 
-    /** The courier whose one-click block applies to this order, or null. */
-    private function voucherCourier(): ?string
+    /** The courier a NEW waybill would be made with, or null (WaybillRules). */
+    private function newVoucherCourier(): ?string
     {
-        return app(VoucherBlock::class)->courierFor($this->record->carrier_code);
+        return app(WaybillRules::class)->newWaybillCourier($this->record->carrier_code);
     }
 
-    private function liveVoucher(): ?Shipment
+    /** The courier the block speaks of: the live waybill's own (COUR-4c), else the one a new one would be made with. */
+    private function voucherCourier(): ?string
     {
-        return app(ShipmentRepository::class)->findLiveByOrderId((string) $this->record->id);
+        return $this->liveShipment()?->carrierCode() ?? $this->newVoucherCourier();
     }
 
     private function voucherNotify(ShipmentResult $result): void
     {
         $good = in_array($result->kind, [ShipmentResult::CREATED, ShipmentResult::CANCELLED, ShipmentResult::ALREADY_CANCELLED], true);
-        $notice = Notification::make()->title(VoucherMessages::forResult($result, $this->voucherCourier()));
+        $notice = Notification::make()->title(VoucherMessages::forResult($result, $result->shipment?->carrierCode() ?? $this->voucherCourier()));
 
         match (true) {
             $good => $notice->success(),
@@ -203,7 +227,7 @@ class ViewOrder extends ViewRecord
         // confirmed, its payment allows shipping, nothing live on it). Anything else is refused with nothing written, whoever sent the request.
         $blocks = app(VoucherBlock::class);
         $id = (string) $this->record->id;
-        $courier = $blocks->appliesTo($this->record->carrier_code, $this->record->delivery_type, $id) ? $this->voucherCourier() : null;
+        $courier = $blocks->appliesTo($this->record->carrier_code, $this->record->delivery_type, $id, $this->liveShipment(...)) ? $this->newVoucherCourier() : null;
         $blockData = $courier === null ? null : $blocks->forOrder($id, $this->record->carrier_code, (string) $this->record->status);
 
         if ($courier === null || $blockData === null) {
@@ -265,11 +289,15 @@ class ViewOrder extends ViewRecord
             ->action(function (): void {
                 $this->authorizeVoucher();
 
-                $shipment = $this->liveVoucher();
+                $shipment = $this->liveShipment();
 
                 if ($shipment === null) {
                     $this->voucherNotify(ShipmentResult::refused(ShipmentResult::REFUSAL_SHIPMENT_NOT_FOUND));
 
+                    return;
+                }
+
+                if ($this->voucherRefusedAsUnavailable($shipment)) {
                     return;
                 }
 
@@ -283,7 +311,7 @@ class ViewOrder extends ViewRecord
     public function cancelVoucherAction(): Action
     {
         return Action::make('cancelVoucher')
-            ->label(fn (): string => __($this->liveVoucher()?->state() === ShipmentState::CANCEL_REQUESTED ? 'shipments.block.cancel_again' : 'shipments.block.cancel'))
+            ->label(fn (): string => __($this->liveShipment()?->state() === ShipmentState::CANCEL_REQUESTED ? 'shipments.block.cancel_again' : 'shipments.block.cancel'))
             ->size('sm')
             ->color('danger')
             ->outlined()
@@ -296,11 +324,15 @@ class ViewOrder extends ViewRecord
             ->action(function (): void {
                 $this->authorizeVoucher();
 
-                $shipment = $this->liveVoucher();
+                $shipment = $this->liveShipment();
 
                 if ($shipment === null) {
                     $this->voucherNotify(ShipmentResult::refused(ShipmentResult::REFUSAL_SHIPMENT_NOT_FOUND));
 
+                    return;
+                }
+
+                if ($this->voucherRefusedAsUnavailable($shipment)) {
                     return;
                 }
 
@@ -310,9 +342,24 @@ class ViewOrder extends ViewRecord
             });
     }
 
+    /** COUR-4c.1: a stale tab may still call an action whose button is gone: refused here, in the words the block says why (WaybillRules). */
+    private function voucherRefusedAsUnavailable(Shipment $shipment): bool
+    {
+        $reason = app(WaybillRules::class)->unavailableReason($shipment->carrierCode());
+
+        if ($reason === null) {
+            return false;
+        }
+
+        Notification::make()->title(VoucherMessages::text('shipments.block.unavailable.'.$reason, $shipment->carrierCode()))->warning()->send();
+
+        return true;
+    }
+
     /** The order's own values (the tracking number) may have changed under the page: read them again. */
     private function afterVoucherCall(): void
     {
+        $this->forgetLiveShipment();
         $this->record->refresh();
     }
 }
