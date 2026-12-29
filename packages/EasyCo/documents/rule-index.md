@@ -74,6 +74,7 @@ Names are short class names; where two classes share a name the full name is wri
 | The shape of a courier map's message | `CourierDirectory::mapShapes` | `CourierCheckoutMapTest` |
 | A waybill built from a module's draft | `ShipmentDraftVerifier::verify` | `ShipmentDraftVerifierTest` |
 | The amount to collect on delivery | `CollectOnDelivery::minor` | `ModuleBoundaryDoorsTest` |
+| The rows behind the amount to collect | `CollectOnDeliveryRows::forOrder` | `CollectOnDeliveryRowsDoorTest` |
 
 ## Text & encoding
 

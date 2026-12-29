@@ -61,6 +61,9 @@ final class ShipmentResult
 
     public const REFUSAL_COD_STATE_UNCLEAR = 'cod_state_unclear';
 
+    /** module_api 1.11 (CollectOnDeliveryRows): the items and the delivery do not add up to the amount to collect, or a line cannot be stated. */
+    public const REFUSAL_COD_ROWS_MISMATCH = 'cod_rows_mismatch';
+
     public const REFUSAL_ORDER_INCOMPLETE = 'order_incomplete';
 
     public const REFUSAL_BAD_SIZE = 'bad_size';
