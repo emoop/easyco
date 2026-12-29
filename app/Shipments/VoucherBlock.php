@@ -10,6 +10,7 @@ use App\Services\OrderStatusChanger;
 use App\Services\OrderTrackingRecorder;
 use App\Services\PhoneNumbers;
 use App\Settings\StoreTimezone;
+use Closure;
 use DateTimeImmutable;
 use EasyCo\Modules\ModulePoints;
 use EasyCo\Order\Contracts\OrderRepository;
@@ -62,9 +63,9 @@ final class VoucherBlock
      * order's courier or the delivery type. Otherwise only where a new one may be created (WaybillRules), and for a street address only where a module opened it.
      * The order page's section and the page's data both ask THIS, so nothing is built for an order without a block.
      */
-    public function appliesTo(?string $storedCourier, ?string $deliveryType, string $orderId): bool
+    public function appliesTo(?string $storedCourier, ?string $deliveryType, string $orderId, ?Closure $liveShipment = null): bool
     {
-        if ($this->shipments->findLiveByOrderId($orderId) !== null) {
+        if (($liveShipment === null ? $this->shipments->findLiveByOrderId($orderId) : $liveShipment()) !== null) {
             return true;
         }
 
@@ -136,7 +137,7 @@ final class VoucherBlock
             'why' => $why,
             'unavailable' => $unavailable,
             // COUR-4c.1: the manual number action is hidden; the block says to cancel first (only where the action would otherwise be offered)
-            'manualLocked' => $live !== null && OrderTrackingRecorder::allowsSetIn($orderStatus) && $this->rules->manualNumberLocked($orderId),
+            'manualLocked' => $live !== null && OrderTrackingRecorder::allowsSetIn($orderStatus) && $this->rules->manualNumberLocked($orderId, static fn (): Shipment => $live),
             'senderMissing' => $senderData['missing'],
             'sizes' => $this->sizes($code),
             'panel' => $this->panel($code),

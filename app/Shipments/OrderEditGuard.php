@@ -3,8 +3,10 @@
 namespace App\Shipments;
 
 use App\Services\Exceptions\OrderEditBlockedByVoucherException;
+use Closure;
 use EasyCo\Order\Enums\OrderStatus;
 use EasyCo\Shipments\Contracts\ShipmentRepository;
+use EasyCo\Shipments\Shipment;
 
 /**
  * COUR-3a.6 part D (courier-integration-design.md §15.16): the one rule «no order edit while a voucher is live».
@@ -21,9 +23,11 @@ final class OrderEditGuard
 
     public function __construct(private readonly ShipmentRepository $shipments) {}
 
-    public function blocks(string $orderId, OrderStatus $status): bool
+    /** @param  (Closure(): ?Shipment)|null  $liveShipment  a page's own lookup, to DRAW with; assertAllowed() always reads now. */
+    public function blocks(string $orderId, OrderStatus $status, ?Closure $liveShipment = null): bool
     {
-        return in_array($status, self::BLOCKING_STATUSES, true) && $this->shipments->findLiveByOrderId($orderId) !== null;
+        return in_array($status, self::BLOCKING_STATUSES, true)
+            && ($liveShipment === null ? $this->shipments->findLiveByOrderId($orderId) : $liveShipment()) !== null;
     }
 
     /** @throws OrderEditBlockedByVoucherException */

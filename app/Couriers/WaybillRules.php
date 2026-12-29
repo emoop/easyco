@@ -2,7 +2,9 @@
 
 namespace App\Couriers;
 
+use Closure;
 use EasyCo\Shipments\Contracts\ShipmentRepository;
+use EasyCo\Shipments\Shipment;
 use EasyCo\Shipping\Carrier\CarrierRegistration;
 use EasyCo\Shipping\Carrier\CourierOption;
 use Illuminate\Contracts\Container\Container;
@@ -34,10 +36,14 @@ final class WaybillRules
         private readonly ShipmentRepository $shipments,
     ) {}
 
-    /** Does the order's live waybill forbid a number typed by hand (see 3 above)? */
-    public function manualNumberLocked(string $orderId): bool
+    /**
+     * Does the order's live waybill forbid a number typed by hand (see 3 above)?
+     *
+     * @param  (Closure(): ?Shipment)|null  $liveShipment  a page's own lookup, to DRAW with; null = read it now. A server refusal passes null.
+     */
+    public function manualNumberLocked(string $orderId, ?Closure $liveShipment = null): bool
     {
-        $live = $this->shipments->findLiveByOrderId($orderId);
+        $live = $liveShipment === null ? $this->shipments->findLiveByOrderId($orderId) : $liveShipment();
 
         return $live !== null && ($live->trackingNumber() ?? '') !== '' && $this->unavailableReason($live->carrierCode()) === null;
     }

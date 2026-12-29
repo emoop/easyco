@@ -161,6 +161,96 @@ class ExistingWaybillTest extends TestCase
         $after->assertActionVisible(\Filament\Actions\Testing\TestAction::make('record_tracking')->schemaComponent());
     }
 
+    /** COUR-4c.2: the page looks the live waybill up once per request, and again after a write in the same request: never a stale answer. */
+    public function test_a_cancel_is_seen_by_the_render_of_the_same_request_with_one_lookup_on_each_side(): void
+    {
+        $this->manualCourier('boxnow');
+        $orderId = $this->order('boxnow');
+        $this->waybill($orderId, 'boxnow');
+        // shipped: the delivery-change dialog, which asks with a lookup of its own, is not offered, so every lookup counted here is the page's
+        DB::table('orders')->where('id', $orderId)->update(['status' => OrderStatus::SHIPPED->value]);
+
+        $lookups = 0;
+        DB::listen(function ($query) use (&$lookups): void {
+            $lookups += preg_match('/from .shipments. where .order_id. = \? and .state. in/', $query->sql);
+        });
+
+        $page = $this->page($orderId);
+        $this->assertSame(1, $lookups, 'one render, one lookup');
+
+        $page->mountAction('cancelVoucher');
+        $this->gateway->answerCancel(ShipmentOutcome::ok(200));
+        $lookups = 0;
+        $page->callMountedAction();
+
+        $this->assertSame('cancelled', $this->stateOf($orderId));
+        $this->assertArrayHasKey('html', $page->effects);
+        $this->assertStringNotContainsString('data-voucher-block', $page->html(), 'the same request already draws the page without the waybill');
+        $page->assertActionVisible(TestAction::make('record_tracking')->schemaComponent());
+        // one before the write, one after it (ShipmentService reads the shipment by its id, under its own lock)
+        $this->assertSame(2, $lookups);
+    }
+
+    /**
+     * COUR-4c.3: a status change from the order page answers with a redirect to the page itself and draws nothing in its own request (Livewire skips the render),
+     * so what staff see next is a new request: it must not show the waybill the refusal has just cancelled.
+     */
+    #[DataProvider('couriers')]
+    public function test_after_refusing_an_order_the_page_shows_nothing_of_the_cancelled_waybill(string $courier): void
+    {
+        $this->manualCourier($courier);
+        $orderId = $this->order($courier);
+        $this->waybill($orderId, $courier);
+        $this->gateway->answerCancel(ShipmentOutcome::ok(200));
+
+        $page = $this->page($orderId);
+        $this->assertStringContainsString('data-voucher-label', $this->block($page));
+        $page->callAction('cancel')->assertRedirect(OrderResource::getUrl('view', ['record' => $orderId]));
+
+        $this->assertSame('cancelled', $this->stateOf($orderId));
+        $this->assertArrayNotHasKey('html', $page->effects, 'the request that changed the status renders nothing');
+
+        $next = $this->page($orderId)->html();
+        $this->assertStringNotContainsString('data-voucher-block', $next);
+        $this->assertStringNotContainsString('data-voucher-label', $next);
+        $this->assertStringNotContainsString('cancelVoucher', $next);
+    }
+
+    /** A status change that does not touch the waybill leaves the block as it was. */
+    #[DataProvider('couriers')]
+    public function test_after_shipping_an_order_the_block_of_its_waybill_stays(string $courier): void
+    {
+        $this->manualCourier($courier);
+        $orderId = $this->order($courier);
+        $this->waybill($orderId, $courier);
+
+        $this->page($orderId)->callAction('ship')->assertRedirect(OrderResource::getUrl('view', ['record' => $orderId]));
+
+        $this->assertSame('shipped', DB::table('orders')->where('id', $orderId)->value('status'));
+        $this->assertSame('created', $this->stateOf($orderId));
+        $block = $this->block($this->page($orderId));
+        $this->assertStringContainsString('data-voucher-state="created"', $block);
+        $this->assertStringContainsString('data-voucher-label', $block);
+        $this->assertStringContainsString('cancelVoucher', $block);
+    }
+
+    /** forgetLiveShipment() is the one place that forgets the lookup AND the block already built from it. */
+    public function test_forgetting_the_live_waybill_also_forgets_the_prepared_block(): void
+    {
+        $this->manualCourier('boxnow');
+        $orderId = $this->order('boxnow');
+        $this->waybill($orderId, 'boxnow');
+
+        $page = $this->page($orderId)->instance();
+        $this->assertTrue($page->voucherBlockData()['applies']);
+
+        DB::table('shipments')->where('order_id', $orderId)->update(['state' => 'cancelled']);
+        $page->forgetLiveShipment();
+
+        $this->assertNull($page->liveShipment());
+        $this->assertFalse($page->voucherBlockData()['applies']);
+    }
+
     #[DataProvider('couriers')]
     public function test_manual_mode_without_a_waybill_has_no_block_and_creating_is_refused(string $courier): void
     {

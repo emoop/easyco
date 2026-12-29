@@ -772,6 +772,8 @@ class OrderCancelReturnActionsTest extends TestCase
         $this->assertLessThanOrEqual(10, $cancelMountCount);
         // 16 -> 17: the extra query is Filament 5.12's reload of the record on every request to a resource page (a
         // security fix, ScopedModelPropertiesComponentHook). It does not grow with the number of lines.
-        $this->assertLessThanOrEqual(17, $recordReturnMountCount);
+        // 17 -> 18 (COUR-4c): `select * from shipments where order_id = ? and state in (...) limit 1`, the page's single live-shipment lookup per request, so a live
+        // waybill stays visible whatever its courier's mode. It does not grow with the number of lines.
+        $this->assertLessThanOrEqual(18, $recordReturnMountCount);
     }
 }
