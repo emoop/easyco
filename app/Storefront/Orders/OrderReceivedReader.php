@@ -4,21 +4,19 @@ namespace App\Storefront\Orders;
 
 use App\Mail\BankTransferDetails;
 use App\Mail\Iban;
+use App\Orders\AmountDue;
+use App\Orders\OrderPayments;
+use App\Services\OrderCurrentLinesResolver;
 use App\Services\PriceDisplayFormatter;
 use App\Settings\Contracts\SiteSettingsRepository;
 use App\Settings\CountryNames;
 use App\Settings\StoreLocale;
 use App\Settings\StoreTimezone;
-use EasyCo\OperationalSales\Contracts\TransactionRepository;
-use EasyCo\OperationalSales\Enums\SaleLineStatus;
-use EasyCo\OperationalSales\Enums\SaleLineType;
-use EasyCo\OperationalSales\SaleLine;
 use EasyCo\Order\Contracts\OrderRepository;
 use EasyCo\Order\Enums\OrderDeliveryType;
 use EasyCo\Order\Enums\OrderStatus;
 use EasyCo\Order\Order;
 use EasyCo\Payment\Contracts\PaymentRepository;
-use EasyCo\Payment\Enums\PaymentStatus;
 use EasyCo\Pricing\Money;
 use Illuminate\Support\Facades\DB;
 
@@ -34,23 +32,26 @@ use Illuminate\Support\Facades\DB;
  * looking at it. After that the same link answers only the number (forPage(): `full` false, `order` = ['number' => …]), so
  * a link found later on a shared device, in a history or a forwarded mail tells nothing about the buyer.
  * SEC-4b.1 (owner decision 2026-12-10): the limited answer keeps the BANK-TRANSFER block (`bank`), so a buyer who comes
- * back later can still pay — only while it is still owed: method bank transfer, payment PENDING and not «needs attention»,
- * order not cancelled, bank settings filled in. The block is bank() itself (the full page's own rows: holder, bank, IBAN,
- * BIC, the reference = the order number, the amount due = the order total), nothing else of the order. The owner of an
+ * back later can still pay — only while it is still owed: the order's current payment (OrderPayments) is a bank transfer
+ * with an amount due (AmountDue), bank settings filled in. The block is bank() itself (the full page's own rows: holder,
+ * bank, IBAN, BIC, the reference = the order number, the amount due), nothing else of the order. The owner of an
  * account still sees everything in the account (AccountOrderReader); the confirmation mail carries the details too.
  *
  * The bank block comes from `payment.bank_transfer.*` through BankTransferDetails: the SAME source and wording as the order
- * confirmation email (mail-design.md §6.1.1), omitted while those settings are empty and for a payment that "needs
- * attention" (PENDING with no attempt date: the neutral page makes no payment claim, as the email does).
+ * confirmation email (mail-design.md §6.1.1), omitted while those settings are empty and while nothing is due (AmountDue:
+ * received, cancelled, refunded, failed, or never answered).
  *
- * Query cost: the order, its transaction with the sale lines, its payment, the store settings read once (locale, time zone,
- * currency position, bank block) - fixed, independent of the number of lines.
+ * THE LINES are the order's current ones (OrderCurrentLinesResolver): what an edit replaced is not listed, a returned line
+ * stays with the quantity it was sold with.
+ *
+ * Query cost: the order, its current lines (the resolver's reads), its payments, the store settings read once (locale, time
+ * zone, currency position, bank block) - fixed, independent of the number of lines.
  */
 final class OrderReceivedReader
 {
     public function __construct(
         private readonly OrderRepository $orders,
-        private readonly TransactionRepository $transactions,
+        private readonly OrderCurrentLinesResolver $currentLines,
         private readonly PaymentRepository $payments,
         private readonly PriceDisplayFormatter $prices,
         private readonly StoreTimezone $timezone,
@@ -87,7 +88,7 @@ final class OrderReceivedReader
     /**
      * @return array{
      *   number: string, email: string, first_name: string, placed_at: string,
-     *   lines: list<array{name: string, label: string, quantity: int, total: string}>,
+     *   lines: list<array{name: string, label: string, quantity: int, total: string, unit: ?string}>,
      *   shipping: ?array{name: string, courier: ?string, price: string, free: bool},
      *   subtotal: string, discount: ?array{code: ?string, amount: string}, total: string,
      *   destination: array{kind: string, pickup_kind: ?string, lines: list<string>},
@@ -116,9 +117,10 @@ final class OrderReceivedReader
     private function details(Order $order): array
     {
         $locale = $this->locale->current();
-        $payment = $this->payments->findByOrderId((string) $order->id())[0] ?? null;
-        $needsAttention = $payment !== null && $payment->status() === PaymentStatus::PENDING && $payment->attemptedAt() === null;
-        $method = $payment?->method() ?? '';
+        $payments = $this->payments->findByOrderId((string) $order->id());
+        $current = OrderPayments::current($payments);
+        $due = AmountDue::of($order->status(), $current);
+        $method = OrderPayments::named($payments)?->method() ?? '';
 
         return [
             'number' => (string) $order->id(),
@@ -141,8 +143,8 @@ final class OrderReceivedReader
             'delivery_notice_email' => $order->recipientEmail(),
             'payment' => [
                 'method' => $method,
-                'bank' => $method === 'bank_transfer' && ! $needsAttention ? $this->bank($order) : null,
-                'cash_on_delivery_due' => $method === 'cash_on_delivery' && ! $needsAttention ? $this->money($order->total()) : null,
+                'bank' => $due !== null && $method === 'bank_transfer' ? $this->bank($order, $due) : null,
+                'cash_on_delivery_due' => $due !== null && $method === 'cash_on_delivery' ? $this->money($due) : null,
             ],
         ];
     }
@@ -167,35 +169,33 @@ final class OrderReceivedReader
         return $lines === [] ? null : implode("\n", $lines);
     }
 
-    /** @return list<array{name: string, label: string, quantity: int, total: string}> */
+    /** @return list<array{name: string, label: string, quantity: int, total: string, unit: ?string}> */
     private function lines(Order $order): array
     {
-        $transaction = $this->transactions->findByIdWithSaleLines($order->transactionId());
         $lines = [];
 
-        foreach ($transaction?->saleLines() ?? [] as $line) {
-            if ($line->type() !== SaleLineType::SALE || $line->status() === SaleLineStatus::CANCELLED) {
-                continue;
-            }
-
-            $unit = $line->finalUnitPrice();
+        foreach ($this->currentLines->resolveRows($order) as ['row' => $row]) {
+            $quantity = (int) $row->quantity;
+            $unit = $row->final_unit_price_minor === null ? null : Money::fromMinorUnits((int) $row->final_unit_price_minor, $row->final_unit_price_currency);
 
             $lines[] = [
-                'name' => (string) $line->productName(),
-                'label' => $this->label($line),
-                'quantity' => $line->quantity(),
-                'total' => $this->money($unit === null ? $line->amount() : $unit->multiply($line->quantity())),
+                'name' => (string) $row->product_name,
+                'label' => $this->label($row->sold_attributes),
+                'quantity' => $quantity,
+                'total' => $this->money($unit === null ? Money::fromMinorUnits((int) $row->amount_minor, $row->amount_currency) : $unit->multiply($quantity)),
+                'unit' => $unit === null ? null : $this->money($unit),
             ];
         }
 
         return $lines;
     }
 
-    private function label(SaleLine $line): string
+    /** @param ?string $soldAttributes the line's snapshot as the database holds it (JSON) */
+    private function label(?string $soldAttributes): string
     {
         $values = [];
 
-        foreach ($line->soldAttributes() ?? [] as $attribute) {
+        foreach (json_decode($soldAttributes ?? '[]', true) ?: [] as $attribute) {
             $values[] = $attribute['value'];
         }
 
@@ -233,9 +233,9 @@ final class OrderReceivedReader
     }
 
     /**
-     * SEC-4b.1: the bank block of the limited page, or null. Only a payment still owed by bank transfer: method
-     * bank_transfer, status PENDING, not settled and not voided, and not «needs attention» (PENDING with no attempt date, the full page's own rule),
-     * the order not cancelled; bank() then returns null for empty bank settings, as on the full page.
+     * SEC-4b.1: the bank block of the limited page, or null. Only money still owed by bank transfer: the current payment's
+     * method is bank_transfer and something is due (AmountDue), the order not cancelled; bank() then returns null for empty
+     * bank settings, as on the full page.
      */
     private function limitedBank(Order $order): ?array
     {
@@ -243,20 +243,14 @@ final class OrderReceivedReader
             return null;
         }
 
-        $payment = $this->payments->findByOrderId((string) $order->id())[0] ?? null;
+        $current = OrderPayments::current($this->payments->findByOrderId((string) $order->id()));
+        $due = AmountDue::of($order->status(), $current);
 
-        // Still unpaid = PENDING, not settled (a received transfer is recorded by confirm(), which keeps the status PENDING and sets
-        // confirmedAt: Payment::isSettled() is the one place «money is held» is decided) and not voided.
-        if ($payment === null || $payment->method() !== 'bank_transfer' || $payment->status() !== PaymentStatus::PENDING
-            || $payment->attemptedAt() === null || $payment->isSettled() || $payment->isVoided()) {
-            return null;
-        }
-
-        return $this->bank($order);
+        return $due !== null && $current->method() === 'bank_transfer' ? $this->bank($order, $due) : null;
     }
 
     /** @return array{rows: list<array{0: string, 1: string}>, deadline_days: ?int, instructions: ?string}|null */
-    private function bank(Order $order): ?array
+    private function bank(Order $order, Money $due): ?array
     {
         $bank = BankTransferDetails::fromSettings($this->settings);
 
@@ -275,7 +269,7 @@ final class OrderReceivedReader
         }
 
         $rows[] = [$t('reason'), $t('reason_value', ['number' => (string) $order->id()])];
-        $rows[] = [$t('amount'), $this->money($order->total())];
+        $rows[] = [$t('amount'), $this->money($due)];
 
         return ['rows' => $rows, 'deadline_days' => $bank->deadlineDays, 'instructions' => $bank->instructions];
     }

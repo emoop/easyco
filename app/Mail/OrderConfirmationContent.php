@@ -2,6 +2,9 @@
 
 namespace App\Mail;
 
+use App\Orders\AmountDue;
+use App\Orders\OrderPayments;
+use App\Services\OrderCurrentLinesResolver;
 use App\Services\PriceDisplayFormatter;
 use App\Settings\Contracts\SiteSettingsRepository;
 use App\Settings\CountryNames;
@@ -9,12 +12,7 @@ use App\Settings\StoreTimezone;
 use EasyCo\Order\Contracts\OrderRepository;
 use EasyCo\Order\Enums\OrderDeliveryType;
 use EasyCo\Order\Order;
-use EasyCo\OperationalSales\Contracts\TransactionRepository;
-use EasyCo\OperationalSales\Enums\SaleLineStatus;
-use EasyCo\OperationalSales\Enums\SaleLineType;
-use EasyCo\OperationalSales\SaleLine;
 use EasyCo\Payment\Contracts\PaymentRepository;
-use EasyCo\Payment\Enums\PaymentStatus;
 use EasyCo\Payment\Payment;
 use EasyCo\Pricing\Money;
 use stdClass;
@@ -32,7 +30,7 @@ final class OrderConfirmationContent
 {
     public function __construct(
         private readonly OrderRepository $orders,
-        private readonly TransactionRepository $transactions,
+        private readonly OrderCurrentLinesResolver $currentLines,
         private readonly PaymentRepository $payments,
         private readonly PriceDisplayFormatter $prices,
         private readonly StoreTimezone $timezone,
@@ -52,7 +50,7 @@ final class OrderConfirmationContent
         }
 
         $locale = (string) $logRow->locale;
-        $payment = $this->payments->findByOrderId((string) $order->id())[0] ?? null;
+        $payments = $this->payments->findByOrderId((string) $order->id());
 
         $scalars = [
             'shop_name' => $this->shopName(),
@@ -63,7 +61,7 @@ final class OrderConfirmationContent
             'order_number' => (string) $order->id(),
             'order_date' => $order->placedAt()->setTimezone($this->timezone->zone())->format($locale === 'bg' ? 'd.m.Y H:i' : 'Y-m-d H:i'),
             'order_total' => $this->money($order->total()),
-            'payment_method_label' => $this->paymentLabel($payment, $locale),
+            'payment_method_label' => $this->paymentLabel(OrderPayments::named($payments), $locale),
             'support_email' => $this->supportEmail(),
         ];
 
@@ -73,7 +71,7 @@ final class OrderConfirmationContent
             'order_lines' => MailBlocks::orderLines($lines, $locale, $headCell),
             'order_totals' => $this->totals($order, $locale),
             'delivery_summary' => $this->delivery($order, $locale),
-            'payment_instructions' => $this->paymentBlock($order, $payment, $locale),
+            'payment_instructions' => $this->paymentBlock($order, OrderPayments::current($payments), $locale),
         ];
 
         return $this->renderer->render($this->templates->get(MailTemplates::ORDER_CONFIRMATION), $locale, $scalars, $blocks, $inline);
@@ -126,42 +124,38 @@ final class OrderConfirmationContent
     }
 
     /**
-     * The order's sale lines as the checkout response shows them: the SALE lines that still stand.
+     * The order's current lines (OrderCurrentLinesResolver): what an edit replaced is not listed, a returned line stays.
      *
      * @return list<array{name: string, sku: ?string, attributes: string, quantity: int, unit: ?string, total: string, variation_id: ?string}>
      */
     private function lines(Order $order): array
     {
-        $transaction = $this->transactions->findByIdWithSaleLines($order->transactionId());
         $lines = [];
 
-        foreach ($transaction?->saleLines() ?? [] as $line) {
-            /** @var SaleLine $line */
-            if ($line->type() !== SaleLineType::SALE || $line->status() === SaleLineStatus::CANCELLED) {
-                continue;
-            }
-
-            $unit = $line->finalUnitPrice();
+        foreach ($this->currentLines->resolveRows($order) as ['row' => $row]) {
+            $quantity = (int) $row->quantity;
+            $unit = $row->final_unit_price_minor === null ? null : Money::fromMinorUnits((int) $row->final_unit_price_minor, $row->final_unit_price_currency);
 
             $lines[] = [
-                'variation_id' => $line->priceableId(),
-                'name' => MailHeader::clean((string) $line->productName(), 255),
-                'sku' => $line->sku() === null ? null : MailHeader::clean($line->sku(), 80),
-                'attributes' => $this->attributes($line),
-                'quantity' => $line->quantity(),
+                'variation_id' => $row->priceable_id === null ? null : (string) $row->priceable_id,
+                'name' => MailHeader::clean((string) $row->product_name, 255),
+                'sku' => $row->sku === null ? null : MailHeader::clean($row->sku, 80),
+                'attributes' => $this->attributes($row->sold_attributes),
+                'quantity' => $quantity,
                 'unit' => $unit === null ? null : $this->money($unit),
-                'total' => $this->money($unit === null ? $line->amount() : $unit->multiply($line->quantity())),
+                'total' => $this->money($unit === null ? Money::fromMinorUnits((int) $row->amount_minor, $row->amount_currency) : $unit->multiply($quantity)),
             ];
         }
 
         return $lines;
     }
 
-    private function attributes(SaleLine $line): string
+    /** @param ?string $soldAttributes the line's snapshot as the database holds it (JSON) */
+    private function attributes(?string $soldAttributes): string
     {
         $parts = [];
 
-        foreach ($line->soldAttributes() ?? [] as $attribute) {
+        foreach (json_decode($soldAttributes ?? '[]', true) ?: [] as $attribute) {
             $parts[] = MailHeader::clean($attribute['definitionName'], 60).': '.MailHeader::clean($attribute['value'], 60);
         }
 
@@ -269,17 +263,21 @@ final class OrderConfirmationContent
 
     /**
      * Bank transfer: the instructions block from `payment.bank_transfer.*`, omitted while those settings are empty.
-     * Cash on delivery: the amount to collect. A payment step that needs attention (4c: PENDING, no attempt date)
-     * gets neither — the neutral confirmation makes no payment claim.
+     * Cash on delivery: the amount to collect. With nothing due (AmountDue: received, cancelled, refunded, failed, or
+     * never answered) there is neither — the confirmation then makes no payment claim.
+     *
+     * @param  ?Payment  $payment  OrderPayments::current()
      */
     private function paymentBlock(Order $order, ?Payment $payment, string $locale): string
     {
-        if ($payment === null || ($payment->status() === PaymentStatus::PENDING && $payment->attemptedAt() === null)) {
+        $due = AmountDue::of($order->status(), $payment);
+
+        if ($due === null) {
             return '';
         }
 
         if ($payment->method() === 'cash_on_delivery') {
-            return MailBlocks::paragraphs((string) __('mail.payment.cash_on_delivery_due', ['amount' => $this->money($order->total())], $locale));
+            return MailBlocks::paragraphs((string) __('mail.payment.cash_on_delivery_due', ['amount' => $this->money($due)], $locale));
         }
 
         if ($payment->method() !== 'bank_transfer') {
@@ -302,7 +300,7 @@ final class OrderConfirmationContent
         }
 
         $rows[] = [$t('reason'), $t('reason_value', ['number' => (string) $order->id()])];
-        $rows[] = [$t('amount'), $this->money($order->total())];
+        $rows[] = [$t('amount'), $this->money($due)];
 
         $html = MailBlocks::pairs($rows, $t('heading'));
 

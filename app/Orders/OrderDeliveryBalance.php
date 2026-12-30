@@ -40,13 +40,7 @@ final class OrderDeliveryBalance
     /** @param list<Payment> $payments an order's payments */
     public static function settledPayment(array $payments): ?Payment
     {
-        foreach ($payments as $payment) {
-            if ($payment->isSettled() && ! $payment->isVoided()) {
-                return $payment;
-            }
-        }
-
-        return null;
+        return OrderPayments::settled($payments);
     }
 
     /**

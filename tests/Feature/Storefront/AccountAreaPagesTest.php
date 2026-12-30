@@ -407,7 +407,9 @@ class AccountAreaPagesTest extends TestCase
         $this->assertSame($detail, $detailMany);
         // SEC-4a.1: + ONE indexed read, the band of guest orders placed with the account's email (GuestOrderAttacher::pendingFor())
         $this->assertSame(1, $dashboard, 'the dashboard reads nothing but the signed-in account and its guest-order band (the menu is cached)');
-        $this->assertSame(4, $one, 'the list, its count and its pages, + the guest-order band (SEC-4a.1, one read)');
+        // 4 -> 7 (PAY-1): items_count is of the CURRENT lines (OrderCurrentLinesResolver: edits, lines, returned, edited away - four reads for
+        // the whole page) instead of one grouped sum over the placement transactions.
+        $this->assertSame(7, $one, 'the list, its count, the current lines of the page (4 reads), + the guest-order band (SEC-4a.1, one read)');
         $this->assertSame(7, $detail);
     }
 }

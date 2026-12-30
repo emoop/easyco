@@ -435,9 +435,11 @@ class StorefrontOrderReceivedTest extends TestCase
         $this->flushSession();
         $five = $count($this->placeOrder(5)->json('confirmation_url'));
 
-        fwrite(STDERR, "\n[query-count] storefront order-received page: 1 line = {$one} queries, 5 lines = {$five} queries (pinned ceiling 9)\n");
+        fwrite(STDERR, "\n[query-count] storefront order-received page: 1 line = {$one} queries, 5 lines = {$five} queries (pinned ceiling 10)\n");
 
         $this->assertSame($one, $five, 'the page query count must not grow with the number of lines');
-        $this->assertLessThanOrEqual(9, $five, 'the old 7 plus the ONE content-pages query of the footer (P1) plus ONE appearance read (D1, cold cache)');
+        // 9 -> 10 (PAY-1): the lines are the order's CURRENT ones (OrderCurrentLinesResolver), which also reads its edits and each line's
+        // returned and edited-away units.
+        $this->assertLessThanOrEqual(10, $five, 'the old 7 plus the ONE content-pages query of the footer (P1) plus ONE appearance read (D1, cold cache) plus ONE for the current-lines resolution (PAY-1)');
     }
 }

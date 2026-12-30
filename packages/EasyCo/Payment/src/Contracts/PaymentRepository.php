@@ -16,6 +16,9 @@ interface PaymentRepository
      * this can return more than one row per orderId. Useful for a
      * future Checkout/support tooling to see the full attempt history.
      *
+     * Ordered by id, oldest first. Which of them is «the order's payment» is the
+     * app's question (App\Orders\OrderPayments), never a position in this list.
+     *
      * @return Payment[]
      */
     public function findByOrderId(string $orderId): array;

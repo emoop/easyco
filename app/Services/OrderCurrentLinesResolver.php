@@ -43,13 +43,15 @@ use InvalidArgumentException;
  *   §4.4's formula exactly. It refuses what an edit cannot honestly work
  *   from (a partly-remaining line, a legacy line with no §3.13 snapshot).
  *
- * COST: a constant number of queries per order regardless of how many lines
- * it has — the EDITED-event read, one read of the lines, one grouped sum of
- * returned units, one grouped sum of edited-away units — plus, for
- * resolve() only, one transaction load per transaction that still holds a
- * current line (the placement one plus one per edit that left lines behind).
- * It resolves ONE order at a time; there is deliberately no many-orders form,
- * because no page needs one (the admin View page shows a single order).
+ * COST: a constant number of queries regardless of how many lines or orders —
+ * the EDITED-event read, one read of the lines, one grouped sum of returned
+ * units, one grouped sum of edited-away units (resolveRowsForOrders(), which
+ * resolveRows() uses for one order) — plus, for resolve() only, one
+ * transaction load per transaction that still holds a current line (the
+ * placement one plus one per edit that left lines behind).
+ *
+ * The customer's own reads (order-received page, account, confirmation mail,
+ * personal-data export) list resolveRows()' set too.
  */
 final class OrderCurrentLinesResolver
 {
@@ -66,10 +68,42 @@ final class OrderCurrentLinesResolver
      */
     public function resolveRows(Order $order): array
     {
-        $transactionIds = $this->transactionIds($order);
+        return $this->resolveRowsForOrders([(string) $order->id() => $order->transactionId()])[$order->id()];
+    }
+
+    /**
+     * resolveRows() for many orders at once (a page of an account's orders, a chunk of an export): the same rule, in the same
+     * number of queries for one order as for a hundred.
+     *
+     * @param  array<int|string, int|string>  $transactionIdByOrderId  each order's id => its placement transaction id
+     * @return array<int|string, array<int, array{row: object, returned: int, editedAway: int}>> keyed by order id, [] for an order with no line
+     */
+    public function resolveRowsForOrders(array $transactionIdByOrderId): array
+    {
+        if ($transactionIdByOrderId === []) {
+            return [];
+        }
+
+        $orderByTransaction = [];
+
+        foreach ($transactionIdByOrderId as $orderId => $transactionId) {
+            $orderByTransaction[(string) $transactionId] = $orderId;
+        }
+
+        // The placement transaction, plus each earlier edit's own.
+        $edits = DB::table('order_events')
+            ->whereIn('order_id', array_map('strval', array_keys($transactionIdByOrderId)))
+            ->where('type', OrderEventType::EDITED->value)
+            ->whereNotNull('transaction_id')
+            ->orderBy('id')
+            ->get(['order_id', 'transaction_id']);
+
+        foreach ($edits as $edit) {
+            $orderByTransaction[(string) $edit->transaction_id] = $edit->order_id;
+        }
 
         $rows = DB::table('operational_sales_sale_lines')
-            ->whereIn('transaction_id', $transactionIds)
+            ->whereIn('transaction_id', array_map('strval', array_keys($orderByTransaction)))
             ->where('type', SaleLineType::SALE->value)
             ->where('status', SaleLineStatus::COMPLETED->value)
             // A raw DB::table() read, so SaleLineModel's SoftDeletes scope
@@ -84,7 +118,7 @@ final class OrderCurrentLinesResolver
         $returned = $this->saleLines->sumQuantityReturnedForOriginatingLines($ids);
         $editedAway = $this->saleLines->sumQuantityEditedAwayForOriginatingLines($ids);
 
-        $lines = [];
+        $lines = array_fill_keys(array_keys($transactionIdByOrderId), []);
 
         foreach ($rows as $row) {
             $id = (string) $row->id;
@@ -96,7 +130,7 @@ final class OrderCurrentLinesResolver
                 continue;
             }
 
-            $lines[] = ['row' => $row, 'returned' => $returned[$id] ?? 0, 'editedAway' => $away];
+            $lines[$orderByTransaction[(string) $row->transaction_id]][] = ['row' => $row, 'returned' => $returned[$id] ?? 0, 'editedAway' => $away];
         }
 
         return $lines;
@@ -222,28 +256,5 @@ final class OrderCurrentLinesResolver
         }
 
         return $linesById;
-    }
-
-    /**
-     * The placement transaction, then each earlier edit's own, oldest first.
-     *
-     * @return array<int, string>
-     */
-    private function transactionIds(Order $order): array
-    {
-        $ids = [$order->transactionId()];
-
-        $editIds = DB::table('order_events')
-            ->where('order_id', $order->id())
-            ->where('type', OrderEventType::EDITED->value)
-            ->whereNotNull('transaction_id')
-            ->orderBy('id')
-            ->pluck('transaction_id');
-
-        foreach ($editIds as $id) {
-            $ids[] = (string) $id;
-        }
-
-        return $ids;
     }
 }

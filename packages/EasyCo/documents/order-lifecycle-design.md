@@ -1210,6 +1210,14 @@ actually writes:
   `voided_at` is NULL* — the row the order's obligations currently live on. A
   refund targets the settled row; a void and the reissued row target the current
   one.
+
+  > **Note, 2026-12-30 (PAY-1).** The ordering above is replaced. The current
+  > payment is the settled, not voided row if there is one, else the not voided
+  > row with the highest id; `attempted_at` takes no part (a row never answered
+  > has none, and an older failed row then outranked it). One door:
+  > `App\Orders\OrderPayments`, with one SQL twin in `OrderAdminReader`. What the
+  > customer is shown as owed is `App\Orders\AmountDue`.
+
 - **How "voided" is represented: a nullable `voided_at` on `payments`, not a
   fourth `PaymentStatus`.** Two reasons, and the second is the decisive one.
   First, a void has the exact shape `confirmed_at` has — a fact a *merchant*
@@ -1946,6 +1954,13 @@ reopening of that argument rather than an edit.
    queries. A fourth `PaymentStatus` was considered and refused on the argument
    `PaymentStatus`'s own docblock already makes; a voided row stays visible in the
    payment trail, and a reissued row always sets `attempted_at` (item 5).
+
+   > **Note, 2026-12-30 (PAY-1).** The ordering above is replaced. The current
+   > payment is the settled, not voided row if there is one, else the not voided
+   > row with the highest id; `attempted_at` takes no part (a row never answered
+   > has none, and an older failed row then outranked it). One door:
+   > `App\Orders\OrderPayments`, with one SQL twin in `OrderAdminReader`. What the
+   > customer is shown as owed is `App\Orders\AmountDue`.
 20. **A promotion redemption is released only by a cancellation, and both redemption
    counts exclude released rows** (§7.4, R11) — never by a return, never by a refund.
    `hasAnyForAccount()` counts every status except `cancelled`: a cancelled order was

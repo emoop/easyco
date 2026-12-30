@@ -2,13 +2,13 @@
 
 namespace App\Services;
 
+use App\Orders\OrderPayments;
 use App\Services\Exceptions\MoneyOnlyRefundRefusedException;
 use App\Services\Exceptions\NonOfflineRefundAdapterException;
 use App\Services\Exceptions\PendingPaymentRefundRuleException;
 use DateTimeImmutable;
 use EasyCo\Payment\Contracts\PaymentRefundRepository;
 use EasyCo\Payment\Contracts\PaymentRepository;
-use EasyCo\Payment\Enums\PaymentStatus;
 use EasyCo\Payment\Payment;
 use EasyCo\Payment\PaymentContext;
 use EasyCo\Payment\Enums\RefundChannel;
@@ -158,13 +158,7 @@ final class OrderRefunder
      */
     public static function pendingEligibleOf(array $payments): array
     {
-        return array_values(array_filter(
-            $payments,
-            static fn (Payment $payment): bool => $payment->status() === PaymentStatus::PENDING
-                && $payment->attemptedAt() !== null
-                && $payment->confirmedAt() === null
-                && ! $payment->isVoided(),
-        ));
+        return OrderPayments::open($payments);
     }
 
     /**

@@ -6,15 +6,11 @@ use App\Couriers\TrackingLinks;
 use App\Settings\StoreLocale;
 use App\Storefront\Orders\OrderReceivedReader;
 use EasyCo\Account\Persistence\Eloquent\AccountModel;
-use EasyCo\OperationalSales\Contracts\TransactionRepository;
-use EasyCo\OperationalSales\Enums\SaleLineStatus;
-use EasyCo\OperationalSales\Enums\SaleLineType;
 use EasyCo\Order\Persistence\Eloquent\OrderModel;
 use EasyCo\Pricing\Money;
-use Illuminate\Support\Facades\DB;
 
 /**
- * ACC-2: what a customer sees of HER OWN orders. The list is read from `orders` (one page query + one count + one grouped query for the item counts: constant in
+ * ACC-2: what a customer sees of HER OWN orders. The list is read from `orders` (one page query + one count + the current lines of the whole page, read at once: constant in
  * the number of orders). The detail is built on the SAME reader as the order-received page and the confirmation mail (OrderReceivedReader: lines, totals,
  * discount, shipping, destination, payment instructions, the customer's note), plus the few facts that page does not carry (status, unit prices, the tracking number).
  *
@@ -27,7 +23,7 @@ final class AccountOrderReader
 
     public function __construct(
         private readonly OrderReceivedReader $received,
-        private readonly TransactionRepository $transactions,
+        private readonly OrderCurrentLinesResolver $currentLines,
         private readonly PriceDisplayFormatter $prices,
         private readonly StoreLocale $locale,
         private readonly TrackingLinks $trackingLinks,
@@ -43,14 +39,7 @@ final class AccountOrderReader
             ->orderByDesc('id')
             ->paginate(self::PER_PAGE, ['id', 'status', 'placed_at', 'currency', 'total_minor', 'transaction_id'], 'page', max(1, $page));
 
-        $counts = $paginator->isEmpty() ? collect() : DB::table('operational_sales_sale_lines')
-            ->whereIn('transaction_id', $paginator->getCollection()->pluck('transaction_id'))
-            ->where('type', SaleLineType::SALE->value)
-            ->where('status', '!=', SaleLineStatus::CANCELLED->value)
-            ->whereNull('deleted_at')
-            ->groupBy('transaction_id')
-            ->selectRaw('transaction_id, SUM(quantity) AS items')
-            ->pluck('items', 'transaction_id');
+        $lines = $this->currentLines->resolveRowsForOrders($paginator->getCollection()->pluck('transaction_id', 'id')->all());
 
         $data = $paginator->getCollection()->map(fn (OrderModel $order): array => [
             'number' => (string) $order->id,
@@ -60,7 +49,7 @@ final class AccountOrderReader
             'total' => $this->money((int) $order->total_minor, (string) $order->currency),
             'total_minor' => (int) $order->total_minor,
             'currency' => (string) $order->currency,
-            'items_count' => (int) ($counts[$order->transaction_id] ?? 0),
+            'items_count' => array_sum(array_map(static fn (array $entry): int => (int) $entry['row']->quantity, $lines[$order->id])),
         ])->values()->all();
 
         return ['data' => $data, 'meta' => [
@@ -81,7 +70,7 @@ final class AccountOrderReader
         $row = OrderModel::query()
             ->where('account_id', $account->getKey())
             ->whereKey($number)
-            ->first(['id', 'status', 'placed_at', 'currency', 'total_minor', 'transaction_id', 'tracking_number', 'shipping_courier', 'carrier_code']);
+            ->first(['id', 'status', 'placed_at', 'currency', 'total_minor', 'tracking_number', 'shipping_courier', 'carrier_code']);
 
         $shown = $row === null ? null : $this->received->find($number);
 
@@ -89,15 +78,14 @@ final class AccountOrderReader
             return null;
         }
 
-        $units = $this->unitPrices((int) $row->transaction_id);
         $lines = [];
 
-        foreach ($shown['lines'] as $i => $line) {
+        foreach ($shown['lines'] as $line) {
             $lines[] = [
                 'name' => $line['name'],
                 'attributes' => $line['label'],
                 'quantity' => $line['quantity'],
-                'unit_price' => $units[$i] ?? null,
+                'unit_price' => $line['unit'],
                 'line_total' => $line['total'],
             ];
         }
@@ -154,22 +142,5 @@ final class AccountOrderReader
         $label = (string) __($key, [], $this->locale->current());
 
         return $label === $key ? $status : $label;
-    }
-
-    /** the formatted unit price of each counted sale line, in the order OrderReceivedReader lists them (same filter) @return list<?string> */
-    private function unitPrices(int $transactionId): array
-    {
-        $prices = [];
-
-        foreach ($this->transactions->findByIdWithSaleLines((string) $transactionId)?->saleLines() ?? [] as $line) {
-            if ($line->type() !== SaleLineType::SALE || $line->status() === SaleLineStatus::CANCELLED) {
-                continue;
-            }
-
-            $unit = $line->finalUnitPrice();
-            $prices[] = $unit === null ? null : $this->prices->format($unit->decimalValue(), $unit->currency());
-        }
-
-        return $prices;
     }
 }
