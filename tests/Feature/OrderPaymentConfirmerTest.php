@@ -20,6 +20,7 @@ use EasyCo\Order\Order;
 use EasyCo\Payment\Contracts\PaymentRepository;
 use EasyCo\Payment\Enums\PaymentStatus;
 use EasyCo\Payment\Payment;
+use EasyCo\Payment\Tests\CapturedPayment;
 use EasyCo\Pricing\Money;
 use EasyCo\Staff\Contracts\PasswordHasher;
 use EasyCo\Staff\Contracts\RoleRepository;
@@ -185,6 +186,7 @@ class OrderPaymentConfirmerTest extends TestCase
         $event = $this->eventRow($orderId);
 
         $this->assertSame(OrderEventType::PAYMENT_CONFIRMED->value, $event->type);
+        $this->assertSame((string) $payment->id(), (string) $event->payment_id, 'PAY-3: the event says which payment');
         $this->assertNull($event->from_status);
         $this->assertNull($event->to_status);
         $this->assertNull($event->reason);
@@ -236,7 +238,7 @@ class OrderPaymentConfirmerTest extends TestCase
         $orderId = $this->orderId();
 
         $captured = Payment::create($orderId, 'card_stripe', Money::fromMinorUnits(1000, 'EUR'), PaymentStatus::PENDING);
-        $captured->recordAttemptResult(PaymentStatus::CAPTURED, 'ch_1', null, new DateTimeImmutable('2026-09-28 10:00:00'));
+        CapturedPayment::capture($captured, 'ch_1', new DateTimeImmutable('2026-09-28 10:00:00'));
         app(PaymentRepository::class)->save($captured);
 
         $pending = $this->savedAnsweredPending($orderId, '2026-09-28 11:00:00');
@@ -336,7 +338,7 @@ class OrderPaymentConfirmerTest extends TestCase
         $orderId = $this->orderId();
 
         $captured = Payment::create($orderId, 'cash_on_delivery', Money::fromMinorUnits(1000, 'EUR'), PaymentStatus::PENDING);
-        $captured->recordAttemptResult(PaymentStatus::CAPTURED, 'ch_1', null, new DateTimeImmutable('2026-09-28 10:00:00'));
+        CapturedPayment::capture($captured, 'ch_1', new DateTimeImmutable('2026-09-28 10:00:00'));
         app(PaymentRepository::class)->save($captured);
 
         try {

@@ -156,6 +156,7 @@ class PaymentMismatchAcceptanceTest extends TestCase
         $this->assertSame('customer paid 90, agreed by phone', $events[1]->reason);
         $this->assertSame((string) $order['payment']->id(), (string) $events[1]->payment_id);
         $this->assertNull($events[1]->payment_receipt_id);
+        $this->assertSame((string) $order['payment']->id(), (string) $events[2]->payment_id, 'PAY-3: the event says which payment');
         $this->assertSame('k-accept', $events[1]->operation_key);
         $this->assertNotNull($events[1]->operation_payload_hash);
         $this->assertSame((string) $staff->id, (string) $events[1]->staff_id);

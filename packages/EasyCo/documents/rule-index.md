@@ -78,6 +78,8 @@ Names are short class names; where two classes share a name the full name is wri
 | Which of an order's payment rows is the current, settled, newest or open one | `OrderPayments::current`, `OrderPayments::settled`, `OrderPayments::newest`, `OrderPayments::named`, `OrderPayments::open` | `OrderPaymentsDoorTest` |
 | What the customer is shown as still to pay | `AmountDue::of` | `OrderPaymentsDoorTest` |
 | How a payment method's money arrives (on delivery, a recorded bank transfer, only its provider) | `PaymentMethodRules::collectedOnDelivery`, `PaymentMethodRules::recordsBankReceipts`, `PaymentMethodRules::settledByProviderOnly` | `PaymentMethodRulesDoorTest`, `PaymentMethodLiteralTest` |
+| Record that a provider holds the money of an online payment | `ProviderPaymentRecorder::record` | `ProviderPaymentDoorTest` |
+| When was a payment paid | `Payment::settledAt` | `PaymentCaptureTest` |
 
 ## Text & encoding
 

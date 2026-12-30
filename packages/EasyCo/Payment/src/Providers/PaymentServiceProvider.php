@@ -7,9 +7,11 @@ use EasyCo\Payment\Adapters\CashOnDeliveryPaymentMethodAdapter;
 use EasyCo\Payment\Contracts\PaymentReceiptRepository;
 use EasyCo\Payment\Contracts\PaymentRefundRepository;
 use EasyCo\Payment\Contracts\PaymentRepository;
+use EasyCo\Payment\Contracts\PaymentSessionRepository;
 use EasyCo\Payment\Persistence\Eloquent\EloquentPaymentReceiptRepository;
 use EasyCo\Payment\Persistence\Eloquent\EloquentPaymentRefundRepository;
 use EasyCo\Payment\Persistence\Eloquent\EloquentPaymentRepository;
+use EasyCo\Payment\Persistence\Eloquent\EloquentPaymentSessionRepository;
 use EasyCo\Payment\Registry\PaymentFlow;
 use EasyCo\Payment\Registry\PaymentMethodDescriptor;
 use EasyCo\Payment\Registry\PaymentMethodRegistry;
@@ -23,6 +25,7 @@ class PaymentServiceProvider extends ServiceProvider
         $this->app->bind(PaymentRepository::class, EloquentPaymentRepository::class);
         $this->app->bind(PaymentRefundRepository::class, EloquentPaymentRefundRepository::class);
         $this->app->bind(PaymentReceiptRepository::class, EloquentPaymentReceiptRepository::class);
+        $this->app->bind(PaymentSessionRepository::class, EloquentPaymentSessionRepository::class);
 
         /**
          * Named bindings, not the PaymentMethodAdapter interface itself

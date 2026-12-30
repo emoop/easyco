@@ -402,6 +402,7 @@ discount the limits refuse.
 |---|---|---|---|---|---|
 | `order.placed` | Action | `(Order $order): void` | `CheckoutOrchestrator.php:197` | After commit | Built, zero listeners |
 | `order.payment_confirmed` | Action | `(Payment $payment): void` | `OrderPaymentConfirmer.php:181` | After commit | Built, zero listeners |
+| `order.payment_captured` | Action | `(Payment $payment, HookEventContext $context): void` | `ProviderPaymentRecorder::record()` (PAY-3) | After commit; never on a repeat or for unmatched money | Built, zero listeners |
 | `order.status_changed` | Action | `(Order $order, OrderStatus $from, OrderStatus $to): void` | `OrderStatusChanger`, every public transition method | After commit | Designed, lifecycle stage 8 |
 | `order.cancelled` | Action | `(Order $order, ?string $reason): void` | `OrderStatusChanger::cancel()` | After commit | Designed, lifecycle stage 8 |
 | `order.returned` | Action | `(Order $order, array $returnedLines): void` | `OrderStatusChanger::cancel()`/`recordReturn()` | After commit | Designed, lifecycle stage 8 |

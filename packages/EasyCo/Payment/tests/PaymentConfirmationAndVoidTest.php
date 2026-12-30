@@ -89,7 +89,7 @@ final class PaymentConfirmationAndVoidTest extends TestCase
     public function test_confirm_refuses_a_captured_payment(): void
     {
         $payment = Payment::create('order-1', 'card_stripe', $this->amount(), PaymentStatus::PENDING);
-        $payment->recordAttemptResult(PaymentStatus::CAPTURED, 'ch_1', null, new DateTimeImmutable('2026-09-28 10:00:00'));
+        CapturedPayment::capture($payment, 'ch_1', new DateTimeImmutable('2026-09-28 10:00:00'));
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('already settled by the adapter');
@@ -161,7 +161,7 @@ final class PaymentConfirmationAndVoidTest extends TestCase
     public function test_void_refuses_a_captured_payment(): void
     {
         $payment = Payment::create('order-1', 'card_stripe', $this->amount(), PaymentStatus::PENDING);
-        $payment->recordAttemptResult(PaymentStatus::CAPTURED, 'ch_1', null, new DateTimeImmutable('2026-09-28 10:00:00'));
+        CapturedPayment::capture($payment, 'ch_1', new DateTimeImmutable('2026-09-28 10:00:00'));
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('is settled');

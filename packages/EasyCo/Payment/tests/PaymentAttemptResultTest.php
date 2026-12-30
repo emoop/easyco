@@ -17,13 +17,14 @@ final class PaymentAttemptResultTest extends TestCase
         $this->assertNull($result->failureReason());
     }
 
-    public function test_captured_produces_a_captured_status_with_the_given_provider_reference(): void
+    public function test_an_adapter_can_only_answer_pending_or_failed(): void
     {
-        $result = PaymentAttemptResult::captured('ch_123');
+        $factories = array_filter(
+            (new \ReflectionClass(PaymentAttemptResult::class))->getMethods(\ReflectionMethod::IS_STATIC),
+            static fn (\ReflectionMethod $method): bool => $method->isPublic(),
+        );
 
-        $this->assertSame(PaymentStatus::CAPTURED, $result->status());
-        $this->assertSame('ch_123', $result->providerReference());
-        $this->assertNull($result->failureReason());
+        $this->assertSame(['pending', 'failed'], array_values(array_map(static fn (\ReflectionMethod $method): string => $method->getName(), $factories)));
     }
 
     public function test_failed_with_a_reason_produces_a_failed_status_with_that_reason(): void

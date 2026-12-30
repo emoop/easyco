@@ -28,6 +28,7 @@ class OrderPaymentsDoorTest extends TestCase
         'app/Services/OrderRefunder.php' => 'OrderPayments::open() and its own settled lookup over all rows',
         'app/Services/OrderRefundsReader.php' => 'sums what was settled over all rows',
         'app/Services/OrderStatusChanger.php' => 'receipt reconciliation and the shipping rule over all rows; delivery uses OrderPayments::open()',
+        'app/Services/ProviderPaymentRecorder.php' => "the payment a session was opened for, by its id; whether ANY row is settled",
         'app/Services/RefundFormReader.php' => "the refunder's own filters",
         'app/Shipments/ShipmentRequestAssembler.php' => 'what a waybill collects: its own refusals (more or fewer than one open row is refused, never chosen)',
         'app/Storefront/Orders/OrderReceivedReader.php' => 'OrderPayments and AmountDue',

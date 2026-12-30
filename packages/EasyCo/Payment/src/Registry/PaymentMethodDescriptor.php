@@ -19,6 +19,9 @@ final class PaymentMethodDescriptor
     /** @var Closure(string): string */
     private readonly Closure $label;
 
+    /** How the money arrives (PAY-2). */
+    public readonly PaymentSettlement $settlement;
+
     /**
      * @param  Closure(string): string  $label
      * @param  (Closure(string): ?string)|null  $description  one line under the label
@@ -27,9 +30,6 @@ final class PaymentMethodDescriptor
      * @param  bool  $blockable  an order paid this way can be STOPPED by a block on the customer's IP, phone or email (cod-protection-design.md section 4): true for cash on delivery, false for a method captured up front (bank transfer, a card). An extension decides for its own method; the default is NOT blockable.
      * @param  ?PaymentSettlement  $settlement  required for an OFFLINE flow; PROVIDER (the default) for the others
      */
-    /** How the money arrives (PAY-2). */
-    public readonly PaymentSettlement $settlement;
-
     public function __construct(
         public readonly string $code,
         Closure $label,

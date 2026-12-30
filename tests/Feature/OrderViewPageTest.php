@@ -23,6 +23,7 @@ use EasyCo\Order\Order;
 use EasyCo\Payment\Contracts\PaymentRepository;
 use EasyCo\Payment\Enums\PaymentStatus;
 use EasyCo\Payment\Payment;
+use EasyCo\Payment\Tests\CapturedPayment;
 use EasyCo\Pricing\Contracts\PriceListItemRepository;
 use EasyCo\Pricing\Contracts\PriceListRepository;
 use EasyCo\Pricing\Enums\PriceListItemTargetType;
@@ -506,7 +507,7 @@ class OrderViewPageTest extends TestCase
      * not exist is not rendered), rather than shown empty or with a dash that
      * would read as "there is a record here".
      */
-    public function test_an_adapter_captured_payment_reads_as_settled_with_no_received_instant_invented(): void
+    public function test_a_captured_payment_reads_as_settled_with_the_moment_the_provider_got_the_money(): void
     {
         $this->actingAsStaffRole('Administrator');
         $order = $this->placeOrder();
@@ -520,7 +521,7 @@ class OrderViewPageTest extends TestCase
         // latest payment and this test would assert nothing about the adapter
         // half at all.
         $captured = Payment::create($order->id(), 'bank_transfer', $order->total(), PaymentStatus::PENDING);
-        $captured->recordAttemptResult(PaymentStatus::CAPTURED, 'ref-captured-001', null, new DateTimeImmutable('+1 hour'));
+        CapturedPayment::capture($captured, 'ref-captured-001', new DateTimeImmutable('+1 hour'));
         app(PaymentRepository::class)->save($captured);
 
         $this->assertSame(2, DB::table('payments')->where('order_id', $order->id())->count(), 'the retry is a second row');
@@ -542,11 +543,9 @@ class OrderViewPageTest extends TestCase
         $this->assertStringContainsString(__('orders.payment_settled_yes'), $paymentHtml, 'the adapter settled it: the money is held');
         $this->assertStringNotContainsString(__('orders.fields.payment_method_status'), $paymentHtml, 'ORD-UI-2: a bank transfer has no gateway');
         $this->assertStringContainsString('ref-captured-001', $paymentHtml);
-        $this->assertStringNotContainsString(
-            __('orders.fields.payment_confirmed_at'),
-            $paymentHtml,
-            'nothing is recorded on this row, so no entry claims a record exists'
-        );
+        // PAY-3: Payment::settledAt() - when it was paid, whoever recorded it
+        $this->assertStringContainsString(__('orders.fields.payment_confirmed_at'), $paymentHtml);
+        $this->assertStringContainsString((string) \App\Filament\Support\OrderPageDate::dateTime($captured->settledAt()), $paymentHtml);
     }
 
     /**

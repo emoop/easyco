@@ -22,6 +22,7 @@ use EasyCo\Order\Persistence\Eloquent\OrderModel;
 use EasyCo\Payment\Contracts\PaymentRepository;
 use EasyCo\Payment\Enums\PaymentStatus;
 use EasyCo\Payment\Payment;
+use EasyCo\Payment\Tests\CapturedPayment;
 use EasyCo\Pricing\Contracts\PriceListItemRepository;
 use EasyCo\Pricing\Contracts\PriceListRepository;
 use EasyCo\Pricing\Enums\PriceListItemTargetType;
@@ -415,7 +416,7 @@ class OrderResourceTest extends TestCase
         // A LATER attempt with a different method — a real, NEW Payment row,
         // per payment-domain-design.md §1's "a retry is a NEW row" rule.
         $latest = Payment::create($order->id(), 'bank_transfer', $order->total(), PaymentStatus::PENDING);
-        $latest->recordAttemptResult(PaymentStatus::CAPTURED, 'ref-latest', null, new DateTimeImmutable('+1 hour'));
+        CapturedPayment::capture($latest, 'ref-latest', new DateTimeImmutable('+1 hour'));
         app(PaymentRepository::class)->save($latest);
 
         $orderRecord = OrderModel::find($order->id());
@@ -449,7 +450,7 @@ class OrderResourceTest extends TestCase
         // A LATER attempt with a different method — a real, NEW Payment row,
         // per payment-domain-design.md §1's "a retry is a NEW row" rule.
         $latest = Payment::create($bank->id(), 'bank_transfer', $bank->total(), PaymentStatus::PENDING);
-        $latest->recordAttemptResult(PaymentStatus::CAPTURED, 'ref-bank', null, new DateTimeImmutable('+1 hour'));
+        CapturedPayment::capture($latest, 'ref-bank', new DateTimeImmutable('+1 hour'));
         app(PaymentRepository::class)->save($latest);
 
         $cashRecord = OrderModel::find($cash->id());

@@ -15,6 +15,7 @@ use EasyCo\Payment\Contracts\PaymentReceiptRepository;
 use EasyCo\Payment\Contracts\PaymentRepository;
 use EasyCo\Payment\Enums\PaymentStatus;
 use EasyCo\Payment\Payment;
+use EasyCo\Payment\Tests\CapturedPayment;
 use EasyCo\Payment\PaymentReceipt;
 use EasyCo\Pricing\Money;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -120,6 +121,7 @@ class PaymentReceiptRecorderTest extends TestCase
 
         $events = $this->eventsOf($order['orderId']);
         $this->assertSame(['payment_receipt_recorded', 'payment_confirmed'], array_map(fn ($e) => $e->type, $events));
+        $this->assertSame((string) $order['payment']->id(), (string) $events[1]->payment_id, 'PAY-3: the event says which payment');
         $this->assertSame('BG-REF-1', $events[0]->reason, 'reason = the bank reference');
         $this->assertSame('k-exact', $events[0]->operation_key);
         $this->assertSame((string) $order['payment']->id(), (string) $events[0]->payment_id);
@@ -614,7 +616,7 @@ class PaymentReceiptRecorderTest extends TestCase
         $order = $this->bankOrder();
         // Another payment of the same order already holds the money: the confirmer's courtesy check refuses the settlement.
         $other = Payment::create($order['orderId'], 'bank_transfer', $this->eur(10000), PaymentStatus::PENDING);
-        $other->recordAttemptResult(PaymentStatus::CAPTURED, 'ref', null, new DateTimeImmutable('2026-09-28 09:00:00'));
+        CapturedPayment::capture($other, 'ref', new DateTimeImmutable('2026-09-28 09:00:00'));
         app(PaymentRepository::class)->save($other);
 
         try {

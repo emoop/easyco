@@ -149,7 +149,7 @@ final class PaymentSettledAmountTest extends TestCase
         $this->assertTrue($payment->settledAmount()->equals($this->money(9000)), 'the first acceptance stands');
 
         $captured = Payment::create('order-2', 'card', $this->money(10000), PaymentStatus::PENDING);
-        $captured->recordAttemptResult(PaymentStatus::CAPTURED, 'ref', null, new DateTimeImmutable('2026-10-01'));
+        CapturedPayment::capture($captured, 'ref', new DateTimeImmutable('2026-10-01'));
         $this->expectException(LogicException::class);
         $captured->confirm($this->at(), $this->money(9000), 'reason');
     }

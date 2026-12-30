@@ -20,6 +20,7 @@ use EasyCo\Payment\Contracts\PaymentRepository;
 use EasyCo\Payment\Enums\PaymentStatus;
 use EasyCo\Payment\Enums\RefundChannel;
 use EasyCo\Payment\Payment;
+use EasyCo\Payment\Tests\CapturedPayment;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
@@ -63,7 +64,8 @@ class PaymentMethodRulesFlowTest extends TestCase
     {
         $order = $this->refundableOrder([['quantity' => 2, 'unit' => 1000]], status: $status, method: $method, settle: false);
         $payment = Payment::create($order['orderId'], $method, $this->eur(2000), PaymentStatus::PENDING);
-        $payment->recordAttemptResult($captured ? PaymentStatus::CAPTURED : PaymentStatus::PENDING, $captured ? 'ref-1' : null, null, new DateTimeImmutable('2026-09-28 09:00:00'));
+        $at = new DateTimeImmutable('2026-09-28 09:00:00');
+        $captured ? CapturedPayment::capture($payment, 'ref-'.$order['orderId'], $at) : $payment->recordAttemptResult(PaymentStatus::PENDING, null, null, $at);
         app(PaymentRepository::class)->save($payment);
         $order['payment'] = $payment;
 

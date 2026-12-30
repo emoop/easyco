@@ -34,11 +34,14 @@ class PaymentModel extends Model
         'voided_at',
         'settled_amount_minor',
         'settlement_reason',
+        'captured_at',
+        'provider_mode',
     ];
 
     protected $casts = [
         'attempted_at' => 'immutable_datetime',
         'confirmed_at' => 'immutable_datetime',
         'voided_at' => 'immutable_datetime',
+        'captured_at' => 'immutable_datetime',
     ];
 }

@@ -523,8 +523,9 @@ class AccountAddressBookTest extends TestCase
 
         $this->assertSame([4, 2, 1], [count($new['address']), count($reused['address']), count($cap['address'])], 'queries on `addresses`: new, reused, at the cap');
         // SEC-2: +2 on each (61/57/56 before): the ONE grouped «can these lines be bought now» read of CartPricing runs twice per checkout, in the quote and inside the placement transaction
-        $this->assertSame(63, $new['total'], 'logged-in typed checkout, NEW first address: 63 total (measured; the guest pin, 65, is a different scenario and stays in CheckoutHardeningTest)');
-        $this->assertSame(59, $reused['total'], 'REUSED address: 59 total (select + touch)');
-        $this->assertSame(58, $cap['total'], 'AT THE CAP: 58 total (the select only, no write)');
+        // PAY-3: +2 on each (63/59/58 before): the order lock and the fresh read of the payment, before the adapter's answer is saved
+        $this->assertSame(65, $new['total'], 'logged-in typed checkout, NEW first address: 65 total (measured; the guest pin, 67, is a different scenario and stays in CheckoutHardeningTest)');
+        $this->assertSame(61, $reused['total'], 'REUSED address: 61 total (select + touch)');
+        $this->assertSame(60, $cap['total'], 'AT THE CAP: 60 total (the select only, no write)');
     }
 }

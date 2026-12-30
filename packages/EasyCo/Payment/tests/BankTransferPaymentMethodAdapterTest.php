@@ -41,7 +41,7 @@ final class BankTransferPaymentMethodAdapterTest extends TestCase
 
     public function test_refund_always_returns_owed_because_the_money_is_paid_back_later(): void
     {
-        $original = Payment::create('order-1', 'bank_transfer', Money::fromMinorUnits(1000, 'EUR'), PaymentStatus::CAPTURED);
+        $original = CapturedPayment::make('order-1', 'bank_transfer', Money::fromMinorUnits(1000, 'EUR'));
 
         $result = $this->adapter()->refund(
             $original,

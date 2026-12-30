@@ -23,10 +23,10 @@ use PHPUnit\Framework\TestCase;
 class RawTableWriteTest extends TestCase
 {
     /** The number of package tables. A table added to (or removed from) a package migration fails here: look at it, then change the number. */
-    private const PACKAGE_TABLE_COUNT = 62;
+    private const PACKAGE_TABLE_COUNT = 63; // PAY-3: + payment_sessions, written only by EloquentPaymentSessionRepository
 
     /** The number of package models (Eloquent classes of a package's Persistence folder) the scanner knows by name. */
-    private const PACKAGE_MODEL_COUNT = 48;
+    private const PACKAGE_MODEL_COUNT = 49; // PAY-3: + PaymentSessionModel
 
     /**
      * file => [number of direct writes found there, why it is there and the task that removes it]. The writes of a package's own Persistence folder are not listed: they are the door.

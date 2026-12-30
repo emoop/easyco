@@ -291,6 +291,7 @@ final class OrderPaymentConfirmer
         //    (§6.2): a confirmation that rolls back leaves no event behind.
         //    No reason and no transaction id — nothing was said and no
         //    return happened; both statuses NULL, because nothing moved.
+        //    The payment's id says which row it was (PAY-3).
         $this->events->record(
             orderId: $payment->orderId(),
             type: OrderEventType::PAYMENT_CONFIRMED,
@@ -299,6 +300,7 @@ final class OrderPaymentConfirmer
             reason: null,
             transactionId: null,
             occurredAt: $confirmedAt,
+            paymentId: $payment->id(),
         );
 
         return $payment;

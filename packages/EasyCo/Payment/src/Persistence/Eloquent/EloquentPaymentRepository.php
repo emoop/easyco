@@ -3,6 +3,7 @@
 namespace EasyCo\Payment\Persistence\Eloquent;
 
 use EasyCo\Payment\Contracts\PaymentRepository;
+use EasyCo\Payment\Enums\PaymentMode;
 use EasyCo\Payment\Enums\PaymentStatus;
 use EasyCo\Payment\Payment;
 use EasyCo\Pricing\Money;
@@ -42,6 +43,8 @@ final class EloquentPaymentRepository implements PaymentRepository
         // Written only by an ACCEPTED mismatch (Payment::confirm with an amount); NULL = settled for `amount`.
         $model->settled_amount_minor = $payment->settlementReason() !== null ? $payment->settledAmount()->minorValue() : null;
         $model->settlement_reason = $payment->settlementReason();
+        $model->captured_at = $payment->capturedAt();
+        $model->provider_mode = $payment->providerMode()?->value;
 
         $model->save();
 
@@ -107,6 +110,8 @@ final class EloquentPaymentRepository implements PaymentRepository
                 ? Money::fromMinorUnits((int) $model->settled_amount_minor, $model->amount_currency)
                 : null,
             settlementReason: $model->settlement_reason,
+            capturedAt: $model->captured_at,
+            providerMode: $model->provider_mode !== null ? PaymentMode::from($model->provider_mode) : null,
         );
     }
 }

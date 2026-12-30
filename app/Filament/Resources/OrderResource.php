@@ -92,6 +92,7 @@ use EasyCo\OperationalSales\SaleLine;
 use App\Shipments\VoucherBlock;
 use EasyCo\Order\Persistence\Eloquent\OrderModel;
 use EasyCo\Payment\Enums\PaymentStatus;
+use EasyCo\Payment\Enums\PaymentUnmatchedReason;
 use EasyCo\Payment\Enums\RefundChannel;
 use EasyCo\Payment\Payment;
 use EasyCo\Pricing\Currency;
@@ -747,13 +748,13 @@ class OrderResource extends Resource
                                 ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
                                 ->visible(fn (OrderModel $record): bool => static::hasGateway($record) && static::forOrder($record)->latestPayment?->attemptedAt() !== null)
                                 ->getStateUsing(fn (OrderModel $record): ?string => OrderPageDate::dateTime(static::forOrder($record)->latestPayment?->attemptedAt())),
-                            // The instant the money was confirmed, and what an adapter reported: only when recorded.
+                            // When it was paid (staff or the provider), and what the provider reported: only when recorded.
                             TextEntry::make('payment_confirmed_at')
                                 ->label(__('orders.fields.payment_confirmed_at'))
                                 ->inlineLabel()
                                 ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
-                                ->visible(fn (OrderModel $record): bool => static::forOrder($record)->latestPayment?->confirmedAt() !== null)
-                                ->getStateUsing(fn (OrderModel $record): ?string => OrderPageDate::dateTime(static::forOrder($record)->latestPayment?->confirmedAt())),
+                                ->visible(fn (OrderModel $record): bool => static::forOrder($record)->latestPayment?->settledAt() !== null)
+                                ->getStateUsing(fn (OrderModel $record): ?string => OrderPageDate::dateTime(static::forOrder($record)->latestPayment?->settledAt())),
                             TextEntry::make('provider_reference')
                                 ->label(__('orders.fields.provider_reference'))
                                 ->inlineLabel()
@@ -3816,7 +3817,7 @@ class OrderResource extends Resource
                 'type' => static::optionLabel('event_type', $event->type),
                 'from_status' => static::optionLabel('status', $event->fromStatus),
                 'to_status' => static::optionLabel('status', $event->toStatus),
-                'reason' => $event->reason ?? __('orders.not_available'),
+                'reason' => static::historyReason($event),
                 // THE KEY MUST BE THE COLUMN SPEC'S OWN KEY, NOT A
                 // DESCRIPTIVE ONE: RepeatableEntry hands each row's array to
                 // its child entries and each TextEntry resolves its state by
@@ -3960,6 +3961,20 @@ class OrderResource extends Resource
     private static function newerFirst(Payment $a, Payment $b): int
     {
         return [$b->attemptedAt()?->getTimestamp() ?? 0, (int) $b->id()] <=> [$a->attemptedAt()?->getTimestamp() ?? 0, (int) $a->id()];
+    }
+
+    /** The words of an event. A payment_unmatched event stores a code of a closed list (PAY-3): its sentence is shown, never the code. */
+    private static function historyReason(OrderAdminEventView $event): string
+    {
+        if ($event->reason === null) {
+            return __('orders.not_available');
+        }
+
+        if ($event->type !== \App\Enums\OrderEventType::PAYMENT_UNMATCHED->value) {
+            return $event->reason;
+        }
+
+        return PaymentUnmatchedReason::tryFrom($event->reason) === null ? __('orders.not_available') : __('orders.payment_unmatched_reasons.'.$event->reason);
     }
 
     /** History's fixed column set, in order — see historyRows()'s own docblock for what each key is. @return array<int, array{key: string, label: string}> */

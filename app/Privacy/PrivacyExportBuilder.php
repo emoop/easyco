@@ -41,7 +41,7 @@ final class PrivacyExportBuilder
     public const CHUNK = 100;
 
     /** The order events a customer could see as «статус»; every other type (notes, edits, refund internals, anonymisation) stays out. */
-    public const EVENTS = ['placed', 'status_changed', 'payment_confirmed', 'returned', 'refunded'];
+    public const EVENTS = ['placed', 'status_changed', 'payment_confirmed', 'payment_captured', 'returned', 'refunded'];
 
     private const LABELS = [
         'email' => 'Имейл', 'created_at' => 'Създаден на', 'email_verified_at' => 'Имейлът е потвърден на', 'number' => 'Номер', 'placed_at' => 'Поръчана на',
