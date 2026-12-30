@@ -5,13 +5,13 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-  # SEC-DEP: once a week, so new advisories show up without a push. Only the "Dependency audit" job runs on a schedule.
+  # SEC-DEP: once a day, so new advisories show up without a push. Only the "Dependency audit" job runs on a schedule.
   schedule:
-    - cron: '17 5 * * 1'
+    - cron: '17 4 * * *'
 
-# a newer push to the same ref cancels the older run (the weekly run has its own group: it and a push to main never cancel each other)
+# a newer push to the same ref cancels the older run (the daily run has its own group: it and a push to main never cancel each other)
 concurrency:
-  group: tests-${{ github.ref }}-${{ github.event_name == 'schedule' && 'weekly' || 'code' }}
+  group: tests-${{ github.ref }}-${{ github.event_name == 'schedule' && 'daily' || 'code' }}
   cancel-in-progress: true
 
 permissions:

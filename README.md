@@ -143,7 +143,7 @@ composer test
 ```
 
 - `PAO_DISABLE=1` keeps the full PHPUnit output; do not run two test runs at once, they share the test database.
-- **CI** runs the whole suite on every push to `main` and every pull request, split into 8 shards, plus a Varnish VCL job and a weekly dependency audit: see [ci.md](packages/EasyCo/documents/ci.md).
+- **CI** runs the whole suite on every push to `main` and every pull request, split into 8 shards, plus a Varnish VCL job and a daily dependency audit: see [ci.md](packages/EasyCo/documents/ci.md).
 - **Architecture tests** are in [tests/Unit/Architecture](tests/Unit/Architecture); they pin the doors and the package boundaries. The registry is `validation-architecture.md`, section 6.
 - Each package also has its own tests under `packages/EasyCo/*/tests/`.
 
