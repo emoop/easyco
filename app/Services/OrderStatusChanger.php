@@ -153,8 +153,8 @@ final class OrderStatusChanger
     /**
      * shipped -> delivered (§2.1), then R10: if the order has exactly one
      * payment that is PENDING, has an answered attempt and is not already
-     * confirmed (and not voided — see this class's own guardBankTransfer...
-     * sibling method confirmDeliveryPaymentIfEligible()'s own docblock for
+     * confirmed (and not voided — see this class's own
+     * confirmDeliveryPaymentIfEligible() docblock for
      * why that exclusion exists although §4.5's table does not enumerate a
      * voided payment as one of its four other states), it is confirmed in
      * this SAME transaction, via

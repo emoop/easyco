@@ -39,6 +39,7 @@ use EasyCo\OperationalSales\Transaction;
 use EasyCo\Payment\Contracts\PaymentRepository;
 use EasyCo\Payment\Enums\PaymentStatus;
 use EasyCo\Payment\Payment;
+use EasyCo\Payment\PaymentAttemptResult;
 use EasyCo\Payment\PaymentContext;
 use EasyCo\Pricing\DefaultCurrency;
 use EasyCo\Pricing\Exceptions\PriceNotConfiguredException;
@@ -47,6 +48,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
+use LogicException;
 use Closure;
 use Throwable;
 
@@ -272,8 +274,11 @@ final class CheckoutOrchestrator
         // $payment already exists as a real, committed PENDING row from
         // Phase 1 (see class docblock) — this call records THIS
         // attempt's actual outcome onto it, never creates a second row.
-        // If charge() itself throws, or the process dies before the
-        // save() below completes, $payment is left exactly as Phase 1
+        // The answer is written on a FRESH copy of the row, under the order
+        // lock (storeAnswer(), PAY-3): the provider may have told us about
+        // the money while charge() was still running.
+        // If charge() itself throws, or the process dies before that
+        // write completes, $payment is left exactly as Phase 1
         // committed it: PENDING with a NULL attemptedAt — the real,
         // findable "attempt never completed" state this whole change
         // exists to produce, instead of no row at all.
@@ -299,13 +304,7 @@ final class CheckoutOrchestrator
         try {
             $adapter = $this->adapterResolver->resolve($input->paymentMethod);
             $attempt = $adapter->charge($order->total(), new PaymentContext($order->id()));
-            $payment->recordAttemptResult(
-                status: $attempt->status(),
-                providerReference: $attempt->providerReference(),
-                failureReason: $attempt->failureReason(),
-                attemptedAt: now()->toDateTimeImmutable(),
-            );
-            $this->payments->save($payment);
+            $payment = $this->storeAnswer($order->id(), $payment->id(), $attempt);
         } catch (Throwable $e) {
             Log::error('checkout.payment_step_failed', [
                 'order_id' => $order->id(),
@@ -455,6 +454,30 @@ final class CheckoutOrchestrator
         }
 
         return CheckoutResult::alreadyPlaced($order, $this->storedPayment($order->id()));
+    }
+
+    /**
+     * The adapter's answer, in one short transaction of its own (PAY-3): the order lock first, then the payment as the database holds
+     * it now. A row that was answered or captured in the meantime is newer than this answer, so it stays as it is.
+     */
+    private function storeAnswer(string $orderId, string $paymentId, PaymentAttemptResult $attempt): Payment
+    {
+        return DB::transaction(function () use ($orderId, $paymentId, $attempt): Payment {
+            $this->orders->findByIdForUpdate($orderId);
+            $payment = $this->payments->findById($paymentId) ?? throw new LogicException("CheckoutOrchestrator: payment \"{$paymentId}\" is gone.");
+
+            if ($payment->attemptedAt() === null) {
+                $payment->recordAttemptResult(
+                    status: $attempt->status(),
+                    providerReference: $attempt->providerReference(),
+                    failureReason: $attempt->failureReason(),
+                    attemptedAt: now()->toDateTimeImmutable(),
+                );
+                $this->payments->save($payment);
+            }
+
+            return $payment;
+        });
     }
 
     /**

@@ -9,6 +9,7 @@ use EasyCo\Order\Enums\OrderStatus;
 use EasyCo\Payment\Contracts\PaymentRepository;
 use EasyCo\Payment\Enums\PaymentStatus;
 use EasyCo\Payment\Payment;
+use EasyCo\Payment\Tests\CapturedPayment;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\Concerns\BuildsRefundableOrders;
@@ -49,17 +50,12 @@ class OrderPaymentsSqlTwinTest extends TestCase
             $orders[$case] = $orderId;
 
             foreach ($states as $i => $state) {
-                $payment = Payment::create($orderId, "method_{$i}", $this->eur(1000), match ($state) {
-                    'captured' => PaymentStatus::CAPTURED,
-                    default => PaymentStatus::PENDING,
-                });
+                $payment = Payment::create($orderId, "method_{$i}", $this->eur(1000), PaymentStatus::PENDING);
 
-                if ($state !== 'unanswered') {
-                    $status = match ($state) {
-                        'captured' => PaymentStatus::CAPTURED,
-                        'failed' => PaymentStatus::FAILED,
-                        default => PaymentStatus::PENDING,
-                    };
+                if ($state === 'captured') {
+                    CapturedPayment::capture($payment, "ref-{$orderId}-{$i}", $at->modify('-'.$i.' hours'));
+                } elseif ($state !== 'unanswered') {
+                    $status = $state === 'failed' ? PaymentStatus::FAILED : PaymentStatus::PENDING;
                     // an older row is given a LATER attempt time: the time must take no part
                     $payment->recordAttemptResult($status, null, null, $at->modify('-'.$i.' hours'));
                 }

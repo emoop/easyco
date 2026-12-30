@@ -50,6 +50,10 @@ namespace App\Enums;
  *                       of a receipt; the acceptance of a short or over transfer). Declared now so
  *                       one change serves all three; nothing writes them yet.
  *
+ * - PAYMENT_CAPTURED  — a provider holds the money (PAY-3, ProviderPaymentRecorder). Both statuses NULL, `payment_id` set.
+ * - PAYMENT_UNMATCHED — a provider holds money that did NOT settle the order. `payment_id` set, `reason` is a code of
+ *                       EasyCo\Payment\Enums\PaymentUnmatchedReason: a screen shows its sentence, never the code.
+ *
  * STORED AS A PLAIN STRING COLUMN, like every other enum column in this schema
  * (`orders.status`, `operational_sales_sale_lines.type`) — never a native DB
  * enum.
@@ -77,4 +81,6 @@ enum OrderEventType: string
     case DELIVERY_CHANGED = 'delivery_changed';
     // VAL-4d: a guest order got its owner (the account whose verified email it was placed with, or the owner's «Добави»). No status change, no reason.
     case ACCOUNT_ATTACHED = 'account_attached';
+    case PAYMENT_CAPTURED = 'payment_captured';
+    case PAYMENT_UNMATCHED = 'payment_unmatched';
 }

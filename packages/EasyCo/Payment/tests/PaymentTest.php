@@ -31,12 +31,12 @@ final class PaymentTest extends TestCase
         $this->assertNull($payment->failureReason());
     }
 
-    public function test_create_with_captured_status_succeeds(): void
+    public function test_create_refuses_the_captured_status(): void
     {
-        $payment = Payment::create('order-1', 'card_stripe', $this->amount(), PaymentStatus::CAPTURED, providerReference: 'ch_123');
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('only capture()');
 
-        $this->assertSame(PaymentStatus::CAPTURED, $payment->status());
-        $this->assertSame('ch_123', $payment->providerReference());
+        Payment::create('order-1', 'card_stripe', $this->amount(), PaymentStatus::CAPTURED, providerReference: 'ch_123');
     }
 
     public function test_create_with_failed_status_succeeds(): void
@@ -110,13 +110,6 @@ final class PaymentTest extends TestCase
         Payment::create('order-1', 'cash_on_delivery', $this->amount(), PaymentStatus::PENDING, failureReason: 'not applicable');
     }
 
-    public function test_failure_reason_on_captured_status_throws(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-
-        Payment::create('order-1', 'card_stripe', $this->amount(), PaymentStatus::CAPTURED, failureReason: 'not applicable');
-    }
-
     // --- assignId() ------------------------------------------------------------
 
     public function test_id_can_only_be_assigned_once(): void
@@ -185,16 +178,20 @@ final class PaymentTest extends TestCase
         $this->assertSame($attemptedAt, $payment->attemptedAt());
     }
 
-    public function test_record_attempt_result_with_captured_succeeds(): void
+    public function test_record_attempt_result_refuses_the_captured_status_and_changes_nothing(): void
     {
         $payment = Payment::create('order-1', 'card_stripe', $this->amount(), PaymentStatus::PENDING);
-        $attemptedAt = new DateTimeImmutable('2026-09-10 12:00:00');
 
-        $payment->recordAttemptResult(PaymentStatus::CAPTURED, 'ch_123', null, $attemptedAt);
+        try {
+            $payment->recordAttemptResult(PaymentStatus::CAPTURED, 'ch_123', null, new DateTimeImmutable('2026-09-10 12:00:00'));
+            $this->fail('an adapter answer is never captured money.');
+        } catch (InvalidArgumentException $e) {
+            $this->assertStringContainsString('only capture()', $e->getMessage());
+        }
 
-        $this->assertSame(PaymentStatus::CAPTURED, $payment->status());
-        $this->assertSame('ch_123', $payment->providerReference());
-        $this->assertSame($attemptedAt, $payment->attemptedAt());
+        $this->assertSame(PaymentStatus::PENDING, $payment->status());
+        $this->assertNull($payment->providerReference());
+        $this->assertNull($payment->attemptedAt());
     }
 
     public function test_record_attempt_result_with_failed_succeeds(): void
@@ -223,7 +220,7 @@ final class PaymentTest extends TestCase
 
         $this->expectException(LogicException::class);
 
-        $payment->recordAttemptResult(PaymentStatus::CAPTURED, 'ch_123', null, new DateTimeImmutable('2026-09-10 12:05:00'));
+        $payment->recordAttemptResult(PaymentStatus::FAILED, null, 'card_declined', new DateTimeImmutable('2026-09-10 12:05:00'));
     }
 
     public function test_record_attempt_result_with_a_failure_reason_and_a_non_failed_status_throws(): void
@@ -232,6 +229,6 @@ final class PaymentTest extends TestCase
 
         $this->expectException(InvalidArgumentException::class);
 
-        $payment->recordAttemptResult(PaymentStatus::CAPTURED, 'ch_123', 'not applicable', new DateTimeImmutable());
+        $payment->recordAttemptResult(PaymentStatus::PENDING, null, 'not applicable', new DateTimeImmutable());
     }
 }

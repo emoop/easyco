@@ -184,6 +184,16 @@ return [
         'anonymised' => 'Order anonymised',
         'delivery_changed' => 'Delivery changed',
         'account_attached' => 'The order was added to a customer account',
+        'payment_captured' => 'Card payment received',
+        'payment_unmatched' => 'Money received that does not match the order',
+    ],
+
+    // PAY-3: the reason of a payment_unmatched event, one per EasyCo\Payment\Enums\PaymentUnmatchedReason (the code itself is never shown).
+    'payment_unmatched_reasons' => [
+        'order_closed' => 'The money came in after the order was cancelled or refunded. Check whether you should refund it.',
+        'already_paid' => 'The order was already paid. This is a second payment: check whether you should refund it.',
+        'payment_not_open' => 'The payment was no longer active when the money came in. Check the order and decide what to do with it.',
+        'amount_mismatch' => 'The amount or the currency received differs from what was expected. Check the order and decide what to do with the money.',
     ],
 
     // Order context (order-context-design.md 2.1.1, stage C2-A): one label per case of the seven enums, pinned by OrderContextEnumLabelsTest.

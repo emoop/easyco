@@ -113,6 +113,7 @@ Amounts, lines and statuses never change. This is lawful erasure of data whose p
     - `order_attributions`: ip, user_agent, visitor_id, referrer/landing → NULL;
     - `order_events.reason` → NULL;
     - related `mail_log` rows deleted.
+    - (PAY-3, 2026-12-30) `payments.failure_reason` → NULL; `payments.settlement_reason` → the placeholder where an accepted amount needs a text, else NULL. Provider references, amounts, dates and modes stay (refunds, the audit file). `payment_sessions` holds no personal data and is not touched.
   - Amounts, lines, statuses, dates, number and `marketing_consent` (boolean only) stay.
   - Idempotent; chunked; `anonymised_at` column on orders.
 

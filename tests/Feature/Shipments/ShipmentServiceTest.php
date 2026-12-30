@@ -15,6 +15,7 @@ use EasyCo\Order\Enums\OrderStatus;
 use EasyCo\Payment\Contracts\PaymentRepository;
 use EasyCo\Payment\Enums\PaymentStatus;
 use EasyCo\Payment\Payment;
+use EasyCo\Payment\Tests\CapturedPayment;
 use EasyCo\Pricing\Money;
 use EasyCo\Shipments\Contracts\ShipmentRepository;
 use EasyCo\Shipments\CreatedParcel;
@@ -1045,7 +1046,7 @@ class ShipmentServiceTest extends TestCase
         FakeOnlinePayment::install($this->app);
         $orderId = $this->order(['method' => null]);
         $payment = Payment::create($orderId, FakeOnlinePayment::CODE, Money::fromMinorUnits(2550, 'EUR'), PaymentStatus::PENDING);
-        $payment->recordAttemptResult(PaymentStatus::CAPTURED, 'ref-1', null, new DateTimeImmutable('2026-09-28 09:00:00'));
+        CapturedPayment::capture($payment, 'ref-1', new DateTimeImmutable('2026-09-28 09:00:00'));
         app(PaymentRepository::class)->save($payment);
 
         $this->assertNull(app(CollectOnDelivery::class)->minor($orderId));

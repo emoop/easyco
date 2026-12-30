@@ -183,6 +183,16 @@ return [
         'anonymised' => 'Поръчката е анонимизирана',
         'delivery_changed' => 'Доставката е променена',
         'account_attached' => 'Поръчката е добавена към клиентски профил',
+        'payment_captured' => 'Плащането с карта е получено',
+        'payment_unmatched' => 'Получени са пари, които не съвпадат с поръчката',
+    ],
+
+    // PAY-3: the reason of a payment_unmatched event, one per EasyCo\Payment\Enums\PaymentUnmatchedReason (the code itself is never shown).
+    'payment_unmatched_reasons' => [
+        'order_closed' => 'Парите са получени, след като поръчката е била отказана или върната. Проверете дали трябва да ги възстановите.',
+        'already_paid' => 'Поръчката вече е била платена. Това е второ плащане: проверете дали трябва да го възстановите.',
+        'payment_not_open' => 'Плащането вече не е било активно, когато са дошли парите. Проверете поръчката и решете какво да направите с тях.',
+        'amount_mismatch' => 'Получената сума или валута е различна от очакваната. Проверете поръчката и решете какво да направите с парите.',
     ],
 
     // Order context (order-context-design.md 2.1.1, stage C2-A): one label per case of the seven enums, pinned by OrderContextEnumLabelsTest.

@@ -98,7 +98,12 @@ final class OrderAnonymiser
 
         DB::table('order_events')->where('order_id', $orderId)->update(['reason' => null]);
 
-        DB::table('payments')->where('order_id', $orderId)->update(['failure_reason' => null]);
+        // the staff free text of an accepted difference: a CHECK needs a text while there is an accepted amount (pay_settled_pair_check). References, amounts,
+        // dates and modes stay (refunds, the audit file); `payment_sessions` holds no personal data (PAY-3)
+        DB::table('payments')->where('order_id', $orderId)->update([
+            'failure_reason' => null,
+            'settlement_reason' => DB::raw("CASE WHEN settled_amount_minor IS NOT NULL THEN '{$placeholder}' ELSE NULL END"),
+        ]);
         // the staff free text of a refund: NULL, except where a CHECK needs a text (a cancelled refund keeps a reason: pay_refunds_cancel_check; a deduction
         // keeps one: pay_refunds_deduction_check) - the placeholder there
         DB::table('payment_refunds')->where('order_id', $orderId)->update([

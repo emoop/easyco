@@ -42,7 +42,7 @@
 | Promotions | discount codes, scopes, redemptions | `PromotionRepository`, `PromotionScopeRepository`, `PromotionRedemptionRepository` | `promotions`, `promotion_scopes`, `promotion_redemptions` |
 | Order | the web order envelope, identity keys | `OrderRepository`, `Order`, `IdentityKeys` | `orders`, `order_placement_snapshots` |
 | OperationalSales | the sale ledger | `TransactionRepository`, `SaleLineRepository`, `ClientRepository`, `InstallmentPlanRepository` | `operational_sales_*` (4) |
-| Payment | payments, refunds, receipts, adapters | `PaymentRepository`, `PaymentRefundRepository`, `PaymentReceiptRepository`, `PaymentMethodAdapter` | `payments`, `payment_refunds`, `payment_refund_lines`, `payment_receipts` |
+| Payment | payments, refunds, receipts, provider payment sessions, adapters | `PaymentRepository`, `PaymentRefundRepository`, `PaymentReceiptRepository`, `PaymentSessionRepository`, `PaymentMethodAdapter` | `payments`, `payment_refunds`, `payment_refund_lines`, `payment_receipts`, `payment_sessions` |
 | Account | customer accounts and their tokens; password policy | `AccountRepository`, `PasswordPolicy`, `PasswordAudience` | `accounts`, `account_password_reset_tokens`, `account_email_changes` |
 | Address | delivery addresses (street or pick-up point) | `AddressRepository` | `addresses` |
 | Staff | staff, roles, permissions | `StaffRepository`, `RoleRepository`, `Enums\Permission` | `staff`, `staff_roles` |
@@ -152,6 +152,8 @@ A door is the one place that changes its state. The last column names the archit
 | Which of an order's payment rows | `App\Orders\OrderPayments` (`current`, `settled`, `newest`, `named`, `open`); its SQL twin in `OrderAdminReader` | `OrderPaymentsDoorTest`, `tests/Feature/OrderPaymentsSqlTwinTest.php` |
 | What the customer is shown as still to pay | `App\Orders\AmountDue::of` | `OrderPaymentsDoorTest`, `tests/Feature/Storefront/OrderCurrentPaymentReadersTest.php` |
 | How a payment method's money arrives | `App\Orders\PaymentMethodRules` (reads the registry's descriptor) | `PaymentMethodRulesDoorTest`, `PaymentMethodLiteralTest`, `tests/Unit/PaymentMethodRulesTest.php` |
+| «Paid through a provider» | `App\Services\ProviderPaymentRecorder::record` (the only caller of `Payment::capture()`) | `ProviderPaymentDoorTest`, `tests/Feature/ProviderPaymentRecorderTest.php` |
+| When a payment was paid | `Payment::settledAt()` | `PaymentCaptureTest` |
 | What a module or courier hands back (VAL-2c) | rates: `CarrierCallGuard` and the `shipping.quotes` filter check the amount against `MoneyInput::maxMinor`; pickup points: `PickupPointSyncer` checks each point before insert; checkout map: `CheckoutMaps` checks the origin and url; tracking link: `CourierDirectory::trackingHosts`; create answer: `ShipmentService` compares `CreatedShipment::carrierCode` with the courier asked | `ShippingQuoteEndpointTest`, `PickupPointSyncTest`, `CourierCheckoutMapTest`, `TrackingLinksTest`, `TrackingNumberRuleTest` (in `tests/Feature/`) |
 | A waybill on an order that may not ship | `ShipmentService::statusAllowsVoucher()` + `OrderStatusChanger::assertPaymentAllowsShipping()` (`paymentAllowsShipping()` = the same as a yes / no); `VoucherBlock` asks the same two rules for the create form (VAL-2a, VAL-2a.1) | `tests/Feature/Shipments/OrderVoucherBlockTest.php`, `ShipmentServiceTest.php` |
 | A shipment from a module's draft | `ShipmentDraftVerifier`, run by `ShipmentService` on every draft before any lock, row or call (order, courier, cash on delivery, phone) (SEC-5d) | `ModuleBoundaryDoorsTest`, `tests/Feature/Shipments/ShipmentDraftVerifierTest.php` |
@@ -231,6 +233,7 @@ The doors and the package boundaries are pinned by the tokenizer tests in `tests
 | `OrderPaymentsDoorTest` | the readers of an order's payment rows, and no row chosen by its place or by the attempt time (PAY-1) |
 | `PaymentMethodRulesDoorTest` | a second reader of how a payment method's money arrives (PAY-2) |
 | `PaymentMethodLiteralTest` | a rule taken on a payment method's name instead of its descriptor (PAY-2) |
+| `ProviderPaymentDoorTest` | a second writer of captured money or of a paid payment session (PAY-3) |
 | `ModuleBoundaryDoorsTest` | the draft verifier before any write or call, the tracking-number rule's single home, the settings repository out of module code, the panel's sanitiser and data (SEC-5d) |
 | `CheckModuleCommandTest`, `CoreUseScannerTest` | the module check `php artisan easyco:check-module <path>` (`app/Modules/Check`, VAL-2e): static, never runs the module; it shares the scanner of these tests (`app/Support/Scan`) |
 

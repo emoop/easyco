@@ -23,6 +23,7 @@ use EasyCo\Order\Persistence\Eloquent\OrderModel;
 use EasyCo\Payment\Contracts\PaymentRepository;
 use EasyCo\Payment\Enums\PaymentStatus;
 use EasyCo\Payment\Payment;
+use EasyCo\Payment\Tests\CapturedPayment;
 use EasyCo\Pricing\Contracts\PriceListItemRepository;
 use EasyCo\Pricing\Contracts\PriceListRepository;
 use EasyCo\Pricing\Enums\PriceListItemTargetType;
@@ -189,7 +190,7 @@ class OrderAdminReaderTest extends TestCase
         // Supersede ONE order with a different method — a real, NEW payment
         // row, per payment-domain-design.md §1's "a retry is a NEW row".
         $latest = Payment::create($first->id(), 'bank_transfer', $first->total(), PaymentStatus::PENDING);
-        $latest->recordAttemptResult(PaymentStatus::CAPTURED, 'ref-latest', null, new DateTimeImmutable('+1 hour'));
+        CapturedPayment::capture($latest, 'ref-latest', new DateTimeImmutable('+1 hour'));
         app(PaymentRepository::class)->save($latest);
 
         // Both are now somebody's latest payment.
@@ -198,7 +199,7 @@ class OrderAdminReaderTest extends TestCase
         // Supersede the second order too: cash_on_delivery now exists as a
         // payment row, but is nobody's latest — so it is no longer offered.
         $secondLatest = Payment::create($second->id(), 'bank_transfer', $second->total(), PaymentStatus::PENDING);
-        $secondLatest->recordAttemptResult(PaymentStatus::CAPTURED, 'ref-second', null, new DateTimeImmutable('+2 hours'));
+        CapturedPayment::capture($secondLatest, 'ref-second', new DateTimeImmutable('+2 hours'));
         app(PaymentRepository::class)->save($secondLatest);
 
         $this->assertSame(['bank_transfer'], $reader->paymentMethodOptions());
@@ -224,7 +225,7 @@ class OrderAdminReaderTest extends TestCase
         app(PaymentRepository::class)->save($failed);
 
         $latest = Payment::create($order->id(), 'cash_on_delivery', $order->total(), PaymentStatus::PENDING);
-        $latest->recordAttemptResult(PaymentStatus::CAPTURED, 'ref-123', null, new DateTimeImmutable('+2 hours'));
+        CapturedPayment::capture($latest, 'ref-123', new DateTimeImmutable('+2 hours'));
         app(PaymentRepository::class)->save($latest);
 
         $view = app(OrderAdminReader::class)->forOrder($order->id());

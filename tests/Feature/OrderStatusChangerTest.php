@@ -27,6 +27,7 @@ use EasyCo\Payment\Contracts\PaymentRefundRepository;
 use EasyCo\Payment\Contracts\PaymentRepository;
 use EasyCo\Payment\Enums\PaymentStatus;
 use EasyCo\Payment\Payment;
+use EasyCo\Payment\Tests\CapturedPayment;
 use EasyCo\Payment\PaymentRefund;
 use EasyCo\Pricing\Money;
 use EasyCo\Promotions\Contracts\PromotionRedemptionRepository;
@@ -480,6 +481,7 @@ class OrderStatusChangerTest extends TestCase
         $this->assertSame('delivered', $events[0]->to_status);
         $this->assertSame('2026-09-28 14:00:00', $events[0]->occurred_at);
         $this->assertSame('payment_confirmed', $events[1]->type);
+        $this->assertSame((string) $payment->id(), (string) $events[1]->payment_id, 'PAY-3: the event says which payment');
         $this->assertNull($events[1]->from_status);
         $this->assertNull($events[1]->to_status);
         $this->assertSame('2026-09-28 14:00:00', $events[1]->occurred_at);
@@ -504,7 +506,7 @@ class OrderStatusChangerTest extends TestCase
     {
         $orderId = $this->orderId(OrderStatus::SHIPPED);
         $captured = Payment::create($orderId, 'card_stripe', Money::fromMinorUnits(1000, 'EUR'), PaymentStatus::PENDING);
-        $captured->recordAttemptResult(PaymentStatus::CAPTURED, 'ch_1', null, new DateTimeImmutable('2026-09-28 10:00:00'));
+        CapturedPayment::capture($captured, 'ch_1', new DateTimeImmutable('2026-09-28 10:00:00'));
         app(PaymentRepository::class)->save($captured);
 
         $fired = 0;
@@ -613,7 +615,7 @@ class OrderStatusChangerTest extends TestCase
         $orderId = $this->orderId(OrderStatus::SHIPPED);
 
         $settled = Payment::create($orderId, 'card_stripe', Money::fromMinorUnits(1000, 'EUR'), PaymentStatus::PENDING);
-        $settled->recordAttemptResult(PaymentStatus::CAPTURED, 'ch_1', null, new DateTimeImmutable('2026-09-28 09:00:00'));
+        CapturedPayment::capture($settled, 'ch_1', new DateTimeImmutable('2026-09-28 09:00:00'));
         app(PaymentRepository::class)->save($settled);
 
         $eligible = $this->pendingAnswered($orderId, 'cash_on_delivery', '2026-09-28 10:00:00');

@@ -3,6 +3,7 @@
 namespace EasyCo\Payment;
 
 use DateTimeImmutable;
+use EasyCo\Payment\Enums\PaymentMode;
 use EasyCo\Payment\Enums\PaymentStatus;
 use EasyCo\Pricing\Money;
 use InvalidArgumentException;
@@ -26,22 +27,22 @@ use LogicException;
  * Money that needs a strictly-positive value must (see
  * assertPositiveAmount()).
  *
- * $status, $providerReference, $failureReason, $confirmedAt AND $voidedAt
- * ARE THE MUTABLE FIELDS — five fields, three one-time mutators, and
- * nothing else in this class ever moves after construction:
+ * WHAT MOVES AFTER CONSTRUCTION — four one-time mutators, and nothing else:
  *  - recordAttemptResult() records what the ADAPTER answered, once.
  *    CheckoutOrchestrator writes this row INSIDE Phase 1
  *    (checkout-domain-design.md §8.3) as PENDING, before the actual charge
  *    is even attempted, so that a crash between commit and the external
  *    call leaves a real, findable row rather than nothing at all; Phase 2
  *    fills in the answer once it is known.
+ *  - capture() records that a PROVIDER holds the money, once (PAY-3): the only
+ *    way to CAPTURED. An adapter's answer is PENDING or FAILED, never this.
  *  - confirm() records that a MERCHANT saw the money arrive, once
  *    (order-lifecycle-design.md §4.1) — the half no adapter can answer for
  *    a bank transfer or a cash-on-delivery order.
  *  - void() records that the ORDER'S REQUIREMENT shrank afterwards, once
  *    (that document's §7.3) — the row that carried the old obligation stops
  *    being the current one (see $voidedAt below).
- * Each of the three is one-time and refuses a second call with a
+ * Each of them is one-time and refuses a second call with a
  * LogicException. Every other field stays readonly and set once at
  * construction — this is NOT a general mutation door.
  *
@@ -101,6 +102,8 @@ final class Payment
         private ?DateTimeImmutable $voidedAt = null,
         private ?Money $settledAmount = null,
         private ?string $settlementReason = null,
+        private ?DateTimeImmutable $capturedAt = null,
+        private ?PaymentMode $providerMode = null,
     ) {
         self::assertNotEmpty('orderId', $orderId);
         self::assertNotEmpty('method', $method);
@@ -112,6 +115,9 @@ final class Payment
             throw new InvalidArgumentException('Payment settledAmount may only be set on a confirmed payment.');
         }
     }
+
+    /** The longest provider reference (the column's width). */
+    public const MAX_PROVIDER_REFERENCE_LENGTH = 255;
 
     /** The longest settlement reason (the column's width). */
     public const MAX_SETTLEMENT_REASON_LENGTH = 255;
@@ -177,6 +183,8 @@ final class Payment
     }
 
     /**
+     * CAPTURED is refused (PAY-3): only capture() leads there.
+     *
      * attemptedAt/confirmedAt/voidedAt always start null — a freshly created
      * Payment has not yet had an adapter answer for it, no merchant has
      * recorded its money and no obligation has been called off (see class
@@ -196,6 +204,10 @@ final class Payment
         ?DateTimeImmutable $confirmedAt = null,
         ?DateTimeImmutable $voidedAt = null,
     ): self {
+        if ($status === PaymentStatus::CAPTURED) {
+            throw new InvalidArgumentException('Payment: a new payment is not captured; only capture() records captured money.');
+        }
+
         return new self(
             id: null,
             orderId: $orderId,
@@ -232,6 +244,8 @@ final class Payment
         ?DateTimeImmutable $voidedAt = null,
         ?Money $settledAmount = null,
         ?string $settlementReason = null,
+        ?DateTimeImmutable $capturedAt = null,
+        ?PaymentMode $providerMode = null,
     ): self {
         return new self(
             id: $id,
@@ -246,6 +260,8 @@ final class Payment
             voidedAt: $voidedAt,
             settledAmount: $settledAmount,
             settlementReason: $settlementReason,
+            capturedAt: $capturedAt,
+            providerMode: $providerMode,
         );
     }
 
@@ -330,6 +346,27 @@ final class Payment
         return $this->confirmedAt;
     }
 
+    /** When the provider got the money (PAY-3); null for every payment that is not captured. */
+    public function capturedAt(): ?DateTimeImmutable
+    {
+        return $this->capturedAt;
+    }
+
+    /** The provider's mode the money was captured in; null for every payment that is not captured. */
+    public function providerMode(): ?PaymentMode
+    {
+        return $this->providerMode;
+    }
+
+    /**
+     * WHEN THIS WAS PAID, the one answer (PAY-3): when the provider got the money, else when staff recorded it, else null.
+     * confirmedAt() alone answers a narrower question: when did STAFF record it.
+     */
+    public function settledAt(): ?DateTimeImmutable
+    {
+        return $this->capturedAt ?? $this->confirmedAt;
+    }
+
     /**
      * When this row stopped being the order's current payment because the
      * obligation it carried was called off (order-lifecycle-design.md §7.3).
@@ -348,7 +385,7 @@ final class Payment
 
     /**
      * The ONE place "money is held on this payment" is decided
-     * (order-lifecycle-design.md §4.1, §11 item 17): the adapter captured
+     * (order-lifecycle-design.md §4.1, §11 item 17): a provider captured
      * it, or a merchant recorded the money as received. Every rule that
      * means "settled" — refusing a second settlement, a refund's target, a
      * shipment's precondition, the panel's payment block — calls this
@@ -399,10 +436,9 @@ final class Payment
      * PENDING is a legitimate, final answer for an offline method (both
      * V1 adapters always return it), so status alone can never tell a
      * resolved attempt from an unresolved one; that indistinguishability
-     * is exactly the gap $attemptedAt exists to close. There is
-     * therefore no restriction here on which PaymentStatus may be
-     * recorded — PENDING, CAPTURED and FAILED are all valid outcomes of
-     * an attempt that genuinely happened.
+     * is exactly the gap $attemptedAt exists to close. PENDING and FAILED
+     * are the two answers an adapter can give. CAPTURED is refused (PAY-3):
+     * an adapter's answer is not proof of money, capture() is the only way.
      *
      * NOT A RETRY MECHANISM — a retry is a NEW Payment row, per
      * payment-domain-design.md §1's own append-only rule (see class
@@ -421,12 +457,51 @@ final class Payment
             );
         }
 
+        if ($status === PaymentStatus::CAPTURED) {
+            throw new InvalidArgumentException('Payment: an attempt is answered pending or failed; only capture() records captured money.');
+        }
+
         self::assertFailureReasonMatchesStatus($status, $failureReason);
 
         $this->status = $status;
         $this->providerReference = $providerReference;
         $this->failureReason = $failureReason;
         $this->attemptedAt = $attemptedAt;
+    }
+
+    /**
+     * Records that the PROVIDER holds this payment's money, once (PAY-3): the only way to CAPTURED. Its one caller is
+     * App\Services\ProviderPaymentRecorder, which has asked the provider and matched the amount under the order lock.
+     *
+     * Accepted from PENDING, neither confirmed nor voided. An attempt that was never answered is accepted too: the money is a
+     * fact, whatever happened to our own answer, so attemptedAt becomes the moment of the capture.
+     *
+     * @throws LogicException a captured, failed, confirmed or voided payment
+     * @throws InvalidArgumentException a blank or too long reference
+     */
+    public function capture(string $providerReference, PaymentMode $mode, DateTimeImmutable $capturedAt): void
+    {
+        if (trim($providerReference) === '' || mb_strlen($providerReference) > self::MAX_PROVIDER_REFERENCE_LENGTH) {
+            throw new InvalidArgumentException('Payment: the provider reference must be not blank and at most '.self::MAX_PROVIDER_REFERENCE_LENGTH.' characters.');
+        }
+
+        if ($this->status !== PaymentStatus::PENDING) {
+            throw new LogicException("Payment is {$this->status->value}; only a pending payment can be captured, once.");
+        }
+
+        if ($this->confirmedAt !== null) {
+            throw new LogicException('Payment was already confirmed by staff; the same money is not recorded twice.');
+        }
+
+        if ($this->voidedAt !== null) {
+            throw new LogicException('Payment was voided; a called-off obligation cannot be captured.');
+        }
+
+        $this->status = PaymentStatus::CAPTURED;
+        $this->providerReference = $providerReference;
+        $this->providerMode = $mode;
+        $this->capturedAt = $capturedAt;
+        $this->attemptedAt ??= $capturedAt;
     }
 
     /**

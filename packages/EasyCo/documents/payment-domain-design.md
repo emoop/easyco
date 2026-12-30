@@ -107,6 +107,12 @@ No `priority`/reservation concept here — mirrors how `inventory-domain-design.
 > open is `App\Orders\OrderPayments`; what the customer is shown as still to pay
 > is `App\Orders\AmountDue`.
 
+> **Note, 2026-12-30 (PAY-3).** The row has two more facts: `captured_at` (when the
+> PROVIDER got the money) and `provider_mode` (`test` | `live`). `CAPTURED` is
+> written only by `Payment::capture()`; `create()` and `recordAttemptResult()`
+> refuse it. `settledAt()` is the one answer to «when was this paid»: `captured_at`,
+> else `confirmed_at`. Section 9 has the whole model.
+
 ## 3. Core entity: PaymentRefund
 
 > **Extended (2026-10-02), `shipping-domain-design.md` §7.2.** A refund also stores its breakdown (goods, shipping, deduction and its reason, total), an operation key, and — for offline methods — the states OWED then PAID_OUT instead of COMPLETED at creation. The status described below ("COMPLETED immediately" for an offline method) is the state of the code today and is superseded by that model.
@@ -183,11 +189,23 @@ V1 ships exactly two adapters, both deterministic, neither calling any external 
 
 A real online provider adapter (Stripe or otherwise) is not built in V1 — see §7 — but the contract's shape does not need to change to accommodate one later: `charge()` would return `CAPTURED`/`FAILED` immediately or `PENDING` pending async confirmation (e.g. a webhook), with a real `providerReference`; `refund()` would return `PENDING`/`FAILED`/`COMPLETED` depending on the provider's own round-trip, exactly matching Stripe's own confirmed `pending`/`succeeded`/`failed` refund statuses.
 
+> **Note, 2026-12-30 (PAY-3).** The part about `charge()` above is replaced. An
+> adapter answers `PENDING` or `FAILED`, and a pending answer carries NO provider
+> reference: `PaymentAttemptResult::captured()` does not exist. Captured money is
+> recorded later, by `App\Services\ProviderPaymentRecorder`, from what the provider
+> says when we ask it. The reference of an opened payment page belongs to the
+> `PaymentSession`, not to the payment (section 9).
+
 ---
 
 ### 4.1 The registry and the descriptor (checkout form v2, C1d-B)
 
 The adapter says how a method is PAID; the checkout also has to know how it is OFFERED. Every payment method registers a `PaymentMethodDescriptor` in the `PaymentMethodRegistry` (`EasyCo\Payment\Registry`, pure PHP) from its own service provider, next to its `payment.adapter.<code>` binding (`PaymentServiceProvider` does it for the two built-in methods). The descriptor is the code, `label(locale)`, an optional `description(locale)` and `placeOrderLabel(locale)` (it must keep the obligation wording of checkout-form-v2-design.md section 7), an optional logo URL, a `PaymentFlow` (OFFLINE | REDIRECT | EMBEDDED), a sort order and an `availability(PaymentAvailabilityContext)` function (country, currency, total in minor units, delivery kind) that says "not for this order". `PaymentMethodAdapterResolver::availableMethods()` answers from the registry; the invariant is "every descriptor has an adapter and every adapter a descriptor" (a test). The checkout page renders one card per method available for ITS context (the store's country and currency, unknown total); the API asks again with the real order and refuses with 422 `payment_method_unavailable`: it never trusts the page. Nothing a descriptor supplies is rendered as HTML; a logo is an `<img>` whose URL must be an http(s) URL or a path of the store. The per-method admin switch (`payment.methods.<code>.enabled`) and the REDIRECT / EMBEDDED contract (`next_action`) are designed (checkout-form-v2-design.md 8.2 and 8.4) and NOT built.
+
+> **Note, 2026-12-30 (PAY-3).** `payments.captured_order_id` and
+> `settled_order_id` below are unchanged. Beside them: `(method,
+> provider_reference)` is unique, so one provider payment settles one payment in
+> the whole shop.
 
 ## 5. Two invariants, two different strengths of guarantee — stated honestly
 
@@ -229,3 +247,39 @@ Unlike §5.1's uniqueness, this is a SUM-aggregate constraint across multiple ro
 - Repository Feature tests (real MySQL): save/round-trip both entities; a real, direct `SHOW CREATE TABLE` confirmation that the `captured_order_id` generated-column unique index exists exactly as described in §5.1 (not assumed from the migration file alone); a real test that attempting to save a second `CAPTURED` `Payment` for the same `orderId` throws a real database-level uniqueness violation, not an application-level rejection — proving §5.1's guarantee is genuinely enforced by the engine, not simulated in PHP.
 - The `settled_order_id` pair, added beside that one for the same stated reason (§5.1): a real `SHOW CREATE TABLE` confirmation that the second generated column's expression and its `pay_settled_order_unique` index exist exactly as described — asserted against the engine *and* asserted not to have widened the `captured_order_id` expression — plus real insertion tests proving the engine refuses a second settled row for one order (a `confirmed` one; a `captured`/`confirmed` pair, in both arrival orders) while any number of `pending`, `failed` and voided rows coexist. `findSettledForOrder()`, `Payment::isSettled()` and the generated column are cross-checked against each other row by row, so the three expressions of one rule cannot drift apart silently. Plus the void's own pair: both new timestamps round-tripping through the repository (and reading back `NULL` when unset), and `Payment::void()` refusing an unanswered, captured, failed, already-confirmed or already-voided row.
 - `PaymentMethodAdapter` tests for both V1 adapters: `CashOnDeliveryPaymentMethodAdapter::charge()` always returns `PENDING` with no `providerReference`; its `refund()` always returns `COMPLETED`; same pair of assertions for `BankTransferPaymentMethodAdapter`.
+
+---
+
+## 9. Money through a provider: the model (PAY-3, 2026-12-30)
+
+No provider is connected yet. This is the model and the one door; it is proven with a method that exists only in tests.
+
+**`Payment::capture(reference, mode, capturedAt)`** is the only way to `CAPTURED`. It accepts a `PENDING` payment that is not confirmed and not voided. An attempt that was never answered is accepted too, because the money is a fact; `attempted_at` then becomes the moment of the capture. The database holds the same rule: `captured` exactly when `captured_at` is set, always with a reference and a mode, never together with `confirmed_at` or `voided_at`.
+
+**`PaymentSession`** (`payment_sessions`) is one hosted payment page opened at a provider for one payment.
+
+| From | To | Method |
+|---|---|---|
+| CREATING | OPEN (the provider's reference and expiry are known) | `markOpen()` |
+| CREATING, OPEN | EXPIRED | `markExpired()` |
+| CREATING, OPEN, EXPIRED | PAID (money wins over an expiry) | `markPaid()` |
+
+- A PAID session never changes again. At most one live session (CREATING or OPEN) exists per payment: a generated column with a unique index.
+- The CREATING row exists before the provider is called, so its `public_id` (a ULID made by us) can be the idempotency key and the name the provider knows it by.
+- It holds no personal data.
+
+**The door: `App\Services\ProviderPaymentRecorder::record(ProviderPaymentFact)`.** The fact means «the provider, asked by us, says this money is in». The body of a webhook is never enough to build one. The order row is locked first, then the session, then the payments are read fresh.
+
+| Outcome | When | Written |
+|---|---|---|
+| CAPTURED | the money matches | the payment, the session, one `payment_captured` event; after the commit the hook `order.payment_captured` |
+| UNMATCHED | the money is real and does not fit the order | the session with the paid amount and the reason, one `payment_unmatched` event; the payment is not touched |
+| ALREADY_RECORDED | the same money again | nothing |
+| CONFLICT | other money for a paid session, or a provider payment already recorded elsewhere | nothing; one error log line with ids |
+| UNKNOWN | not our session, method, mode or provider session | nothing |
+
+**Unmatched money** has one reason, the first that applies: `order_closed` (cancelled or refunded), `already_paid` (a payment of the order is settled), `payment_not_open` (voided or failed), `amount_mismatch` (amount or currency). The order does not become paid and its status never changes here. Staff see the reason as a sentence in the order's history.
+
+**When the door throws.** Only when the database itself fails (a lost connection, a lock that was not given in time). Nothing is written then, and the caller must ask again later.
+
+**Not built yet:** creating a session at a provider, expiring old sessions, the webhook and the question to the provider, refunds through a provider, and a list of unmatched money for staff.

@@ -6,6 +6,7 @@ use DateTimeImmutable;
 use EasyCo\Payment\Contracts\PaymentRepository;
 use EasyCo\Payment\Enums\PaymentStatus;
 use EasyCo\Payment\Payment;
+use EasyCo\Payment\Tests\CapturedPayment;
 use EasyCo\Payment\Persistence\Eloquent\PaymentModel;
 use EasyCo\Pricing\Money;
 use Illuminate\Database\QueryException;
@@ -67,7 +68,7 @@ class EloquentPaymentRepositoryTest extends TestCase
     public function test_find_by_order_id_returns_every_attempt_for_that_order(): void
     {
         $first = Payment::create('order-retry', 'card_stripe', $this->amount(), PaymentStatus::FAILED, failureReason: 'card_declined');
-        $second = Payment::create('order-retry', 'card_stripe', $this->amount(), PaymentStatus::CAPTURED, providerReference: 'ch_1');
+        $second = CapturedPayment::make('order-retry', 'card_stripe', $this->amount(), 'ch_1');
         $other = Payment::create('order-other', 'cash_on_delivery', $this->amount(), PaymentStatus::PENDING);
 
         $this->repository()->save($first);
@@ -85,10 +86,10 @@ class EloquentPaymentRepositoryTest extends TestCase
 
     public function test_a_second_captured_payment_for_the_same_order_id_is_rejected_by_the_database_itself(): void
     {
-        $first = Payment::create('order-double-capture', 'card_stripe', $this->amount(), PaymentStatus::CAPTURED, providerReference: 'ch_1');
+        $first = CapturedPayment::make('order-double-capture', 'card_stripe', $this->amount(), 'ch_1');
         $this->repository()->save($first);
 
-        $second = Payment::create('order-double-capture', 'card_stripe', $this->amount(), PaymentStatus::CAPTURED, providerReference: 'ch_2');
+        $second = CapturedPayment::make('order-double-capture', 'card_stripe', $this->amount(), 'ch_2');
 
         // Proving the database engine itself rejects the second CAPTURED
         // row — a genuine QueryException from the pay_captured_order_unique
@@ -139,7 +140,7 @@ class EloquentPaymentRepositoryTest extends TestCase
         $this->repository()->save($payment);
         $id = $payment->id();
 
-        $payment->recordAttemptResult(PaymentStatus::CAPTURED, 'ch_999', null, new DateTimeImmutable('2026-09-10 12:00:00'));
+        CapturedPayment::capture($payment, 'ch_999', new DateTimeImmutable('2026-09-10 12:00:00'));
         $this->repository()->save($payment);
 
         $this->assertSame($id, $payment->id());
@@ -255,7 +256,7 @@ class EloquentPaymentRepositoryTest extends TestCase
     public function test_the_engine_refuses_a_captured_and_a_confirmed_payment_for_the_same_order(): void
     {
         $captured = Payment::create('order-captured-then-confirmed', 'card_stripe', $this->amount(), PaymentStatus::PENDING);
-        $captured->recordAttemptResult(PaymentStatus::CAPTURED, 'ch_1', null, new DateTimeImmutable('2026-09-28 12:00:00'));
+        CapturedPayment::capture($captured, 'ch_1', new DateTimeImmutable('2026-09-28 12:00:00'));
         $this->repository()->save($captured);
 
         $confirmed = Payment::create('order-captured-then-confirmed', 'bank_transfer', $this->amount(), PaymentStatus::PENDING);
@@ -274,7 +275,7 @@ class EloquentPaymentRepositoryTest extends TestCase
         $this->repository()->save($confirmedFirst);
 
         $capturedSecond = Payment::create('order-confirmed-then-captured', 'card_stripe', $this->amount(), PaymentStatus::PENDING);
-        $capturedSecond->recordAttemptResult(PaymentStatus::CAPTURED, 'ch_2', null, new DateTimeImmutable('2026-09-28 13:00:00'));
+        CapturedPayment::capture($capturedSecond, 'ch_2', new DateTimeImmutable('2026-09-28 13:00:00'));
 
         try {
             $this->repository()->save($capturedSecond);
@@ -369,7 +370,7 @@ class EloquentPaymentRepositoryTest extends TestCase
         $this->repository()->save($older);
 
         $captured = Payment::create('order-captured-with-retry', 'card_stripe', $this->amount(), PaymentStatus::PENDING);
-        $captured->recordAttemptResult(PaymentStatus::CAPTURED, 'ch_3', null, new DateTimeImmutable('2026-09-28 17:30:00'));
+        CapturedPayment::capture($captured, 'ch_3', new DateTimeImmutable('2026-09-28 17:30:00'));
         $this->repository()->save($captured);
 
         $this->assertSame($captured->id(), $this->repository()->findSettledForOrder('order-captured-with-retry')?->id());
@@ -389,7 +390,7 @@ class EloquentPaymentRepositoryTest extends TestCase
         $this->repository()->save($confirmed);
 
         $captured = Payment::create('agree-order-2', 'card_stripe', $this->amount(), PaymentStatus::PENDING);
-        $captured->recordAttemptResult(PaymentStatus::CAPTURED, 'ch_4', null, new DateTimeImmutable('2026-09-28 18:00:00'));
+        CapturedPayment::capture($captured, 'ch_4', new DateTimeImmutable('2026-09-28 18:00:00'));
         $this->repository()->save($captured);
 
         $voided = Payment::create('agree-order-3', 'bank_transfer', $this->amount(), PaymentStatus::PENDING);

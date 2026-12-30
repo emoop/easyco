@@ -995,6 +995,11 @@ index only when a real query needs it
 (`2026_09_25_000001_add_priceable_id_index_to_operational_sales_sale_lines_table.php`
 was added on exactly that basis).
 
+> **Note, 2026-12-30 (PAY-3).** Two more types, both without a status change and
+> with `payment_id`: `payment_captured` (a provider's money settled the payment) and
+> `payment_unmatched` (a provider's money did not fit the order; `reason` is a closed
+> code, shown as a sentence). `payment_confirmed` now carries `payment_id` too.
+
 ### 6.2 The writer: `App\Services\OrderEventRecorder`
 
 One public method, called by §5.2 and §4.3 **inside** their own transactions:

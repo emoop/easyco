@@ -585,7 +585,7 @@ class PaymentReceiptCorrectionTest extends TestCase
         $receipt = $this->receive($order, 9000);
         // Another payment of the same order already holds the money: the confirmer's courtesy check refuses the settlement.
         $other = \EasyCo\Payment\Payment::create($order['orderId'], 'bank_transfer', $this->eur(10000), \EasyCo\Payment\Enums\PaymentStatus::PENDING);
-        $other->recordAttemptResult(\EasyCo\Payment\Enums\PaymentStatus::CAPTURED, 'ref', null, new DateTimeImmutable('2026-09-28 09:00:00'));
+        \EasyCo\Payment\Tests\CapturedPayment::capture($other, 'ref', new DateTimeImmutable('2026-09-28 09:00:00'));
         app(PaymentRepository::class)->save($other);
         $before = $this->snapshot($order);
         $this->hooks = [];

@@ -2,10 +2,12 @@
 
 namespace Tests\Feature\Concurrency;
 
+use App\Enums\ProviderPaymentOutcome;
 use App\Services\MoneyOnlyRefunder;
 use App\Services\MoneyOnlyRefundRequest;
 use App\Services\OrderPaymentConfirmer;
 use App\Services\OrderStatusChanger;
+use App\Services\ProviderPaymentRecorder;
 use App\Services\RefundRequest;
 use Closure;
 use DateTimeImmutable;
@@ -19,6 +21,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Tests\Concerns\BuildsRefundableOrders;
+use Tests\Concerns\OpensPaymentSessions;
+use Tests\Support\FakeOnlinePayment;
 use Tests\TestCase;
 
 /**
@@ -32,6 +36,7 @@ use Tests\TestCase;
 class LockIsFirstStatementTest extends TestCase
 {
     use BuildsRefundableOrders;
+    use OpensPaymentSessions;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -109,5 +114,24 @@ class LockIsFirstStatementTest extends TestCase
 
         $this->assertOrderLock($this->firstStatementInsideTheTransaction(fn () => app(OrderPaymentConfirmer::class)->confirm((string) $payment->id(), $this->at())));
         $this->assertNotNull(DB::table('payments')->where('id', $payment->id())->value('confirmed_at'));
+    }
+
+    public function test_recording_a_providers_money_takes_the_order_lock_first_then_the_session(): void
+    {
+        FakeOnlinePayment::install($this->app);
+        ['fact' => $fact, 'payment' => $payment] = $this->onlineOrderWithSession();
+
+        $statements = [];
+        $this->assertOrderLock($this->firstStatementInsideTheTransaction(function () use ($fact, &$statements): void {
+            DB::listen(function (QueryExecuted $query) use (&$statements): void {
+                $statements[] = $query->sql;
+            });
+            $this->assertSame(ProviderPaymentOutcome::CAPTURED, app(ProviderPaymentRecorder::class)->record($fact));
+        }));
+
+        $lock = array_key_first(array_filter($statements, static fn (string $sql): bool => str_ends_with($sql, 'for update')));
+        $this->assertMatchesRegularExpression('/from `payment_sessions` .*for update$/', $statements[$lock + 1], 'the session is locked next');
+        $this->assertStringContainsString('from `payments`', $statements[$lock + 2], 'and only then are the payments read');
+        $this->assertNotNull(DB::table('payments')->where('id', $payment->id())->value('captured_at'));
     }
 }

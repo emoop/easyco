@@ -58,6 +58,7 @@ use EasyCo\Promotions\Promotion;
 use EasyCo\Promotions\PromotionRedemption;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Tests\Concerns\ProvidesCheckoutShipping;
 use Tests\TestCase;
@@ -807,5 +808,115 @@ class CheckoutOrchestratorTest extends TestCase
         } catch (\App\Services\Exceptions\PaymentMethodUnavailableException) {
             $this->assertSame(0, \Illuminate\Support\Facades\DB::table('orders')->count());
         }
+    }
+
+    /** PAY-3: the provider told us about the money while the adapter's call was still running. The late answer must not replace what the database holds. */
+    public function test_an_answer_that_arrives_after_another_writer_never_overwrites_the_row(): void
+    {
+        foreach ([
+            'captured meanwhile' => [
+                PaymentAttemptResult::pending(),
+                static fn (Payment $payment) => \EasyCo\Payment\Tests\CapturedPayment::capture($payment, 'pi_early'),
+                [PaymentStatus::CAPTURED, 'pi_early', null],
+            ],
+            'captured meanwhile, and the late answer is a refusal' => [
+                PaymentAttemptResult::failed('timeout'),
+                static fn (Payment $payment) => \EasyCo\Payment\Tests\CapturedPayment::capture($payment, 'pi_early_2'),
+                [PaymentStatus::CAPTURED, 'pi_early_2', null],
+            ],
+            'answered meanwhile' => [
+                PaymentAttemptResult::pending(),
+                static fn (Payment $payment) => $payment->recordAttemptResult(PaymentStatus::FAILED, null, 'declined', new DateTimeImmutable('2026-09-05 12:00:01')),
+                [PaymentStatus::FAILED, null, 'declined'],
+            ],
+        ] as $case => [$answer, $otherWriter, $expected]) {
+            $this->app->bind('payment.adapter.cash_on_delivery', fn () => new class($answer, $otherWriter) implements PaymentMethodAdapter {
+                public function __construct(private PaymentAttemptResult $answer, private \Closure $otherWriter) {}
+
+                public function charge(Money $amount, PaymentContext $context): PaymentAttemptResult
+                {
+                    $payment = app(PaymentRepository::class)->findByOrderId($context->orderId)[0];
+                    ($this->otherWriter)($payment);
+                    app(PaymentRepository::class)->save($payment);
+
+                    return $this->answer;
+                }
+
+                public function refund(Payment $original, Money $amount, PaymentContext $context): PaymentRefundAttemptResult
+                {
+                    throw new RuntimeException('Not exercised by this test.');
+                }
+
+                public function isOffline(): bool
+                {
+                    return true;
+                }
+            });
+
+            $cart = $this->guestCart();
+            $this->addLine($cart, $this->pricedPurchasableVariation('10.00', 10), 1);
+            $result = app(CheckoutOrchestrator::class)->place($this->guestCheckoutInput($cart->id()), new DateTimeImmutable('2026-09-05 12:00:00'));
+
+            $stored = app(PaymentRepository::class)->findByOrderId((string) $result->order()->id());
+            $this->assertCount(1, $stored, $case);
+            $this->assertSame($expected, [$stored[0]->status(), $stored[0]->providerReference(), $stored[0]->failureReason()], $case);
+            $this->assertEquals($stored[0], $result->payment(), "{$case}: the result reports what the database holds");
+            $this->assertFalse($result->paymentNeedsAttention(), $case);
+        }
+    }
+
+    /** PAY-3: the answer is stored in a transaction of its own that starts with the order lock; charge() runs outside any transaction. */
+    public function test_the_answer_is_stored_under_the_order_lock_and_the_charge_is_outside(): void
+    {
+        $log = [];
+        $base = DB::transactionLevel();
+        $this->app->bind('payment.adapter.cash_on_delivery', function () use (&$log, $base) {
+            return new class(function () use (&$log, $base): void {
+                $log[] = 'charge at level '.(DB::transactionLevel() - $base);
+            }) implements PaymentMethodAdapter {
+                public function __construct(private \Closure $onCharge) {}
+
+                public function charge(Money $amount, PaymentContext $context): PaymentAttemptResult
+                {
+                    ($this->onCharge)();
+
+                    return PaymentAttemptResult::pending();
+                }
+
+                public function refund(Payment $original, Money $amount, PaymentContext $context): PaymentRefundAttemptResult
+                {
+                    throw new RuntimeException('Not exercised by this test.');
+                }
+
+                public function isOffline(): bool
+                {
+                    return true;
+                }
+            };
+        });
+        $cart = $this->guestCart();
+        $this->addLine($cart, $this->pricedPurchasableVariation('10.00', 10), 1);
+        DB::listen(function ($query) use (&$log): void {
+            $log[] = $query->sql;
+        });
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Database\Events\TransactionBeginning::class, function () use (&$log): void {
+            $log[] = 'BEGIN';
+        });
+        \Illuminate\Support\Facades\Event::listen(\Illuminate\Database\Events\TransactionCommitted::class, function () use (&$log): void {
+            $log[] = 'COMMIT';
+        });
+
+        app(CheckoutOrchestrator::class)->place($this->guestCheckoutInput($cart->id()), new DateTimeImmutable('2026-09-05 12:00:00'));
+
+        $after = array_slice($log, (int) array_search('charge at level 0', $log, true));
+        $this->assertSame(['charge at level 0', 'BEGIN'], array_slice($after, 0, 2));
+        $this->assertStringContainsString('from `orders`', $after[2]);
+
+        if (in_array(DB::getDriverName(), ['mysql', 'mariadb'], true)) {
+            $this->assertStringEndsWith('for update', $after[2]);
+        }
+
+        // the lock, the fresh row, and the save (its own read and the UPDATE): the whole price of the safe write
+        $this->assertSame(4, (int) array_search('COMMIT', $after, true) - 2);
     }
 }

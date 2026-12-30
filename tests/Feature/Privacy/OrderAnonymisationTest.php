@@ -52,7 +52,7 @@ class OrderAnonymisationTest extends TestCase
         'order_invoice_details' => ['legal_name', 'tax_id', 'company_registration_number', 'representative', 'city', 'postal_code', 'address_line_1', 'address_line_2', 'invoice_email', 'updated_at'],
         'order_attributions' => ['ip', 'user_agent', 'visitor_id', 'account_id', 'referrer_url', 'landing_page_url', 'first_landing_page_url', 'click_id_value', 'updated_at'],
         'order_events' => ['reason'],
-        'payments' => ['failure_reason'],
+        'payments' => ['failure_reason', 'settlement_reason'],
         'payment_refunds' => ['reason', 'failure_reason', 'paid_out_note', 'paid_out_reference', 'cancelled_reason', 'deduction_reason'],
         'payment_receipts' => ['bank_reference'],
     ];
@@ -659,5 +659,24 @@ class OrderAnonymisationTest extends TestCase
         $this->assertSame($marginal, $cost[3] - $cost[2], 'a flat cost per order: the third costs what the second did');
         $this->assertSame(self::PINNED_PER_ORDER, $marginal, 'queries per anonymised order (pinned)');
         $this->assertSame(self::PINNED_FIXED, $cost[1] - $marginal, 'queries of a run apart from the orders (pinned)');
+    }
+
+    /** PAY-3: why a different amount was accepted is staff free text about the customer; the accepted amount itself stays, and its CHECK needs a text beside it. */
+    public function test_the_reason_of_an_accepted_difference_is_replaced_and_the_amounts_stay(): void
+    {
+        $accepted = $this->oldOrder('2013-03-10 12:00');
+        $plain = $this->oldOrder('2013-03-11 12:00', 'plain@example.com');
+        DB::table('payments')->where('order_id', $accepted)->update([
+            'status' => 'pending', 'failure_reason' => null, 'confirmed_at' => '2013-03-12 10:00:00', 'settled_amount_minor' => 1500, 'settlement_reason' => 'Ivan Ivanov sent less',
+        ]);
+        $before = (array) DB::table('payments')->where('order_id', $accepted)->first();
+
+        foreach ([$accepted, $plain] as $id) {
+            $this->assertTrue(app(\App\Privacy\OrderAnonymiser::class)->anonymise($id, new \DateTimeImmutable('2020-01-01'), new \DateTimeImmutable()));
+        }
+
+        $this->assertSame(['settlement_reason' => 'Анонимизиран'] + $before, ['settlement_reason' => 'Анонимизиран'] + (array) DB::table('payments')->where('order_id', $accepted)->first(), 'only the reason changed');
+        $this->assertSame('Анонимизиран', DB::table('payments')->where('order_id', $accepted)->value('settlement_reason'));
+        $this->assertNull(DB::table('payments')->where('order_id', $plain)->value('settlement_reason'));
     }
 }

@@ -685,7 +685,7 @@ class NeedsAttentionPageTest extends TestCase
 
         DB::table('payments')->where('id', $voided->id())->update(['voided_at' => now()]);
         DB::table('payments')->where('id', $confirmed->id())->update(['confirmed_at' => now()]);
-        DB::table('payments')->where('id', $captured->id())->update(['status' => 'captured']);
+        DB::table('payments')->where('id', $captured->id())->update(['status' => 'captured', 'captured_at' => now(), 'provider_reference' => 'ref-1', 'provider_mode' => 'test']);
         DB::table('payments')->where('id', $failed->id())->update(['status' => 'failed', 'failure_reason' => 'declined']);
 
         $this->assertSame(1, $source->count());
