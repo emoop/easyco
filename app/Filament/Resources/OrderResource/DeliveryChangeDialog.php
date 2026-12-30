@@ -8,6 +8,7 @@ use App\Couriers\PickupPointLists;
 use App\Filament\Resources\OrderResource;
 use App\Filament\Support\HelpLink;
 use App\Orders\OrderDeliveryBalance;
+use App\Orders\OrderPayments;
 use App\Rules\KnownCountryCode;
 use App\Rules\PlainMultilineText;
 use App\Rules\PlainText;
@@ -684,12 +685,12 @@ final class DeliveryChangeDialog
         if ($settled !== null) {
             array_push($lines, ...self::settledPreview($get, $settled, $plan->total));
         } else {
-            $pending = array_values(array_filter($payments, static fn ($payment): bool => ! $payment->isVoided()));
+            $open = OrderPayments::open($payments);
 
             if ($plan->total->equals($order->total())) {
                 $lines[] = __('orders.delivery_change.preview.unchanged');
-            } elseif ($pending !== []) {
-                $lines[] = __('orders.delivery_change.preview.'.($pending[0]->method() === 'bank_transfer' ? 'bank' : 'cod'), ['old' => self::money($order->total()), 'new' => self::money($plan->total)]);
+            } elseif (($owing = OrderPayments::current($open)) !== null) {
+                $lines[] = __('orders.delivery_change.preview.'.($owing->method() === 'bank_transfer' ? 'bank' : 'cod'), ['old' => self::money($order->total()), 'new' => self::money($plan->total)]);
             }
         }
 

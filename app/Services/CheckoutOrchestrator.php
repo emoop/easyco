@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Orders\OrderPayments;
 use App\Services\Exceptions\PaymentMethodBlockedException;
 use App\Services\Exceptions\PaymentMethodUnavailableException;
 use EasyCo\Order\IdentityKeys;
@@ -458,12 +459,12 @@ final class CheckoutOrchestrator
 
     /**
      * The order's payment row as the database holds it (a read only), or null when there is none or the read fails.
-     * V1 has one payment per order; the first is the one.
+     * Which row is App\Orders\OrderPayments::current().
      */
     private function storedPayment(string $orderId): ?Payment
     {
         try {
-            return $this->payments->findByOrderId($orderId)[0] ?? null;
+            return OrderPayments::current($this->payments->findByOrderId($orderId));
         } catch (Throwable) {
             return null;
         }

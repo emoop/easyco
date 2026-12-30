@@ -14,6 +14,7 @@ use Closure;
 use DateTimeImmutable;
 use App\Hooks\AfterCommit;
 use App\Hooks\HookEventContext;
+use App\Orders\OrderPayments;
 use EasyCo\OperationalSales\Contracts\SaleLineRepository;
 use EasyCo\OperationalSales\Enums\SaleLineType;
 use EasyCo\OperationalSales\SaleLine;
@@ -896,16 +897,9 @@ final class OrderStatusChanger
      */
     private function confirmDeliveryPaymentIfEligible(string $orderId, DateTimeImmutable $occurredAt): ?Payment
     {
-        // §10 stage 7b: this used to be an inline copy of §4.5's own
-        // predicate — now Payment::isConfirmable() itself, extracted
-        // because a real second caller (the admin panel's "Mark as
-        // received" action) needed to ask the same question without a
-        // second inline copy. No behaviour change: the formula is
-        // byte-for-byte what this closure computed before.
-        $confirmable = array_values(array_filter(
-            $this->payments->findByOrderId($orderId),
-            static fn (Payment $payment): bool => $payment->isConfirmable(),
-        ));
+        // §4.5's own predicate: Payment::isConfirmable(), asked through
+        // OrderPayments::open().
+        $confirmable = OrderPayments::open($this->payments->findByOrderId($orderId));
 
         if (count($confirmable) !== 1) {
             return null;

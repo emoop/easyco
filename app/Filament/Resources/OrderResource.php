@@ -52,6 +52,7 @@ use App\Couriers\TrackingLinks;
 use App\Services\OrderContextReader;
 use App\Services\OrderContextView;
 use App\Filament\Resources\OrderResource\DeliveryChangeDialog;
+use App\Orders\OrderPayments;
 use App\Services\OrderEditFormMapper;
 use App\Services\OrderEditor;
 use App\Services\OrderLineProductSearch;
@@ -711,7 +712,7 @@ class OrderResource extends Resource
                                 ->inlineLabel()
                                 ->extraEntryWrapperAttributes(['style' => self::PAIR_STYLE])
                                 // ORD-UI-2c: the current attempt's method, or (all attempts voided) the newest attempt's; «no record» only with no payment rows
-                                ->getStateUsing(fn (OrderModel $record): string => ($payment = static::forOrder($record)->latestPayment ?? static::newestPayment(static::forOrder($record)->payments)) !== null
+                                ->getStateUsing(fn (OrderModel $record): string => ($payment = static::forOrder($record)->latestPayment ?? OrderPayments::newest(static::forOrder($record)->payments)) !== null
                                     ? static::optionLabel('payment_method', $payment->method())
                                     : __('orders.no_payment')),
                             // ORD-UI-2: the old «Payment» card is merged here. ONE row says whether the money is in; for a bank transfer a partial, over or accepted
@@ -3891,7 +3892,7 @@ class OrderResource extends Resource
 
         usort($others, static::newerFirst(...));
 
-        $newest = static::newestPayment($view->payments)?->id();
+        $newest = OrderPayments::newest($view->payments)?->id();
 
         return array_map(static function (Payment $payment) use ($newest): array {
             $money = $payment->amount();
@@ -3939,18 +3940,10 @@ class OrderResource extends Resource
         return '<div class="eo-ph"><div class="eo-ph-wide"><table><thead><tr>'.$head.'</tr></thead><tbody>'.$body.'</tbody></table></div><ul class="eo-ph-narrow">'.$entries.'</ul></div>';
     }
 
-    /** Newest attempt first: by the time it was attempted, then by id (the order the page lists them in). */
+    /** The order the payment history lists the rows in: by the time of the attempt, then by id. Which row is the newest is OrderPayments::newest(). */
     private static function newerFirst(Payment $a, Payment $b): int
     {
         return [$b->attemptedAt()?->getTimestamp() ?? 0, (int) $b->id()] <=> [$a->attemptedAt()?->getTimestamp() ?? 0, (int) $a->id()];
-    }
-
-    /** @param  array<int, Payment>  $payments */
-    private static function newestPayment(array $payments): ?Payment
-    {
-        usort($payments, static::newerFirst(...));
-
-        return $payments[0] ?? null;
     }
 
     /** History's fixed column set, in order — see historyRows()'s own docblock for what each key is. @return array<int, array{key: string, label: string}> */

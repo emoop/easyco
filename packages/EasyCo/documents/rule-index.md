@@ -75,6 +75,8 @@ Names are short class names; where two classes share a name the full name is wri
 | A waybill built from a module's draft | `ShipmentDraftVerifier::verify` | `ShipmentDraftVerifierTest` |
 | The amount to collect on delivery | `CollectOnDelivery::minor` | `ModuleBoundaryDoorsTest` |
 | The rows behind the amount to collect | `CollectOnDeliveryRows::forOrder` | `CollectOnDeliveryRowsDoorTest` |
+| Which of an order's payment rows is the current, settled, newest or open one | `OrderPayments::current`, `OrderPayments::settled`, `OrderPayments::newest`, `OrderPayments::open` | `OrderPaymentsDoorTest` |
+| What the customer is shown as still to pay | `AmountDue::of` | `OrderPaymentsDoorTest` |
 
 ## Text & encoding
 

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Orders\OrderPayments;
 use EasyCo\Media\Enums\MediaType;
 use EasyCo\Media\Enums\ProcessingStatus;
 use EasyCo\OperationalSales\Contracts\ClientRepository;
@@ -39,9 +40,9 @@ use RuntimeException;
  *    applyListAggregates() correlated-subquery select list was removed
  *    together with the client/channel/item-count/latest-payment columns
  *    that used it. "Latest payment" here MEANS the CURRENT payment —
- *    the newest payments row for the order by attempted_at DESC, id DESC
- *    whose voided_at is NULL (order-lifecycle-design.md §7.3) — and
- *    forOrder() below applies the identical rule, so the list's filter
+ *    App\Orders\OrderPayments::current(): the settled row, else the newest by
+ *    id, voided ones excluded (order-lifecycle-design.md §7.3) —
+ *    forOrder() below asks that door, and the filter its SQL twin, so the list's filter
  *    and the View page can never disagree about which payment an order's
  *    obligations live on.
  *  - forOrder(): the single-order View page's full read, assembled from
@@ -133,7 +134,7 @@ final class OrderAdminReader
     public function paymentMethodOptions(): array
     {
         return DB::table('orders')
-            ->selectSub($this->latestPaymentColumnSubquery('method'), 'latest_payment_method')
+            ->selectSub(self::latestPaymentColumnSubquery('method'), 'latest_payment_method')
             ->distinct()
             ->get()
             ->pluck('latest_payment_method')
@@ -152,36 +153,49 @@ final class OrderAdminReader
      */
     public function applyLatestPaymentMethodFilter(Builder $query, string $method): Builder
     {
-        return $query->where($this->latestPaymentColumnSubquery('method'), '=', $method);
+        return $query->where(self::latestPaymentColumnSubquery('method'), '=', $method);
     }
 
     /**
-     * D6: "the most recent payment row (by attempted_at, then id)".
-     * MySQL's own DESC ordering already puts NULL attempted_at rows
-     * last (NULL sorts lowest) — a still-unanswered attempt never
-     * outranks an already-answered one under this same rule, matching
-     * exactly what forOrder() below does via a real ORDER BY for the
-     * single-order case, so list and view never disagree about which
-     * payment is "the" one shown.
-     *
-     * THE "CURRENT PAYMENT" DEFINITION, IN FULL
-     * (order-lifecycle-design.md §7.3, §11 item 19): the newest payments row
-     * for the order by attempted_at DESC, id DESC **whose voided_at is
-     * NULL**. The voided_at condition is not an extra rule bolted on — it is
-     * the other half of "current": a row whose obligation was called off
-     * (voided_at set) is still visible in the order's payment trail but is
-     * never the row the order currently owes on, so it must never be the
-     * row the list's filter matches or the View page shows.
+     * THE SQL TWIN of App\Orders\OrderPayments::current(), for queries that cannot load the rows, and the only one: the
+     * order's payment rows that are NOT voided, the settled one first (settled_order_id, the generated column), then the
+     * newest by id. attempted_at takes no part. A voided row stays in the payment trail and is never the current one.
      */
-    private function latestPaymentColumnSubquery(string $column): \Illuminate\Database\Query\Builder
+    private static function latestPaymentColumnSubquery(string $column): \Illuminate\Database\Query\Builder
     {
         return DB::table('payments')
             ->select("payments.{$column}")
             ->whereRaw('payments.order_id = CAST(orders.id AS CHAR)')
             ->whereNull('payments.voided_at')
-            ->orderByDesc('payments.attempted_at')
+            ->orderByRaw('payments.settled_order_id IS NOT NULL DESC')
             ->orderByDesc('payments.id')
             ->limit(1);
+    }
+
+    /**
+     * OrderPayments::named()'s method for many orders in ONE query: the current payment's, or - when every row of an order is
+     * voided - the newest row's. An order with no payment row has no key.
+     *
+     * @param  list<int|string>  $orderIds
+     * @return array<int|string, string> keyed by order id
+     */
+    public static function paymentMethodsOf(array $orderIds): array
+    {
+        $newest = DB::table('payments')
+            ->select('payments.method')
+            ->whereRaw('payments.order_id = CAST(orders.id AS CHAR)')
+            ->orderByDesc('payments.id')
+            ->limit(1);
+
+        return DB::table('orders')
+            ->whereIn('orders.id', $orderIds)
+            ->select('orders.id')
+            ->selectSub(self::latestPaymentColumnSubquery('method'), 'current_method')
+            ->selectSub($newest, 'newest_method')
+            ->get()
+            ->mapWithKeys(static fn (object $row): array => [$row->id => $row->current_method ?? $row->newest_method])
+            ->filter()
+            ->all();
     }
 
     /**
@@ -250,40 +264,14 @@ final class OrderAdminReader
             ->where('order_id', $orderId)
             ->exists();
 
-        // Same "by attempted_at, then id" rule as
-        // latestPaymentColumnSubquery() above, applied directly (one
-        // order, not a correlated subquery) — findById() afterward goes
-        // through the real domain Payment (safe; unlike SaleLine,
-        // Payment's own reconstitution has no similarly brittle
-        // unconditional constructor check for older rows — confirmed
-        // against its installed source).
-        //
-        // THE SAME "CURRENT PAYMENT" DEFINITION, voided_at INCLUDED
-        // (order-lifecycle-design.md §7.3, §11 item 19): the newest row by
-        // attempted_at DESC, id DESC whose voided_at is NULL. Every row
-        // stays visible in the payment trail below this one; what a void
-        // removes is only the row's claim to be the order's current
-        // payment. Both reads therefore carry the identical condition, or
-        // the list's filter and this page would disagree about the same
-        // order.
-        $latestPaymentId = DB::table('payments')
-            ->where('order_id', $orderId)
-            ->whereNull('voided_at')
-            ->orderByDesc('attempted_at')
-            ->orderByDesc('id')
-            ->limit(1)
-            ->value('id');
-
-        $latestPayment = $latestPaymentId !== null
-            ? $this->payments->findById((string) $latestPaymentId)
-            : null;
-
         // EVERY payment row, the current one and the voided/failed ones, in ONE
-        // read (it replaces the old attempt COUNT, which added a customer's
-        // genuine retries to the reissues an edit causes and meant nothing).
-        // The page splits them by facts the rows already carry: the current
-        // payment (above), status FAILED, voidedAt set.
+        // read. WHICH of them is current is OrderPayments' question
+        // (order-lifecycle-design.md §7.3, §11 item 19); the list's filter asks
+        // the same one in SQL (latestPaymentColumnSubquery()). The page splits
+        // the rows by facts they already carry: the current payment, status
+        // FAILED, voidedAt set.
         $payments = $this->payments->findByOrderId($orderId);
+        $latestPayment = OrderPayments::current($payments);
 
         // §6.3's one events read: the whole history in a single query, oldest
         // first, tie-broken by id. No join to `staff` — staff_name is the row's

@@ -61,6 +61,7 @@ final class EloquentPaymentRepository implements PaymentRepository
     public function findByOrderId(string $orderId): array
     {
         return PaymentModel::where('order_id', $orderId)
+            ->orderBy('id')
             ->get()
             ->map(fn (PaymentModel $model) => $this->toDomainPayment($model))
             ->all();

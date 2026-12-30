@@ -101,6 +101,12 @@ No `priority`/reservation concept here — mirrors how `inventory-domain-design.
 
 ---
 
+> **Note, 2026-12-30 (PAY-1).** An order can hold several payment rows.
+> `PaymentRepository::findByOrderId()` returns them ordered by id; no caller
+> takes one by its place in the list. Which row is current, settled, newest or
+> open is `App\Orders\OrderPayments`; what the customer is shown as still to pay
+> is `App\Orders\AmountDue`.
+
 ## 3. Core entity: PaymentRefund
 
 > **Extended (2026-10-02), `shipping-domain-design.md` §7.2.** A refund also stores its breakdown (goods, shipping, deduction and its reason, total), an operation key, and — for offline methods — the states OWED then PAID_OUT instead of COMPLETED at creation. The status described below ("COMPLETED immediately" for an offline method) is the state of the code today and is superseded by that model.

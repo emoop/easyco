@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Orders\OrderPayments;
 use DateTimeImmutable;
 use EasyCo\Payment\Contracts\PaymentRepository;
 use EasyCo\Payment\Enums\PaymentStatus;
@@ -51,13 +52,7 @@ final class PendingPaymentReissuer
      */
     public function currentPending(array $orderPayments, string $orderId): ?Payment
     {
-        $eligible = array_values(array_filter(
-            $orderPayments,
-            static fn (Payment $payment): bool => $payment->status() === PaymentStatus::PENDING
-                && $payment->attemptedAt() !== null
-                && $payment->confirmedAt() === null
-                && ! $payment->isVoided(),
-        ));
+        $eligible = OrderPayments::open($orderPayments);
 
         if (count($eligible) > 1) {
             throw new InvalidArgumentException(

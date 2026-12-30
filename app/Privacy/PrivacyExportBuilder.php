@@ -2,6 +2,8 @@
 
 namespace App\Privacy;
 
+use App\Services\OrderAdminReader;
+use App\Services\OrderCurrentLinesResolver;
 use EasyCo\Account\Persistence\Eloquent\AccountModel;
 use EasyCo\Extensibility\Hook;
 use EasyCo\Order\IdentityKeys;
@@ -128,15 +130,15 @@ final class PrivacyExportBuilder
             })
             ->chunkById(max(1, $this->chunk), function ($chunk) use (&$orders, &$consents): void {
                 $ids = $chunk->pluck('id')->all();
-                $lines = $this->linesOf($chunk->pluck('transaction_id')->all());
+                $lines = app(OrderCurrentLinesResolver::class)->resolveRowsForOrders($chunk->pluck('transaction_id', 'id')->all());
                 $invoices = DB::table('order_invoice_details')->whereIn('order_id', $ids)->get()->keyBy('order_id');
                 $attributions = DB::table('order_attributions')->whereIn('order_id', $ids)->get(['order_id', 'ip', 'user_agent'])->keyBy('order_id');
-                $methods = DB::table('payments')->whereIn('order_id', $ids)->orderBy('id')->pluck('method', 'order_id');
+                $methods = OrderAdminReader::paymentMethodsOf($ids);
                 $events = DB::table('order_events')->whereIn('order_id', $ids)->whereIn('type', self::EVENTS)->orderBy('occurred_at')->orderBy('id')
                     ->get(['order_id', 'type', 'from_status', 'to_status', 'occurred_at'])->groupBy('order_id');
 
                 foreach ($chunk as $order) {
-                    $orders[] = $this->order($order, $lines[$order->transaction_id] ?? [], $invoices[$order->id] ?? null, $attributions[$order->id] ?? null, $methods[$order->id] ?? null, $events[$order->id] ?? collect());
+                    $orders[] = $this->order($order, array_column($lines[$order->id], 'row'), $invoices[$order->id] ?? null, $attributions[$order->id] ?? null, $methods[$order->id] ?? null, $events[$order->id] ?? collect());
                     $consents[] = OrderConsents::row($order);
                 }
             }, 'id');
@@ -187,27 +189,6 @@ final class PrivacyExportBuilder
             'attribution' => $attribution === null ? null : $this->clean(['ip' => $attribution->ip, 'user_agent' => $attribution->user_agent]),
             'anonymised_at' => $this->date($order->anonymised_at),
         ]);
-    }
-
-    /**
-     * The sale lines (not cancelled, not deleted) of the given transactions, grouped by transaction: one query per chunk.
-     *
-     * @param list<mixed> $transactionIds
-     *
-     * @return array<int|string, list<object>>
-     */
-    private function linesOf(array $transactionIds): array
-    {
-        $transactionIds = array_values(array_filter($transactionIds, static fn ($id): bool => $id !== null));
-
-        if ($transactionIds === []) {
-            return [];
-        }
-
-        return DB::table('operational_sales_sale_lines')
-            ->whereIn('transaction_id', $transactionIds)->where('type', 'sale')->where('status', '!=', 'cancelled')->whereNull('deleted_at')->orderBy('id')
-            ->get(['transaction_id', 'product_name', 'sku', 'sold_attributes', 'quantity', 'final_unit_price_minor', 'amount_minor'])
-            ->groupBy('transaction_id')->map(fn ($group): array => $group->all())->all();
     }
 
     /** @return list<array{name: string, value: string}>|null the sold attributes as a list of «name, value» (no ids, no codes), in the stored order */

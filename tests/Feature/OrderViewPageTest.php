@@ -913,6 +913,8 @@ class OrderViewPageTest extends TestCase
         $order = $this->placeOrder();
         $this->extraPayment($order, 'failed', '2020-01-01 10:00:00');
         $this->extraPayment($order, 'voided', '2020-01-02 10:00:00');
+        // PAY-1: «older» is the lower id, not the earlier attempt time, so the order's own payment is given the highest id.
+        DB::table('payments')->where('order_id', $order->id())->whereNull('voided_at')->where('status', 'pending')->update(['id' => 1_000_000]);
 
         $html = $this->get(OrderResource::getUrl('view', ['record' => $order->id()]))->assertOk()->getContent();
 
