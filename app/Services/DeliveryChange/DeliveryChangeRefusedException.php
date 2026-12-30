@@ -34,6 +34,9 @@ final class DeliveryChangeRefusedException extends RuntimeException
 
     public const PAYMENT_NOT_ANSWERED = 'payment_not_answered';
 
+    /** PAY-2: an unpaid online payment: the total cannot change. */
+    public const ONLINE_PAYMENT_UNPAID = 'online_payment_unpaid';
+
     public const PRICE_NOT_ALLOWED = 'price_not_allowed';
 
     public const PRICE_INVALID = 'price_invalid';

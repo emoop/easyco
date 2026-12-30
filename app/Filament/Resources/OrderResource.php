@@ -53,6 +53,9 @@ use App\Services\OrderContextReader;
 use App\Services\OrderContextView;
 use App\Filament\Resources\OrderResource\DeliveryChangeDialog;
 use App\Orders\OrderPayments;
+use App\Orders\PaymentMethodRules;
+use App\Services\Exceptions\NonOfflineRefundAdapterException;
+use App\Services\Exceptions\PaymentNotSettleableByStaffException;
 use App\Services\OrderEditFormMapper;
 use App\Services\OrderEditor;
 use App\Services\OrderLineProductSearch;
@@ -1845,6 +1848,14 @@ class OrderResource extends Resource
             });
     }
 
+    /** PAY-2: only an online provider speaks for this order's money (the page's own payments, no second read). */
+    private static function paidThroughProvider(OrderModel $record): bool
+    {
+        $named = OrderPayments::named(static::forOrder($record)->payments);
+
+        return $named !== null && app(PaymentMethodRules::class)->settledByProviderOnly($named->method());
+    }
+
     /**
      * "Mark as received" — OrderPaymentConfirmer::confirm(), not
      * OrderStatusChanger (§4.3: confirming a payment is not a transition).
@@ -1873,7 +1884,8 @@ class OrderResource extends Resource
                 : __('orders.actions.mark_as_received_description', ['id' => $record->id]))
             ->schema(fn (OrderModel $record): array => HelpLink::append(PaymentReceiptDialog::recordSchema($record), 'mark_as_received'))
             ->visible(fn (OrderModel $record): bool => static::staffHasPermission(Permission::ORDER_MANAGE)
-                && (static::forOrder($record)->latestPayment?->isConfirmable() ?? false))
+                && (static::forOrder($record)->latestPayment?->isConfirmable() ?? false)
+                && ! static::paidThroughProvider($record))
             ->action(function (array $data, OrderModel $record, $livewire): void {
                 if (PaymentReceiptDialog::bankPayment($record) !== null) {
                     PaymentReceiptDialog::record($data, $record, $livewire, static::runOrderAction(...));
@@ -1888,7 +1900,7 @@ class OrderResource extends Resource
                 // other refusal on this page, never an uncaught error.
                 $payment = static::forOrder($record)->latestPayment;
 
-                if ($payment === null || ! $payment->isConfirmable()) {
+                if ($payment === null || ! $payment->isConfirmable() || static::paidThroughProvider($record)) {
                     Notification::make()
                         ->title(__('orders.actions.refused_title'))
                         ->body(__('orders.actions.no_eligible_payment'))
@@ -2166,7 +2178,8 @@ class OrderResource extends Resource
             ->schema(fn (OrderModel $record): array => HelpLink::append(static::buildEditFormSchema($record), 'edit_order'))
             ->visible(fn (OrderModel $record): bool => static::staffHasPermission(Permission::ORDER_MANAGE)
                 && in_array($record->status, [OrderStatus::PLACED->value, OrderStatus::CONFIRMED->value], true)
-                && ! (static::forOrder($record)->latestPayment?->isSettled() ?? false))
+                && ! (static::forOrder($record)->latestPayment?->isSettled() ?? false)
+                && ! static::paidThroughProvider($record))
             // COUR-3a.6: with a live voucher the button stays, greyed, and says why (the server refuses it too).
             ->disabled(fn (OrderModel $record, $livewire): bool => app(\App\Shipments\OrderEditGuard::class)->blocks((string) $record->id, OrderStatus::from((string) $record->status), static::pageLiveShipment($livewire)))
             ->tooltip(fn (OrderModel $record, $livewire): ?string => app(\App\Shipments\OrderEditGuard::class)->blocks((string) $record->id, OrderStatus::from((string) $record->status), static::pageLiveShipment($livewire)) ? __('shipments.edit_blocked') : null)
@@ -3079,12 +3092,13 @@ class OrderResource extends Resource
                 ->send();
 
             return;
-        } catch (RefundCapExceededException|RefundPermissionDeniedException|OperationKeyReusedException|PendingPaymentRefundRuleException|RefundTransitionRefusedException|MoneyOnlyRefundRefusedException|ReturnAnnouncedDateException|PaymentReceiptUnreconciledException|PaymentReconcilePermissionDeniedException|StaffPermissionDeniedException|TrackingRecordRefusedException $e) {
+        } catch (RefundCapExceededException|RefundPermissionDeniedException|OperationKeyReusedException|PendingPaymentRefundRuleException|RefundTransitionRefusedException|MoneyOnlyRefundRefusedException|NonOfflineRefundAdapterException|PaymentNotSettleableByStaffException|ReturnAnnouncedDateException|PaymentReceiptUnreconciledException|PaymentReconcilePermissionDeniedException|StaffPermissionDeniedException|TrackingRecordRefusedException $e) {
             // The refund caps, the money permission, a reused operation key, a money-only refusal and an
             // impossible announced day all carry their own translated sentence: shown as a refusal, never a 500.
             Notification::make()
                 ->title(__('orders.actions.refused_title'))
-                ->body($e->getMessage())
+                // PAY-2: the online refund refusal is technical; staff read a sentence.
+                ->body($e instanceof NonOfflineRefundAdapterException ? __('orders.refunds.online_not_built') : $e->getMessage())
                 ->danger()
                 ->send();
 
@@ -3165,14 +3179,16 @@ class OrderResource extends Resource
             // captured (use cancel/return) versus a status that no longer allows it.
             Notification::make()
                 ->title(__('orders.actions.refused_title'))
-                ->body($e->isBecauseAnonymised()
+                ->body($e->isBecauseOfOnlinePayment()
+                    ? __('orders.actions.edit_not_editable_online_body', ['id' => $record->id])
+                    : ($e->isBecauseAnonymised()
                     ? __('orders.actions.edit_not_editable_anonymised_body', ['id' => $record->id])
                     : ($e->isBecauseOfSettledPayment()
                         ? __('orders.actions.edit_not_editable_payment_body', ['id' => $record->id])
                         : __('orders.actions.edit_not_editable_status_body', [
                             'id' => $record->id,
                             'status' => static::optionLabel('status', $e->status()->value),
-                        ])))
+                        ]))))
                 ->danger()
                 ->send();
 

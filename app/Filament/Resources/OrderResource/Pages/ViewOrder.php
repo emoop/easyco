@@ -240,6 +240,7 @@ class ViewOrder extends ViewRecord
             $this->voucherNotify(ShipmentResult::refused(match ($blockData['why']) {
                 null => ShipmentResult::REFUSAL_ALREADY_LIVE,
                 ShipmentResult::REFUSAL_BANK_TRANSFER_UNPAID => ShipmentResult::REFUSAL_BANK_TRANSFER_UNPAID,
+                ShipmentResult::REFUSAL_ONLINE_PAYMENT_UNPAID => ShipmentResult::REFUSAL_ONLINE_PAYMENT_UNPAID,
                 default => ShipmentResult::REFUSAL_ORDER_NOT_CONFIRMED,
             }));
 

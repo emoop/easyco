@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Enums\OrderEventType;
+use App\Orders\PaymentMethodRules;
+use App\Services\Exceptions\PaymentNotSettleableByStaffException;
 use DateTimeImmutable;
 use DateTimeInterface;
 use EasyCo\Extensibility\Hook;
@@ -106,6 +108,7 @@ final class OrderPaymentConfirmer
         private readonly OrderRepository $orders,
         private readonly OrderEventRecorder $events,
         private readonly PaymentReceiptReader $receipts,
+        private readonly PaymentMethodRules $methodRules,
     ) {}
 
     /**
@@ -135,6 +138,7 @@ final class OrderPaymentConfirmer
      *
      * @throws InvalidArgumentException If no payment has that id, if its order does not exist, or if the order already has a settled payment.
      * @throws \LogicException If Payment::confirm()'s own guards refuse it — an unanswered, captured, failed or voided attempt, or a second confirmation.
+     * @throws PaymentNotSettleableByStaffException if only an online provider can say this payment is in (every door of this class).
      */
     public function confirm(string $paymentId, DateTimeImmutable $confirmedAt): void
     {
@@ -231,6 +235,11 @@ final class OrderPaymentConfirmer
             throw new InvalidArgumentException(
                 "OrderPaymentConfirmer: no payment exists with id \"{$paymentId}\"."
             );
+        }
+
+        // PAY-2: only a provider says that an online payment is in. All four doors come through here; nothing is written first.
+        if ($this->methodRules->settledByProviderOnly($payment->method())) {
+            throw new PaymentNotSettleableByStaffException($payment->method());
         }
 
         // 2. THE ORDER ROW, UNDER ITS LOCK, BEFORE ANY PAYMENT IS READ OR

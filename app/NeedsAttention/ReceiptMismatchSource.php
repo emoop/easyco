@@ -2,6 +2,7 @@
 
 namespace App\NeedsAttention;
 
+use App\Orders\PaymentMethodRules;
 use App\Services\PaymentReceiptReader;
 use App\Services\PriceDisplayFormatter;
 use App\Settings\StoreTimezone;
@@ -146,7 +147,7 @@ final class ReceiptMismatchSource implements NeedsAttentionSource
                 $join->on('payment.id', '=', 'received.payment_id')
                     ->on('payment.amount_currency', '=', 'received.amount_currency');
             })
-            ->where('payment.method', PaymentReceiptReader::BANK_TRANSFER)
+            ->whereIn('payment.method', app(PaymentMethodRules::class)->bankReceiptCodes())
             ->whereNull('payment.voided_at')
             ->whereNull('payment.settled_order_id')
             ->whereColumn('received.received_minor', '<>', 'payment.amount_minor');

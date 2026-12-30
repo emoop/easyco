@@ -18,6 +18,9 @@ use EasyCo\Inventory\StockLevel;
 use EasyCo\OperationalSales\Contracts\TransactionRepository;
 use EasyCo\Order\Contracts\OrderRepository;
 use EasyCo\Order\Order;
+use EasyCo\Payment\Registry\PaymentMethodDescriptor;
+use EasyCo\Payment\Registry\PaymentMethodRegistry;
+use EasyCo\Payment\Registry\PaymentSettlement;
 use EasyCo\Payment\Contracts\PaymentMethodAdapter;
 use EasyCo\Payment\Payment;
 use EasyCo\Payment\PaymentAttemptResult;
@@ -569,6 +572,10 @@ class CheckoutShippingWiringTest extends TestCase
     {
         if ($method === 'card') {
             $this->offlineAdapter('card');
+            // PAY-2: a method nothing describes is refused at checkout, so the invented one is described like a real one.
+            app(PaymentMethodRegistry::class)->register(new PaymentMethodDescriptor(
+                code: 'card', label: static fn (string $locale): string => 'Card', sortOrder: 90, settlement: PaymentSettlement::ON_DELIVERY,
+            ));
         }
         app(PromotionRepository::class)->save(Promotion::create(code: 'TEN', discountType: PromotionDiscountType::PERCENTAGE, percentageBasisPoints: 1000));
         $flat = $this->method(ShippingMethodKind::FLAT, 'Flat', 0, 500);

@@ -112,9 +112,9 @@ final class VoucherBlock
 
         if ($isFree && ! $confirmed) {
             $why = $orderStatus === OrderStatus::SHIPPED->value ? 'status_shipped' : 'status_other';
-        } elseif ($isFree && ! $this->container->make(OrderStatusChanger::class)->paymentAllowsShipping($orderId)) {
-            // VAL-2a.1: the service's own payment rule (R9: an unpaid bank transfer gets no voucher), asked as a yes / no; the service still refuses it too
-            $why = ShipmentResult::REFUSAL_BANK_TRANSFER_UNPAID;
+        } elseif ($isFree && ($unpaid = $this->container->make(OrderStatusChanger::class)->shippingPaymentRefusal($orderId)) !== null) {
+            // VAL-2a.1: the service's own payment rule (R9: an unpaid bank or online order gets no voucher); the service still refuses it too
+            $why = ShipmentResult::refusalForPayment($unpaid);
         } elseif ($isFree && $senderData['missing'] !== []) {
             $why = 'sender_missing';
         }
@@ -344,7 +344,10 @@ final class VoucherBlock
         try {
             $minor = $this->assembler->codMinor($orderId);
         } catch (ShipmentRefusedException) {
-            return ['kind' => 'unclear', 'minor' => null, 'currency' => null];
+            // PAY-2: an order the shipping rule holds back for its money says it is not paid; anything else is unclear.
+            $unpaid = $this->container->make(OrderStatusChanger::class)->shippingPaymentRefusal($orderId) !== null;
+
+            return ['kind' => $unpaid ? 'unpaid' : 'unclear', 'minor' => null, 'currency' => null];
         }
 
         $order = $this->orders->findById($orderId);

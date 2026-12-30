@@ -1,6 +1,6 @@
 # Module API
 
-*(MOD-1, extended in MOD-2 (1.1), MOD-4 (1.2), MOD-7a (1.3), MOD-7b (1.4), SEC-5d (1.5, the boundary: §8), VAL-2a (1.6, the panel styling kit: §9) VAL-2b (1.7, the parcel weight in the panel: §10) VAL-2d (1.8, a refusal names the field, defaults for the panel fields: §12) and VAL-2e (1.9, listed members, one module per point: §13) and COUR-4c (1.10, the three courier codes: §14) and COUR-4e (1.11, the rows behind the amount to collect: §15); the design is `paid-modules-design.md` §1.3, §4.4. This file is generic: it names no module.)*
+*(MOD-1, extended in MOD-2 (1.1), MOD-4 (1.2), MOD-7a (1.3), MOD-7b (1.4), SEC-5d (1.5, the boundary: §8), VAL-2a (1.6, the panel styling kit: §9) VAL-2b (1.7, the parcel weight in the panel: §10) VAL-2d (1.8, a refusal names the field, defaults for the panel fields: §12) and VAL-2e (1.9, listed members, one module per point: §13) and COUR-4c (1.10, the three courier codes: §14) and COUR-4e (1.11, the rows behind the amount to collect: §15) and PAY-2 (1.12, an online payment not received; nothing is prepaid until paid: §16); the design is `paid-modules-design.md` §1.3, §4.4. This file is generic: it names no module.)*
 
 A **module** is a composer package of type `easyco-module` that plugs into the core through a manifest (`EasyCo\Modules\ModuleManifest`). This file lists **every class a module may rely on**. Anything not listed here is **private to the core**, whatever its visibility: it may change or disappear in any release, and a module that uses it has no claim.
 
@@ -11,7 +11,7 @@ The core states its module API version in `config/easyco.php`:
 | Key | Meaning |
 |---|---|
 | `version` | the core's own release (`1.0.0`) |
-| `module_api` | the version of **this file** (`1.11`) |
+| `module_api` | the version of **this file** (`1.12`) |
 
 A module's manifest says which range of `module_api` it works with (`requiresModuleApi()`: `^1.0`, `~1.2` or an exact `1.0`). At boot the core registers the module only when the range fits; otherwise the module is **incompatible** and nothing of it is registered (one log line; the «Модули» page, MOD-3, says why).
 
@@ -294,6 +294,9 @@ App\Shipments\CollectOnDeliveryRowKind
 App\Shipments\CollectOnDeliveryRowKind::GOODS
 App\Shipments\CollectOnDeliveryRowKind::DELIVERY
 App\Shipments\ShipmentResult::REFUSAL_COD_ROWS_MISMATCH
+
+# --- 1.12 (PAY-2): an online payment that has not been received (§16) ---
+App\Shipments\ShipmentResult::REFUSAL_ONLINE_PAYMENT_UNPAID
 App\Shipments\ShipmentRefusedException
 App\Shipments\ShipmentRefusedException::forField
 App\Shipments\ShipmentResult::REFUSAL_NOT_CONFIGURED
@@ -419,7 +422,7 @@ Hook::filter('shipping.method.form_fields', fn (array $f): array => [...$f, /* c
 All of them are **minor** additions (nothing that a `^1.0`, `^1.1` or `^1.2` module relies on changed). They are what a courier module needed to build a gateway and an assembler through the list alone (the module reported the classes it had to reach by other means).
 
 - **The list.** The block «1.3» in §3. For `EasyCo\Order\Order` a module may use **exactly the getters listed**; the others stay private. `PickupPointLists` and `ActivityLogger` list only the methods named. «Courier connection facts» (`EcontDescriptor::HOSTS/path/authHeaders`, `SpeedyDescriptor::HOST/COUNTRY_ID/authBody`) are the hosts, paths and signing of the core's own descriptors: a module takes them from there, never writes a host itself.
-- **The COD rule.** `CollectOnDelivery::minor($orderId)` (the amount to collect in minor units, or `null` for a prepaid order; throws `ShipmentRefusedException` `cod_state_unclear`). `ShipmentRequestAssembler` itself stays private.
+- **The COD rule.** `CollectOnDelivery::minor($orderId)` (the amount to collect in minor units, or `null` for a prepaid order; throws `ShipmentRefusedException` `cod_state_unclear`; since 1.12 an order that is not paid yet and pays nothing on delivery is refused, never `null`: §16). `ShipmentRequestAssembler` itself stays private.
 - **A permission check for module pages.** `ModuleAccess::canManage()` is the «Модули» permission; a module's page uses it in its `canAccess()` and names no core page class.
 - **A neutral refusal `bad_input`.** `ShipmentResult::REFUSAL_BAD_INPUT` («Невалидна стойност във формата за товарителница.»): a value of the module's panel (`voucherInput.*`) is not valid. It names no courier and no field.
 - **Texts per courier.** The order block's sentences that named BOX NOW (`shipments.reason.*`, `notify.*`, `auto_cancel.*` and the block's own lines) now say `:courier` and show the name of the order's courier. What is BOX NOW's alone (the SMS line, the locker-order refusal) is shown for `boxnow` only.
@@ -791,3 +794,13 @@ VAL-4b accepts `null` for a barcode and keeps a listener's new export sections w
 | `totalMinor` | the whole row in minor units of the order's currency, tax included, after every discount; it may be 0 |
 
 The rows add up to `CollectOnDelivery::minor($orderId)` exactly. Refusals (`ShipmentRefusedException`): `cod_state_unclear` (the amount's own) and `cod_rows_mismatch`, when the rows do not add up or a line cannot be stated (an old line with no stored name or net amount). Nothing is adjusted to fit. **The core stores no VAT group per line**: a module that needs one has its own setting.
+
+## 16. Additions of 1.12 (PAY-2: how a method's money arrives)
+
+**Minor**: one addition to the list, and one rule made stricter. A module that asks for `^1.0`–`^1.11` loads on 1.12 as before; one that names the new refusal asks for `^1.12`.
+
+| Member | What it is for |
+|---|---|
+| `ShipmentResult::REFUSAL_ONLINE_PAYMENT_UNPAID` (`online_payment_unpaid`) | `ShipmentService::create()`: the order is paid online and the money has not arrived |
+
+**A stricter answer.** `CollectOnDelivery::minor($orderId)` returns `null` only when a payment is settled or the order has no payment row. An unpaid order that pays nothing on delivery (a bank transfer not yet received, an online payment not yet received) is refused with the existing `cod_state_unclear`; it used to answer `null`. `CollectOnDeliveryRows::forOrder()` refuses with it. A module that already handles the refusal needs no change.

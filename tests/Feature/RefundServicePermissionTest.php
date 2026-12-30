@@ -188,9 +188,9 @@ class RefundServicePermissionTest extends TestCase
         $this->assertSame(Permission::REFUND_BANK, RefundPermissionPolicy::permissionFor(RefundChannel::BANK));
 
         // The panel reads a channel's permission with permissionFor() — the very derivation the service uses —
-        // and (RefundFormReader) derives the default channel from the payment method with defaultForMethod().
-        $this->assertSame(Permission::REFUND_CASH, RefundPermissionPolicy::permissionFor(RefundChannel::defaultForMethod('cash_on_delivery')));
-        $this->assertSame(Permission::REFUND_BANK, RefundPermissionPolicy::permissionFor(RefundChannel::defaultForMethod('bank_transfer')));
+        // and (RefundFormReader) derives the default channel from the payment method with PaymentMethodRules::defaultRefundChannel().
+        $this->assertSame(Permission::REFUND_CASH, RefundPermissionPolicy::permissionFor(app(\App\Orders\PaymentMethodRules::class)->defaultRefundChannel('cash_on_delivery')));
+        $this->assertSame(Permission::REFUND_BANK, RefundPermissionPolicy::permissionFor(app(\App\Orders\PaymentMethodRules::class)->defaultRefundChannel('bank_transfer')));
 
         $source = file_get_contents(app_path('Filament/Resources/OrderResource.php'));
         // Refunds R3 part 2: the old "money permission clause" (the default channel's permission hid the buttons) is

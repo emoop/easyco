@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Orders\OrderPayments;
+use App\Orders\PaymentMethodRules;
+use App\Services\Exceptions\PaymentNotSettleableByStaffException;
 use DateTimeImmutable;
 use EasyCo\Payment\Contracts\PaymentRepository;
 use EasyCo\Payment\Enums\PaymentStatus;
@@ -39,6 +41,7 @@ final class PendingPaymentReissuer
     public function __construct(
         private readonly PaymentRepository $payments,
         private readonly PaymentMethodAdapterResolver $adapterResolver,
+        private readonly PaymentMethodRules $methodRules,
     ) {}
 
     /**
@@ -80,6 +83,11 @@ final class PendingPaymentReissuer
             throw new InvalidArgumentException(
                 'PendingPaymentReissuer: a reissued payment must be for a positive amount; use voidOnly() for zero.'
             );
+        }
+
+        // PAY-2: an online adapter's charge() is never called from inside a transaction. Refused before the void.
+        if ($this->methodRules->settledByProviderOnly($pending->method())) {
+            throw new PaymentNotSettleableByStaffException($pending->method());
         }
 
         $orderId = $pending->orderId();

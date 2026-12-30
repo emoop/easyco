@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Orders\PaymentMethodRules;
 use App\Services\Exceptions\PaymentReceiptUnreconciledException;
 use EasyCo\Payment\Contracts\PaymentReceiptRepository;
 use EasyCo\Payment\Payment;
@@ -19,10 +20,9 @@ use EasyCo\Pricing\Money;
  */
 final class PaymentReceiptReader
 {
-    public const BANK_TRANSFER = 'bank_transfer';
-
     public function __construct(
         private readonly PaymentReceiptRepository $receipts,
+        private readonly PaymentMethodRules $methodRules,
     ) {
     }
 
@@ -46,7 +46,7 @@ final class PaymentReceiptReader
      */
     public function unreconciledSum(Payment $payment): ?Money
     {
-        if ($payment->method() !== self::BANK_TRANSFER || $payment->isSettled() || $payment->isVoided()) {
+        if (! $this->methodRules->recordsBankReceipts($payment->method()) || $payment->isSettled() || $payment->isVoided()) {
             return null;
         }
 

@@ -15,6 +15,7 @@ use EasyCo\Payment\Enums\RefundChannel;
 use EasyCo\Payment\Registry\PaymentAvailabilityContext;
 use EasyCo\Payment\Registry\PaymentMethodDescriptor;
 use EasyCo\Payment\Registry\PaymentMethodRegistry;
+use EasyCo\Payment\Registry\PaymentSettlement;
 use App\Services\CheckoutInput;
 use App\Services\CheckoutOrchestrator;
 use App\Services\DeliveryChange\DeliveryChangeRefusedException;
@@ -76,6 +77,7 @@ use Tests\Concerns\BuildsShippingZones;
 use Tests\Concerns\EnablesBoxNow;
 use Tests\TestCase;
 use Tests\Support\ReadsSentNotifications;
+use Tests\Support\FakeOnlinePayment;
 
 /**
  * COUR-2c stage 3 (order-delivery-edit-design.md §A-§E): «Change delivery» with the computed price, for unpaid and (stage 4b) paid orders.
@@ -1124,6 +1126,7 @@ class OrderDeliveryChangeTest extends TestCase
             code: 'bank_transfer',
             label: static fn (string $locale): string => 'Bank',
             availability: static fn (PaymentAvailabilityContext $context): bool => $context->deliveryKind === 'address',
+            settlement: PaymentSettlement::BANK_RECEIPT,
         ));
         $this->app->instance(PaymentMethodRegistry::class, $registry);
 
@@ -1244,5 +1247,23 @@ class OrderDeliveryChangeTest extends TestCase
         app(\App\Settings\Contracts\SiteSettingsRepository::class)->set('couriers.boxnow.waybills', 'one_click');
 
         $this->page($orderId)->assertDontSee(__('shipments.block.heading'));
+    }
+
+    // ---- PAY-2: an online payment is never charged again from here ------------------------------------------------------------
+
+    public function test_an_unpaid_online_order_keeps_its_total_or_is_refused(): void
+    {
+        $online = FakeOnlinePayment::install($this->app);
+        $orderId = $this->place(FakeOnlinePayment::CODE)->id();
+        $this->assertSame(1, $online->charges);
+
+        $this->assertRefused('online_payment_unpaid', $orderId, $this->toLocker(), 300);
+        $this->assertSame(1, $online->charges);
+
+        $this->change($orderId, $this->street(['recipientFirstName' => 'Other']), 500);
+
+        $this->assertSame('Other', $this->fresh($orderId)->recipientFirstName());
+        $this->assertSame(1, $online->charges);
+        $this->assertSame([2500], $this->livePayments($orderId));
     }
 }

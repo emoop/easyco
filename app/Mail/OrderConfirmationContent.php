@@ -4,6 +4,7 @@ namespace App\Mail;
 
 use App\Orders\AmountDue;
 use App\Orders\OrderPayments;
+use App\Orders\PaymentMethodRules;
 use App\Services\OrderCurrentLinesResolver;
 use App\Services\PriceDisplayFormatter;
 use App\Settings\Contracts\SiteSettingsRepository;
@@ -276,11 +277,11 @@ final class OrderConfirmationContent
             return '';
         }
 
-        if ($payment->method() === 'cash_on_delivery') {
+        if (app(PaymentMethodRules::class)->collectedOnDelivery($payment->method())) {
             return MailBlocks::paragraphs((string) __('mail.payment.cash_on_delivery_due', ['amount' => $this->money($due)], $locale));
         }
 
-        if ($payment->method() !== 'bank_transfer') {
+        if (! app(PaymentMethodRules::class)->recordsBankReceipts($payment->method())) {
             return '';
         }
 

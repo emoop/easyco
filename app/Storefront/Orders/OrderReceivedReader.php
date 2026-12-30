@@ -6,6 +6,7 @@ use App\Mail\BankTransferDetails;
 use App\Mail\Iban;
 use App\Orders\AmountDue;
 use App\Orders\OrderPayments;
+use App\Orders\PaymentMethodRules;
 use App\Services\OrderCurrentLinesResolver;
 use App\Services\PriceDisplayFormatter;
 use App\Settings\Contracts\SiteSettingsRepository;
@@ -143,8 +144,8 @@ final class OrderReceivedReader
             'delivery_notice_email' => $order->recipientEmail(),
             'payment' => [
                 'method' => $method,
-                'bank' => $due !== null && $method === 'bank_transfer' ? $this->bank($order, $due) : null,
-                'cash_on_delivery_due' => $due !== null && $method === 'cash_on_delivery' ? $this->money($due) : null,
+                'bank' => $due !== null && app(PaymentMethodRules::class)->recordsBankReceipts($method) ? $this->bank($order, $due) : null,
+                'cash_on_delivery_due' => $due !== null && app(PaymentMethodRules::class)->collectedOnDelivery($method) ? $this->money($due) : null,
             ],
         ];
     }
@@ -246,7 +247,7 @@ final class OrderReceivedReader
         $current = OrderPayments::current($this->payments->findByOrderId((string) $order->id()));
         $due = AmountDue::of($order->status(), $current);
 
-        return $due !== null && $current->method() === 'bank_transfer' ? $this->bank($order, $due) : null;
+        return $due !== null && app(PaymentMethodRules::class)->recordsBankReceipts($current->method()) ? $this->bank($order, $due) : null;
     }
 
     /** @return array{rows: list<array{0: string, 1: string}>, deadline_days: ?int, instructions: ?string}|null */

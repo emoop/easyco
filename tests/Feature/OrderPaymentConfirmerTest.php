@@ -309,7 +309,7 @@ class OrderPaymentConfirmerTest extends TestCase
     {
         $orderId = $this->orderId();
 
-        $failed = Payment::create($orderId, 'card_stripe', Money::fromMinorUnits(1000, 'EUR'), PaymentStatus::PENDING);
+        $failed = Payment::create($orderId, 'cash_on_delivery', Money::fromMinorUnits(1000, 'EUR'), PaymentStatus::PENDING);
         $failed->recordAttemptResult(PaymentStatus::FAILED, null, 'declined', new DateTimeImmutable('2026-09-28 10:00:00'));
         app(PaymentRepository::class)->save($failed);
 
@@ -335,7 +335,7 @@ class OrderPaymentConfirmerTest extends TestCase
     {
         $orderId = $this->orderId();
 
-        $captured = Payment::create($orderId, 'card_stripe', Money::fromMinorUnits(1000, 'EUR'), PaymentStatus::PENDING);
+        $captured = Payment::create($orderId, 'cash_on_delivery', Money::fromMinorUnits(1000, 'EUR'), PaymentStatus::PENDING);
         $captured->recordAttemptResult(PaymentStatus::CAPTURED, 'ch_1', null, new DateTimeImmutable('2026-09-28 10:00:00'));
         app(PaymentRepository::class)->save($captured);
 

@@ -350,6 +350,14 @@ $registry->register(new PaymentMethodDescriptor(
 ));
 ```
 
+> **Note, 2026-12-30 (PAY-2).** The descriptor also says how the money arrives:
+> `settlement`, one of `ON_DELIVERY`, `BANK_RECEIPT`, `PROVIDER`. A REDIRECT or
+> EMBEDDED flow is `PROVIDER` by default; an OFFLINE flow must state one of the
+> other two, and a missing or contradicting pair throws. An adapter is offline
+> exactly when the settlement is not `PROVIDER`. The order rules read it through
+> `App\Orders\PaymentMethodRules`. A code with no descriptor is refused at
+> placement.
+
 - **`availableMethods()`** asks the registry; the resolver's test "every listed code resolves, every bound adapter is listed"
   becomes "every descriptor has an adapter and every adapter a descriptor".
 - **`availability`** is how a method says "not for this order" (a card method only in EUR, cash on delivery not for a locker

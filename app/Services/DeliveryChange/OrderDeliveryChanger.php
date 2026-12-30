@@ -8,6 +8,8 @@ use App\Enums\OrderEventType;
 use App\Hooks\AfterCommit;
 use App\Hooks\HookEventContext;
 use App\Orders\OrderDeliveryBalance;
+use App\Orders\OrderPayments;
+use App\Orders\PaymentMethodRules;
 use App\Rules\StaffText;
 use App\Services\Exceptions\PaymentReceiptUnreconciledException;
 use App\Services\Exceptions\ShippingQuoteRefusedException;
@@ -79,6 +81,7 @@ final class OrderDeliveryChanger
         private readonly PriceDisplayFormatter $formatter,
         private readonly OrderDeliveryBalance $balance,
         private readonly StaffPermissionPolicy $staffPermissions,
+        private readonly PaymentMethodRules $methodRules,
     ) {}
 
     // ---- what the page asks ------------------------------------------------------------------------------------------------------------------
@@ -416,6 +419,14 @@ final class OrderDeliveryChanger
         // no longer matters; the payment is never voided or reissued.
         $payments = $this->payments->findByOrderId($orderId);
         $settled = OrderDeliveryBalance::settledPayment($payments);
+        // PAY-2: an unpaid online payment is never voided or charged again here: the total has to stay.
+        $named = OrderPayments::named($payments);
+
+        if ($settled === null && $named !== null && $this->methodRules->settledByProviderOnly($named->method())
+            && ! $order->total()->equals($before['total'])) {
+            throw DeliveryChangeRefusedException::because(DeliveryChangeRefusedException::ONLINE_PAYMENT_UNPAID);
+        }
+
         $pending = $settled === null ? $this->reissuer->currentPending($payments, $orderId) : null;
         $this->assertPaymentMethodAllows($pending?->method(), $order, $request->kind);
 

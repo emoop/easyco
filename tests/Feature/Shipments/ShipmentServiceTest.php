@@ -3,7 +3,10 @@
 namespace Tests\Feature\Shipments;
 
 use App\Settings\Contracts\SiteSettingsRepository;
+use App\Shipments\CollectOnDelivery;
+use App\Shipments\ShipmentRefusedException;
 use App\Shipments\ShipmentResult;
+use App\Shipments\VoucherBlock;
 use App\Shipments\ShipmentService;
 use ArrayObject;
 use DateTimeImmutable;
@@ -29,6 +32,7 @@ use Tests\Concerns\BuildsRefundableOrders;
 use Tests\Concerns\EnablesBoxNow;
 use Tests\Concerns\MakesPickupPointOrders;
 use Tests\Feature\Mail\ActsAsMailStaff;
+use Tests\Support\FakeOnlinePayment;
 use Tests\TestCase;
 
 /**
@@ -1016,5 +1020,65 @@ class ShipmentServiceTest extends TestCase
     public function test_the_state_enum_still_calls_unknown_live(): void
     {
         $this->assertTrue(ShipmentState::UNKNOWN->isLive(), 'the live_key guard treats unknown as live');
+    }
+
+    // ---- PAY-2: an online payment, and nothing is "prepaid" until the money is in --------------------------------------------
+
+    public function test_an_unpaid_online_order_gets_no_voucher(): void
+    {
+        FakeOnlinePayment::install($this->app);
+
+        foreach ([FakeOnlinePayment::CODE, 'mystery_pay'] as $method) {
+            $orderId = $this->order(['method' => $method]);
+            $result = $this->create($orderId);
+
+            $this->assertSame(ShipmentResult::REFUSED, $result->kind);
+            $this->assertSame('online_payment_unpaid', $result->code);
+            $this->assertNull($this->shipmentRow($orderId));
+        }
+
+        $this->assertSame([], $this->gateway->creates);
+    }
+
+    public function test_a_captured_online_order_gets_a_voucher_with_nothing_to_collect(): void
+    {
+        FakeOnlinePayment::install($this->app);
+        $orderId = $this->order(['method' => null]);
+        $payment = Payment::create($orderId, FakeOnlinePayment::CODE, Money::fromMinorUnits(2550, 'EUR'), PaymentStatus::PENDING);
+        $payment->recordAttemptResult(PaymentStatus::CAPTURED, 'ref-1', null, new DateTimeImmutable('2026-09-28 09:00:00'));
+        app(PaymentRepository::class)->save($payment);
+
+        $this->assertNull(app(CollectOnDelivery::class)->minor($orderId));
+        $this->gateway->answerCreate(FakeVoucherGateway::created());
+        $this->assertSame(ShipmentResult::CREATED, $this->create($orderId)->kind);
+    }
+
+    public static function notPaidUpFront(): array
+    {
+        return ['online' => [FakeOnlinePayment::CODE], 'unknown' => ['mystery_pay'], 'bank transfer' => ['bank_transfer']];
+    }
+
+    #[DataProvider('notPaidUpFront')]
+    public function test_an_unpaid_order_that_is_not_cash_on_delivery_is_never_prepaid(string $method): void
+    {
+        FakeOnlinePayment::install($this->app);
+        $orderId = $this->order(['method' => $method]);
+
+        $this->expectException(ShipmentRefusedException::class);
+        app(CollectOnDelivery::class)->minor($orderId);
+    }
+
+    public function test_the_block_says_the_order_is_not_paid_yet(): void
+    {
+        app(SiteSettingsRepository::class)->set('couriers.boxnow.waybills', 'one_click');
+        $orderId = $this->order(['method' => 'bank_transfer']);
+        $block = app(VoucherBlock::class)->forOrder($orderId, 'boxnow', 'confirmed');
+
+        $this->assertSame('unpaid', $block['collect']['kind']);
+        $this->assertFalse($block['showForm'], 'no create form for an unpaid order');
+        // the line lives inside the create form, so for an unpaid order it reaches only what reads the block's data
+        foreach (['en', 'bg'] as $locale) {
+            $this->assertNotSame('shipments.block.collect_unpaid', __('shipments.block.collect_unpaid', [], $locale));
+        }
     }
 }

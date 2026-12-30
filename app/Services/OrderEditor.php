@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Enums\OrderEventType;
+use App\Orders\OrderPayments;
+use App\Orders\PaymentMethodRules;
 use App\Rules\StaffText;
 use App\Services\Exceptions\PromotionNoLongerValidException;
 use App\Services\Exceptions\SaleLineOrderReconciliationException;
@@ -120,6 +122,7 @@ final class OrderEditor
         private readonly PaymentReceiptReader $paymentReceipts,
         private readonly \App\Shipments\OrderEditGuard $voucherGuard,
         private readonly OrderAddLinePricer $addLinePricer,
+        private readonly PaymentMethodRules $methodRules,
     ) {}
 
     /**
@@ -247,6 +250,13 @@ final class OrderEditor
 
         // 3. E3's money gate: one settled payment refuses the WHOLE edit.
         $orderPayments = $this->payments->findByOrderId($orderId);
+
+        // 3a. PAY-2: an online payment (or one of an unknown method) is never edited, settled or not: an edit would charge again.
+        $named = OrderPayments::named($orderPayments);
+
+        if ($named !== null && $this->methodRules->settledByProviderOnly($named->method())) {
+            throw OrderNotEditableException::becauseOnlinePayment($order->status());
+        }
 
         foreach ($orderPayments as $payment) {
             if ($payment->isSettled()) {

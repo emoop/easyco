@@ -51,6 +51,15 @@ final class OrderTransitionRefusedException extends RuntimeException
         );
     }
 
+    /** PAY-2: confirm() or ship() refused because an online payment has not been received. */
+    public static function becauseOnlinePaymentNotReceived(string $orderId): self
+    {
+        return new self(
+            "Order \"{$orderId}\" cannot go on: its online payment has not been received.",
+            OrderRefusalReason::ONLINE_PAYMENT_NOT_RECEIVED,
+        );
+    }
+
     /**
      * cancel() refused: the order's locked status is not one of
      * placed/confirmed/shipped (order-lifecycle-design.md §5.2 step 2,

@@ -129,11 +129,11 @@ final class ShipmentService
                 throw new ShipmentRefusedException(ShipmentResult::REFUSAL_ORDER_NOT_CONFIRMED);
             }
 
-            // R9, the SAME check ship() runs: a bank-transfer order with no settled payment gets no voucher either.
+            // R9, the SAME check ship() runs: a bank-transfer or online order with no settled payment gets no voucher either.
             try {
                 $this->statusChanger->assertPaymentAllowsShipping($orderId);
-            } catch (OrderTransitionRefusedException) {
-                throw new ShipmentRefusedException(ShipmentResult::REFUSAL_BANK_TRANSFER_UNPAID);
+            } catch (OrderTransitionRefusedException $e) {
+                throw new ShipmentRefusedException(ShipmentResult::refusalForPayment($e->reason()));
             }
 
             [$gateway, $credentials] = $this->courier($carrierCode);

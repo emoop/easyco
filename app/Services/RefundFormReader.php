@@ -57,7 +57,7 @@ final class RefundFormReader
                 fn (RefundChannel $channel): bool => $this->permissions->mayRecord($channel),
             ));
 
-            $default = RefundChannel::defaultForMethod($payment->method());
+            $default = app(\App\Orders\PaymentMethodRules::class)->defaultRefundChannel($payment->method());
 
             return new RefundFormContext(
                 mode: RefundFormContext::SETTLED,

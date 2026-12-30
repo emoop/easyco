@@ -155,6 +155,8 @@
             @if ($block['collect'] !== null)
                 @if ($block['collect']['kind'] === 'cod')
                     <p class="vb-line" data-voucher-collect="cod">{{ __('shipments.block.collect_cod', ['amount' => $money($block['collect']['minor'], $block['collect']['currency'])]) }}</p>
+                @elseif ($block['collect']['kind'] === 'unpaid')
+                    <p class="vb-warn" data-voucher-collect="unpaid">{{ __('shipments.block.collect_unpaid') }}</p>
                 @elseif ($block['collect']['kind'] === 'prepaid')
                     <p class="vb-line" data-voucher-collect="prepaid">{{ __('shipments.block.collect_prepaid') }}</p>
                 @else

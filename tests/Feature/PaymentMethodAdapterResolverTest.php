@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Services\Exceptions\UnknownPaymentMethodException;
 use App\Services\PaymentMethodAdapterResolver;
 use EasyCo\Payment\Contracts\PaymentMethodAdapter;
+use EasyCo\Payment\Registry\PaymentMethodRegistry;
+use EasyCo\Payment\Registry\PaymentSettlement;
 use Tests\TestCase;
 
 /**
@@ -74,6 +76,17 @@ final class PaymentMethodAdapterResolverTest extends TestCase
             $declared,
             'the declared list and the adapters PaymentServiceProvider binds must be the same set'
         );
+    }
+
+    public function test_an_adapter_is_offline_exactly_when_its_money_needs_no_provider(): void
+    {
+        foreach (app(PaymentMethodRegistry::class)->all() as $descriptor) {
+            $this->assertSame(
+                $descriptor->settlement !== PaymentSettlement::PROVIDER,
+                app(PaymentMethodAdapterResolver::class)->resolve($descriptor->code)->isOffline(),
+                $descriptor->code,
+            );
+        }
     }
 
     public function test_an_unknown_method_is_still_rejected(): void
