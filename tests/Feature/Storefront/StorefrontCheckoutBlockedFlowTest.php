@@ -5,6 +5,7 @@ namespace Tests\Feature\Storefront;
 use App\Settings\Contracts\SiteSettingsRepository;
 use EasyCo\Payment\Registry\PaymentMethodDescriptor;
 use EasyCo\Payment\Registry\PaymentMethodRegistry;
+use EasyCo\Payment\Registry\PaymentSettlement;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Features\SupportAutoInjectedAssets\SupportAutoInjectedAssets;
 use Tests\TestCase;
@@ -63,7 +64,7 @@ class StorefrontCheckoutBlockedFlowTest extends TestCase
     {
         $only = new PaymentMethodRegistry();
         $only->register(new PaymentMethodDescriptor(
-            code: 'cash_on_delivery', label: fn (string $locale): string => 'Наложен платеж', sortOrder: 10, blockable: true,
+            code: 'cash_on_delivery', label: fn (string $locale): string => 'Наложен платеж', sortOrder: 10, blockable: true, settlement: PaymentSettlement::ON_DELIVERY,
         ));
         $this->app->instance(PaymentMethodRegistry::class, $only);
 

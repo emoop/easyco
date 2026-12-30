@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Shipments;
 
+use App\Services\OrderPaymentConfirmer;
 use App\Services\CheckoutInput;
 use App\Services\CheckoutOrchestrator;
 use App\Services\DeliveryChange\DeliveryChangeRequest;
@@ -181,7 +182,15 @@ class CollectOnDeliveryRowsTest extends TestCase
 
     public function test_a_prepaid_order_has_no_rows(): void
     {
-        $this->assertNull(app(CollectOnDeliveryRows::class)->forOrder($this->place(['A' => 1], method: 'bank_transfer')));
+        $order = $this->place(['A' => 1], method: 'bank_transfer');
+        app(OrderPaymentConfirmer::class)->confirm((string) DB::table('payments')->where('order_id', $order->id())->value('id'), new DateTimeImmutable);
+
+        $this->assertNull(app(CollectOnDeliveryRows::class)->forOrder($order));
+    }
+
+    public function test_an_unpaid_bank_transfer_is_not_prepaid(): void
+    {
+        $this->assertRefusal('cod_state_unclear', $this->place(['A' => 1], method: 'bank_transfer'));
     }
 
     public function test_an_unclear_cash_on_delivery_is_the_amounts_own_refusal(): void

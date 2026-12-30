@@ -9,6 +9,7 @@ use App\Filament\Resources\OrderResource;
 use App\Filament\Support\HelpLink;
 use App\Orders\OrderDeliveryBalance;
 use App\Orders\OrderPayments;
+use App\Orders\PaymentMethodRules;
 use App\Rules\KnownCountryCode;
 use App\Rules\PlainMultilineText;
 use App\Rules\PlainText;
@@ -690,7 +691,12 @@ final class DeliveryChangeDialog
             if ($plan->total->equals($order->total())) {
                 $lines[] = __('orders.delivery_change.preview.unchanged');
             } elseif (($owing = OrderPayments::current($open)) !== null) {
-                $lines[] = __('orders.delivery_change.preview.'.($owing->method() === 'bank_transfer' ? 'bank' : 'cod'), ['old' => self::money($order->total()), 'new' => self::money($plan->total)]);
+                $rules = app(PaymentMethodRules::class);
+                $kind = $rules->recordsBankReceipts($owing->method()) ? 'bank' : ($rules->collectedOnDelivery($owing->method()) ? 'cod' : null);
+
+                if ($kind !== null) {
+                    $lines[] = __('orders.delivery_change.preview.'.$kind, ['old' => self::money($order->total()), 'new' => self::money($plan->total)]);
+                }
             }
         }
 
@@ -714,7 +720,7 @@ final class DeliveryChangeDialog
         $lines = [$balances->sentence($balance)];
         $carrier = self::picker($get);
 
-        if ($balance['kind'] === OrderDeliveryBalance::OWES && $settled->method() !== 'cash_on_delivery'
+        if ($balance['kind'] === OrderDeliveryBalance::OWES && ! app(PaymentMethodRules::class)->collectedOnDelivery($settled->method())
             && $carrier !== null && app()->bound(CarrierRegistration::vouchersKey($carrier))) {
             $lines[] = __('orders.delivery_change.preview.parcel_collects_nothing', ['courier' => app(CourierDirectory::class)->displayName($carrier) ?? $carrier]);
         }

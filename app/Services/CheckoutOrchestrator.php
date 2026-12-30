@@ -824,10 +824,9 @@ final class CheckoutOrchestrator
     {
         $descriptor = $this->paymentMethods->find($method);
 
-        // A code with no descriptor is not this check's business: the controller refuses an unknown method before place() (no adapter),
-        // and the descriptor <-> adapter parity test keeps the two lists the same set.
+        // PAY-2: a code nothing describes is refused, whatever else is bound for it.
         if ($descriptor === null) {
-            return;
+            throw new PaymentMethodUnavailableException($method);
         }
 
         $kind = $address->deliveryType() === \EasyCo\Address\Enums\AddressDeliveryType::PICKUP_POINT ? ($address->pickupPointKind() ?? 'office') : 'address';

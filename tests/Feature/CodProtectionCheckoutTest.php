@@ -6,6 +6,7 @@ use App\Enums\OrderBlockType;
 use App\Services\OrderBlockService;
 use EasyCo\Payment\Registry\PaymentMethodDescriptor;
 use EasyCo\Payment\Registry\PaymentMethodRegistry;
+use EasyCo\Payment\Registry\PaymentSettlement;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -199,12 +200,12 @@ class CodProtectionCheckoutTest extends TestCase
 
         $this->assertTrue($registry->find('cash_on_delivery')->blockable);
         $this->assertFalse($registry->find('bank_transfer')->blockable);
-        $this->assertFalse((new PaymentMethodDescriptor(code: 'card', label: fn (string $l): string => 'Card'))->blockable, 'an extension decides for its own method; the default is not blockable');
+        $this->assertFalse((new PaymentMethodDescriptor(code: 'card', label: fn (string $l): string => 'Card', settlement: PaymentSettlement::BANK_RECEIPT))->blockable, 'an extension decides for its own method; the default is not blockable');
     }
 
     public function test_an_extension_method_that_is_blockable_is_refused_like_cash_on_delivery(): void
     {
-        app(PaymentMethodRegistry::class)->register(new PaymentMethodDescriptor(code: 'pay_later', label: fn (string $l): string => 'Pay later', sortOrder: 30, blockable: true));
+        app(PaymentMethodRegistry::class)->register(new PaymentMethodDescriptor(code: 'pay_later', label: fn (string $l): string => 'Pay later', sortOrder: 30, blockable: true, settlement: PaymentSettlement::ON_DELIVERY));
         $this->app->bind('payment.adapter.pay_later', \EasyCo\Payment\Adapters\CashOnDeliveryPaymentMethodAdapter::class);
         $this->blocks()->block(OrderBlockType::PHONE, self::PHONE, null, country: 'BG');
 

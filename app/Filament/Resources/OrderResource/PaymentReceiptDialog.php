@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\OrderResource;
 
+use App\Orders\PaymentMethodRules;
 use App\Filament\Resources\OrderResource;
 use App\Filament\Support\HelpLink;
 use App\Services\Exceptions\PaymentReceiptRefusedException;
@@ -77,7 +78,7 @@ final class PaymentReceiptDialog
     {
         $payment = app(OrderAdminReader::class)->forOrder((string) $record->id)->latestPayment;
 
-        return $payment !== null && $payment->method() === PaymentReceiptReader::BANK_TRANSFER ? $payment : null;
+        return $payment !== null && app(PaymentMethodRules::class)->recordsBankReceipts($payment->method()) ? $payment : null;
     }
 
     /**
@@ -559,7 +560,7 @@ final class PaymentReceiptDialog
             return $adapterLabel($payment->status()->value);
         }
 
-        if ($payment->method() !== PaymentReceiptReader::BANK_TRANSFER) {
+        if (! app(PaymentMethodRules::class)->recordsBankReceipts($payment->method())) {
             return $payment->isSettled() ? __('orders.payment_state.paid') : __('orders.payment_state.awaiting');
         }
 

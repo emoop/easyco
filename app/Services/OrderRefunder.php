@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Orders\OrderPayments;
+use App\Orders\PaymentMethodRules;
 use App\Services\Exceptions\MoneyOnlyRefundRefusedException;
 use App\Services\Exceptions\NonOfflineRefundAdapterException;
 use App\Services\Exceptions\PendingPaymentRefundRuleException;
@@ -60,6 +61,7 @@ final class OrderRefunder
         private readonly PendingPaymentReissuer $pendingPaymentReissuer,
         private readonly RefundCapGuard $capGuard,
         private readonly RefundPermissionPolicy $permissions,
+        private readonly PaymentMethodRules $methodRules,
     ) {}
 
     /**
@@ -204,13 +206,18 @@ final class OrderRefunder
         // channel — enforced HERE, so bypassing the panel's visibility rules stops
         // at the service (shipping-domain-design.md §7.2.8). Before anything is read
         // or written.
-        $effectiveChannel = $channel ?? RefundChannel::defaultForMethod($settledPayment->method());
+        $effectiveChannel = $channel ?? $this->methodRules->defaultRefundChannel($settledPayment->method());
         $this->permissions->assertMayRecord($effectiveChannel);
 
         // The hard caps (§7.2.2), under the order lock the caller already holds and
         // before any refund write: per line, shipping, total, deduction.
         $breakdown ??= RefundBreakdown::goodsOnly($totalRefundAmount);
         $this->capGuard->assertWithinCaps($orderId, $settledPayment, $totalRefundAmount, $breakdown);
+
+        // Asked first: a method nothing describes has no adapter to ask.
+        if ($this->methodRules->settledByProviderOnly($settledPayment->method())) {
+            throw NonOfflineRefundAdapterException::forMethod($settledPayment->method());
+        }
 
         $adapter = $this->adapterResolver->resolve($settledPayment->method());
 

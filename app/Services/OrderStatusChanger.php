@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\OrderEventType;
+use App\Enums\OrderRefusalReason;
 use App\Rules\StaffText;
 use App\Services\Exceptions\OperationKeyReusedException;
 use App\Services\Exceptions\OrderTransitionRefusedException;
@@ -15,6 +16,7 @@ use DateTimeImmutable;
 use App\Hooks\AfterCommit;
 use App\Hooks\HookEventContext;
 use App\Orders\OrderPayments;
+use App\Orders\PaymentMethodRules;
 use EasyCo\OperationalSales\Contracts\SaleLineRepository;
 use EasyCo\OperationalSales\Enums\SaleLineType;
 use EasyCo\OperationalSales\SaleLine;
@@ -72,14 +74,10 @@ use Throwable;
  *
  * R9's PAYMENT METHOD IS READ OFF Payment::method(), NEVER OFF Order —
  * VERIFIED, AND REPORTED AS A DIFFERENCE FROM THIS STAGE'S OWN BRIEF: Order
- * has no paymentMethod field and no accessor that could answer "is this
- * order's payment bank transfer" (its only delivery-shaped field,
- * deliveryType, is STREET_ADDRESS|PICKUP_POINT — the parcel's destination,
- * unrelated to how the customer pays). The method lives on Payment
- * ('cash_on_delivery'|'bank_transfer', checkout-domain-design.md §8.2/8.3),
- * so R9 reads it off the order's own payments — the same
- * PaymentRepository::findByOrderId() call the guard already needs for the
- * settled check.
+ * has no paymentMethod field (its only delivery-shaped field, deliveryType,
+ * is the parcel's destination). The method lives on Payment, so R9 reads it off
+ * the order's own payments and asks App\Orders\PaymentMethodRules how that
+ * method's money arrives (PAY-2).
  *
  * NO AUTHENTICATED ACTOR IS WIRED INTO cancel()/recordReturn() YET — a
  * stage-7 (admin panel) gap, reported rather than silently patched:
@@ -96,8 +94,6 @@ use Throwable;
  */
 final class OrderStatusChanger
 {
-    private const PAYMENT_METHOD_BANK_TRANSFER = 'bank_transfer';
-
     public function __construct(
         private readonly OrderRepository $orders,
         private readonly PaymentRepository $payments,
@@ -112,20 +108,32 @@ final class OrderStatusChanger
         private readonly PaymentRefundRepository $paymentRefunds,
         private readonly StoreTimezone $storeTimezone,
         private readonly PaymentReceiptReader $paymentReceipts,
+        private readonly PaymentMethodRules $methodRules,
     ) {}
 
     /**
-     * placed -> confirmed (§2.1). Carries no service-owned guard of its own.
+     * placed -> confirmed (§2.1). PAY-2: refused while an online payment (or one of an unknown method) is not settled; an unpaid
+     * bank transfer and cash on delivery may be confirmed.
+     *
+     * @throws OrderTransitionRefusedException
      */
     public function confirm(string $orderId, DateTimeImmutable $occurredAt, ?string $note = null): void
     {
-        $this->performTransition($orderId, OrderStatus::CONFIRMED, $occurredAt, $note);
+        $this->performTransition(
+            $orderId,
+            OrderStatus::CONFIRMED,
+            $occurredAt,
+            $note,
+            guard: function (Order $order): void {
+                $this->guardOnlinePaymentReceived($order);
+            },
+        );
     }
 
     /**
-     * confirmed -> shipped (§2.1), guarded by R9: refused while the order's
-     * payment method is bank transfer and none of its payments has settled.
-     * cash_on_delivery is unguarded (§2.2 R9).
+     * confirmed -> shipped (§2.1), guarded by R9: allowed when a payment is
+     * settled or the order's method is collected on delivery; refused
+     * otherwise (§2.2 R9, PAY-2).
      *
      * @throws OrderTransitionRefusedException If R9 refuses the move.
      */
@@ -137,7 +145,7 @@ final class OrderStatusChanger
             $occurredAt,
             $note,
             guard: function (Order $order): void {
-                $this->guardBankTransferSettled($order);
+                $this->guardPaymentAllowsShipping($order);
             },
         );
     }
@@ -809,39 +817,40 @@ final class OrderStatusChanger
     }
 
     /**
-     * R9 (§2.2): reads the order's payment method off its own Payment rows,
-     * never off Order (see this class's own docblock) — any payment whose
-     * method() is 'bank_transfer' makes this a bank-transfer order, and the
-     * transition is refused unless at least one payment isSettled().
-     * cash_on_delivery orders carry no bank_transfer payment, so the guard
-     * is a silent no-op for them.
+     * R9 (§2.2, PAY-2): read off the order's own Payment rows, never off Order. Allowed with a settled payment, with a method
+     * collected on delivery, and for an order with no payment row at all; refused for everything else.
      */
-    private function guardBankTransferSettled(Order $order): void
+    private function guardPaymentAllowsShipping(Order $order): void
     {
-        $isBankTransfer = false;
-        $hasSettledPayment = false;
+        $payments = $this->payments->findByOrderId($order->id());
+        $named = OrderPayments::named($payments);
 
-        foreach ($this->payments->findByOrderId($order->id()) as $payment) {
-            if ($payment->method() === self::PAYMENT_METHOD_BANK_TRANSFER) {
-                $isBankTransfer = true;
-            }
-
-            if ($payment->isSettled()) {
-                $hasSettledPayment = true;
-            }
+        if ($named === null || OrderPayments::settled($payments) !== null || $this->methodRules->collectedOnDelivery($named->method())) {
+            return;
         }
 
-        if ($isBankTransfer && ! $hasSettledPayment) {
-            throw OrderTransitionRefusedException::becauseBankTransferNotSettled($order->id());
+        throw $this->methodRules->recordsBankReceipts($named->method())
+            ? OrderTransitionRefusedException::becauseBankTransferNotSettled($order->id())
+            : OrderTransitionRefusedException::becauseOnlinePaymentNotReceived($order->id());
+    }
+
+    /** PAY-2: the guard of confirm(). Only money a provider speaks for holds an order back; the read is under the order lock. */
+    private function guardOnlinePaymentReceived(Order $order): void
+    {
+        $payments = $this->payments->findByOrderId($order->id());
+        $named = OrderPayments::named($payments);
+
+        if ($named !== null && OrderPayments::settled($payments) === null && $this->methodRules->settledByProviderOnly($named->method())) {
+            throw OrderTransitionRefusedException::becauseOnlinePaymentNotReceived($order->id());
         }
     }
 
     /**
      * The shipping guard of R9 for a caller that is not the status change: the shipments service refuses to ISSUE a voucher for a bank-transfer
-     * order that has no settled payment, exactly as ship() refuses to move it (courier-integration-design.md §15.4, COUR-3a.4). The SAME check, not a copy.
+     * or online order that has no settled payment, exactly as ship() refuses to move it (courier-integration-design.md §15.4, COUR-3a.4). The SAME check, not a copy.
      * Changes nothing and moves no status.
      *
-     * @throws OrderTransitionRefusedException while the order is bank transfer and none of its payments has settled
+     * @throws OrderTransitionRefusedException while no payment has settled and the method is not collected on delivery
      * @throws InvalidArgumentException no such order
      */
     public function assertPaymentAllowsShipping(string $orderId): void
@@ -852,7 +861,19 @@ final class OrderStatusChanger
             throw new InvalidArgumentException("OrderStatusChanger: no order exists with id \"{$orderId}\".");
         }
 
-        $this->guardBankTransferSettled($order);
+        $this->guardPaymentAllowsShipping($order);
+    }
+
+    /** The reason assertPaymentAllowsShipping() would refuse with, or null when it would not. */
+    public function shippingPaymentRefusal(string $orderId): ?OrderRefusalReason
+    {
+        try {
+            $this->assertPaymentAllowsShipping($orderId);
+
+            return null;
+        } catch (OrderTransitionRefusedException $e) {
+            return $e->reason();
+        }
     }
 
     /**
@@ -901,7 +922,8 @@ final class OrderStatusChanger
         // OrderPayments::open().
         $confirmable = OrderPayments::open($this->payments->findByOrderId($orderId));
 
-        if (count($confirmable) !== 1) {
+        // PAY-2: only money collected on delivery arrives with the delivery.
+        if (count($confirmable) !== 1 || ! $this->methodRules->collectedOnDelivery($confirmable[0]->method())) {
             return null;
         }
 

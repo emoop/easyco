@@ -6,6 +6,7 @@ use EasyCo\Payment\Registry\PaymentAvailabilityContext;
 use EasyCo\Payment\Registry\PaymentFlow;
 use EasyCo\Payment\Registry\PaymentMethodDescriptor;
 use EasyCo\Payment\Registry\PaymentMethodRegistry;
+use EasyCo\Payment\Registry\PaymentSettlement;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -18,6 +19,7 @@ final class PaymentMethodRegistryTest extends TestCase
             code: $code,
             label: fn (string $locale): string => $code.' ['.$locale.']',
             sortOrder: $sort,
+            settlement: PaymentSettlement::ON_DELIVERY,
             availability: $availability === null ? null : \Closure::fromCallable($availability),
         );
     }
@@ -89,5 +91,31 @@ final class PaymentMethodRegistryTest extends TestCase
         }
 
         $this->assertSame('card_2', $this->descriptor('card_2')->code);
+    }
+
+    public function test_an_online_flow_is_settled_by_its_provider_unless_it_says_the_same(): void
+    {
+        foreach ([PaymentFlow::REDIRECT, PaymentFlow::EMBEDDED] as $flow) {
+            $label = fn (string $locale): string => 'Card';
+            $this->assertSame(PaymentSettlement::PROVIDER, (new PaymentMethodDescriptor(code: 'card', label: $label, flow: $flow))->settlement);
+            $this->assertSame(PaymentSettlement::PROVIDER, (new PaymentMethodDescriptor(code: 'card', label: $label, flow: $flow, settlement: PaymentSettlement::PROVIDER))->settlement);
+        }
+    }
+
+    public function test_a_missing_or_contradicting_settlement_is_refused(): void
+    {
+        foreach ([
+            [PaymentFlow::OFFLINE, null],
+            [PaymentFlow::OFFLINE, PaymentSettlement::PROVIDER],
+            [PaymentFlow::REDIRECT, PaymentSettlement::ON_DELIVERY],
+            [PaymentFlow::EMBEDDED, PaymentSettlement::BANK_RECEIPT],
+        ] as [$flow, $settlement]) {
+            try {
+                new PaymentMethodDescriptor(code: 'card', label: fn (string $locale): string => 'Card', flow: $flow, settlement: $settlement);
+                $this->fail($flow->value.' with '.($settlement?->value ?? 'nothing').' must be refused');
+            } catch (InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
     }
 }

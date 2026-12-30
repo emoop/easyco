@@ -3,6 +3,8 @@
 namespace App\Shipments;
 
 use App\Couriers\PickupPointMatch;
+use App\Orders\OrderPayments;
+use App\Orders\PaymentMethodRules;
 use App\Services\PhoneNumbers;
 use EasyCo\Order\Order;
 use EasyCo\Payment\Contracts\PaymentRepository;
@@ -17,8 +19,9 @@ use Illuminate\Support\Facades\DB;
  *    checkout): a number that is not valid, or is a fixed line, is refused (`phone_invalid`) before anything is attempted;
  *  - locker: the courier's own reference from the order's `order_pickup_points` snapshot row, which must be of THIS courier (a typed, described point has no row)
  *    AND still match the order's own delivery (PickupPointMatch): a leftover row of an order that was moved elsewhere is never trusted;
- *  - COD: the amount of the order's only PENDING, NON-VOIDED `cash_on_delivery` payment (not `total_minor`: order editing voids that payment and issues a new one);
- *    no COD payment at all = prepaid; only voided ones, several live ones, or a settled one = `cod_state_unclear`;
+ *  - COD: the amount of the order's only PENDING, NON-VOIDED payment collected on delivery (not `total_minor`: order editing voids that payment and issues a new one);
+ *    only voided ones, several live ones, or a settled one = `cod_state_unclear`. With no such payment the order is prepaid ONLY when a payment is settled or
+ *    there is no payment row at all; an unpaid bank or online order is `cod_state_unclear`, never prepaid (PAY-2);
  *  - goods value (COUR-3a.6): the order's SUBTOTAL (Order::subtotal(), the «Items subtotal» row: price x quantity per line with the line's own discount,
  *    BEFORE an order-level discount such as a promo code, WITHOUT delivery). It is what BOX NOW shows as the parcel's item value; the amount the customer
  *    pays stays the COD payment (below); one parcel = one compartment of the size given; the weight is the order's all-or-nothing parcel weight
@@ -26,9 +29,10 @@ use Illuminate\Support\Facades\DB;
  */
 final class ShipmentRequestAssembler implements ShipmentDraftAssembler
 {
-    private const PAYMENT_METHOD_COD = 'cash_on_delivery';
-
-    public function __construct(private readonly PaymentRepository $payments) {}
+    public function __construct(
+        private readonly PaymentRepository $payments,
+        private readonly PaymentMethodRules $methodRules,
+    ) {}
 
     /**
      * @param  array<string, mixed>  $sender  `sender_name`, `sender_phone`, `sender_email` (the sender profile; its settings page is COUR-3a.5)
@@ -93,10 +97,15 @@ final class ShipmentRequestAssembler implements ShipmentDraftAssembler
      */
     public function codMinor(string $orderId): ?int
     {
-        $cod = array_values(array_filter($this->payments->findByOrderId($orderId), static fn ($payment): bool => $payment->method() === self::PAYMENT_METHOD_COD));
+        $payments = $this->payments->findByOrderId($orderId);
+        $cod = array_values(array_filter($payments, fn ($payment): bool => $this->methodRules->collectedOnDelivery($payment->method())));
 
         if ($cod === []) {
-            return null;
+            if ($payments === [] || OrderPayments::settled($payments) !== null) {
+                return null;
+            }
+
+            throw new ShipmentRefusedException(ShipmentResult::REFUSAL_COD_STATE_UNCLEAR);
         }
 
         // An order edit VOIDS the pending payment and issues a new one (PendingPaymentReissuer): a voided row is history, not a second payment. But an

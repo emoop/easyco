@@ -26,8 +26,9 @@ use Tests\TestCase;
  * order-lifecycle-design.md §7.3 / §11 item 19 (its §10 stage 5) — the voided_at
  * condition on OrderAdminReader's TWO payment reads.
  *
- * "CURRENT PAYMENT" IS ONE RULE, READ IN TWO PLACES: the newest payments row for
- * the order by attempted_at DESC, id DESC whose voided_at is NULL. This file
+ * "CURRENT PAYMENT" IS ONE RULE, READ IN TWO PLACES: among the order's payments
+ * rows whose voided_at is NULL, the settled one, else the one with the highest id
+ * (App\Orders\OrderPayments, PAY-1; attempted_at takes no part). This file
  * pins that both reads apply it — forOrder()'s View-page read and the Orders
  * list's payment-method filter, which share it through
  * latestPaymentColumnSubquery() — because the failure mode of a half-applied
@@ -115,8 +116,8 @@ class OrderAdminReaderCurrentPaymentTest extends TestCase
     /**
      * A real payment row for the order — a new row per attempt
      * (payment-domain-design.md §1: a retry is never an in-place rewrite).
-     * attempted_at is passed explicitly: it is the fact the "current payment"
-     * rule sorts on, so a test about that rule must own it.
+     * attempted_at is passed explicitly, to show that it takes no part: the
+     * "current payment" rule goes by the id, the order the rows are saved in.
      */
     private function savedPayment(string $orderId, string $method, string $attemptedAt): Payment
     {

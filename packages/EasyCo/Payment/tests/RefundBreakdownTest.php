@@ -3,7 +3,6 @@
 namespace EasyCo\Payment\Tests;
 
 use EasyCo\Payment\Enums\PaymentRefundStatus;
-use EasyCo\Payment\Enums\RefundChannel;
 use EasyCo\Payment\RefundBreakdown;
 use EasyCo\Payment\RefundLine;
 use EasyCo\Pricing\Money;
@@ -115,12 +114,5 @@ final class RefundBreakdownTest extends TestCase
             ['owed', 'paid_out', 'cancelled', 'requested', 'completed', 'failed'],
             array_map(static fn (PaymentRefundStatus $s): string => $s->value, PaymentRefundStatus::cases()),
         );
-    }
-
-    public function test_the_default_channel_follows_the_payment_method(): void
-    {
-        $this->assertSame(RefundChannel::CASH, RefundChannel::defaultForMethod('cash_on_delivery'));
-        $this->assertSame(RefundChannel::BANK, RefundChannel::defaultForMethod('bank_transfer'));
-        $this->assertSame(RefundChannel::BANK, RefundChannel::defaultForMethod('anything_else'));
     }
 }

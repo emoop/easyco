@@ -13,6 +13,7 @@ use EasyCo\Payment\Persistence\Eloquent\EloquentPaymentRepository;
 use EasyCo\Payment\Registry\PaymentFlow;
 use EasyCo\Payment\Registry\PaymentMethodDescriptor;
 use EasyCo\Payment\Registry\PaymentMethodRegistry;
+use EasyCo\Payment\Registry\PaymentSettlement;
 use Illuminate\Support\ServiceProvider;
 
 class PaymentServiceProvider extends ServiceProvider
@@ -51,6 +52,7 @@ class PaymentServiceProvider extends ServiceProvider
                 sortOrder: 10,
                 // Cash on delivery is the method a fake order abuses (the shop pays the courier both ways): a block stops THIS one (cod-protection-design.md 4).
                 blockable: true,
+                settlement: PaymentSettlement::ON_DELIVERY,
             ));
             $registry->register(new PaymentMethodDescriptor(
                 code: 'bank_transfer',
@@ -58,6 +60,7 @@ class PaymentServiceProvider extends ServiceProvider
                 description: static fn (string $locale): ?string => (string) __('storefront.payment_descriptions.bank_transfer', [], $locale),
                 flow: PaymentFlow::OFFLINE,
                 sortOrder: 20,
+                settlement: PaymentSettlement::BANK_RECEIPT,
             ));
 
             return $registry;

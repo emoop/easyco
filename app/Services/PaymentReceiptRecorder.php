@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Orders\PaymentMethodRules;
 use App\Enums\OrderEventType;
 use App\Rules\StaffText;
 use App\Services\Exceptions\OperationKeyReusedException;
@@ -376,7 +377,7 @@ final class PaymentReceiptRecorder
                 $payment = $this->payments->findById($paymentId)
                     ?? throw new InvalidArgumentException("PaymentReceiptRecorder: no payment exists with id \"{$paymentId}\".");
 
-                if ($payment->method() !== PaymentReceiptReader::BANK_TRANSFER) {
+                if (! app(PaymentMethodRules::class)->recordsBankReceipts($payment->method())) {
                     throw new Refused(Refused::NOT_BANK_TRANSFER);
                 }
 
@@ -538,7 +539,7 @@ final class PaymentReceiptRecorder
      */
     private function assertRecordable(Payment $payment): void
     {
-        if ($payment->method() !== PaymentReceiptReader::BANK_TRANSFER) {
+        if (! app(PaymentMethodRules::class)->recordsBankReceipts($payment->method())) {
             throw new Refused(Refused::NOT_BANK_TRANSFER);
         }
 

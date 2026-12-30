@@ -25,6 +25,7 @@ return [
         'collect_none' => 'None (paid)',
         'collect_cod' => 'Amount to collect on delivery: :amount.',
         'collect_prepaid' => 'The order is paid: there is nothing to collect on delivery.',
+        'collect_unpaid' => 'The order is not paid yet.',
         'recipient' => 'Recipient',
         'phone' => 'Phone',
         'sms' => 'BOX NOW sends its messages to the recipient on this phone.',
@@ -49,6 +50,7 @@ return [
             'status_shipped' => 'A voucher is no longer created for a shipped order.',
             'status_other' => 'A voucher is created for a confirmed order.',
             'bank_transfer_unpaid' => 'The order is paid by bank transfer and the payment is not settled yet.',
+            'online_payment_unpaid' => 'The online payment for this order has not been received yet.',
         ],
         'unavailable' => [
             'courier_off' => ':courier is switched off, so printing, checking and cancelling are not available. Switch it on in Couriers → :courier.',
@@ -122,6 +124,7 @@ return [
         'order_not_confirmed' => 'A voucher is created only for a confirmed order.',
         'order_changed' => 'The order was changed while the voucher was being prepared. Open the order again.',
         'bank_transfer_unpaid' => 'The order is paid by bank transfer and the payment is not settled yet. Wait for the payment and try again.',
+        'online_payment_unpaid' => 'The online payment for this order has not been received yet.',
         'courier_not_ready' => ':courier is not ready. Check in Couriers → :courier that it is switched on and its connection details are filled in.',
         'not_configured' => 'The :courier connection details are missing or cannot be read. Enter them again in Couriers → :courier.',
         'not_a_locker_order' => 'The order is not for a BOX NOW locker, so a voucher cannot be created here.',

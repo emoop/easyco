@@ -2,6 +2,7 @@
 
 namespace App\Shipments;
 
+use App\Enums\OrderRefusalReason;
 use EasyCo\Shipments\Shipment;
 use EasyCo\Shipping\Carrier\LabelDocument;
 
@@ -50,6 +51,9 @@ final class ShipmentResult
     public const REFUSAL_ORDER_CHANGED = 'order_changed';
 
     public const REFUSAL_BANK_TRANSFER_UNPAID = 'bank_transfer_unpaid';
+
+    /** module_api 1.12: an online payment (or one of an unknown method) has not been received. */
+    public const REFUSAL_ONLINE_PAYMENT_UNPAID = 'online_payment_unpaid';
 
     public const REFUSAL_COURIER_NOT_READY = 'courier_not_ready';
 
@@ -147,6 +151,12 @@ final class ShipmentResult
     public static function labelUnavailable(string $code): self
     {
         return new self(self::LABEL_UNAVAILABLE, $code);
+    }
+
+    /** The voucher refusal that says what the shipping rule said. */
+    public static function refusalForPayment(OrderRefusalReason $reason): string
+    {
+        return $reason === OrderRefusalReason::ONLINE_PAYMENT_NOT_RECEIVED ? self::REFUSAL_ONLINE_PAYMENT_UNPAID : self::REFUSAL_BANK_TRANSFER_UNPAID;
     }
 
     public function isRefused(): bool

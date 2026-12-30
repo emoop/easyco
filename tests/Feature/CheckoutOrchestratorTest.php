@@ -540,28 +540,21 @@ class CheckoutOrchestratorTest extends TestCase
         $this->assertCount(1, app(PaymentRepository::class)->findByOrderId($first->order()->id()));
     }
 
-    public function test_an_unknown_payment_method_is_contained_after_phase_one_and_the_committed_order_and_stock_decrement_survive(): void
+    /** PAY-2: a code nothing describes is refused inside the placement transaction: it used to be contained after the commit. */
+    public function test_an_unknown_payment_method_is_refused_and_nothing_is_written(): void
     {
         $variationId = $this->pricedPurchasableVariation('10.00', 10);
         $cart = $this->guestCart();
         $this->addLine($cart, $variationId, 2);
 
-        $input = $this->guestCheckoutInput($cart->id(), ['paymentMethod' => 'bitcoin']);
-
-        // Stage 4c: Phase 2 never throws. It used to propagate UnknownPaymentMethodException; now the order stands
-        // and the result says the payment step needs attention (the HTTP controller pre-checks the method anyway).
-        $result = app(CheckoutOrchestrator::class)->place($input, new DateTimeImmutable('2026-09-05 12:00:00'));
-
-        $this->assertTrue($result->paymentNeedsAttention());
-        $this->assertSame(PaymentStatus::PENDING, $result->payment()->status());
-        $this->assertNull($result->payment()->attemptedAt());
-
-        // Phase 2 runs AFTER Phase 1's transaction has already committed
-        // — this is the documented Phase-1/Phase-2 boundary, not a bug:
-        // the Order and stock decrement survive a Phase 2 failure.
-        $this->assertSame(1, OrderModel::count());
-        $this->assertSame(8, app(StockLevelRepository::class)->findByVariationId($variationId)->quantity());
-        $this->assertNotNull(app(CartRepository::class)->findOrderIdForCart($cart->id()));
+        try {
+            app(CheckoutOrchestrator::class)->place($this->guestCheckoutInput($cart->id(), ['paymentMethod' => 'bitcoin']), new DateTimeImmutable('2026-09-05 12:00:00'));
+            $this->fail('expected the method to be refused');
+        } catch (\App\Services\Exceptions\PaymentMethodUnavailableException) {
+            $this->assertSame(0, OrderModel::count());
+            $this->assertSame(10, app(StockLevelRepository::class)->findByVariationId($variationId)->quantity());
+            $this->assertNull(app(CartRepository::class)->findOrderIdForCart($cart->id()));
+        }
     }
 
     public function test_order_placed_hook_fires_with_the_placed_order(): void
@@ -798,5 +791,21 @@ class CheckoutOrchestratorTest extends TestCase
 
         $this->assertSame(1, $insertCount, 'the new write must cost exactly one query — a single INSERT.');
         $this->assertGreaterThan($beforeCount, $afterCount);
+    }
+
+    /** PAY-2: a code nothing describes is refused, never passed on the strength of its adapter alone. */
+    public function test_a_method_with_an_adapter_and_no_descriptor_is_refused(): void
+    {
+        $cart = $this->guestCart();
+        $this->addLine($cart, $this->pricedPurchasableVariation('10.00', 10), 1);
+        $input = $this->guestCheckoutInput($cart->id());
+        $this->app->instance(\EasyCo\Payment\Registry\PaymentMethodRegistry::class, new \EasyCo\Payment\Registry\PaymentMethodRegistry);
+
+        try {
+            app(CheckoutOrchestrator::class)->place($input, new DateTimeImmutable('2026-09-05 13:00:00'));
+            $this->fail('expected the method to be refused');
+        } catch (\App\Services\Exceptions\PaymentMethodUnavailableException) {
+            $this->assertSame(0, \Illuminate\Support\Facades\DB::table('orders')->count());
+        }
     }
 }

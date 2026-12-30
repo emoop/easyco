@@ -403,6 +403,8 @@ return [
             'done' => 'Refund #:id cancelled.',
         ],
         'invariant_broken' => 'The numbers of this order do not add up, so the refund was not recorded. Nothing was changed. Please contact support.',
+        'online_not_built' => 'This order was paid online. Refunding an online payment is not available here yet. Nothing was changed.',
+        'online_payment_locked' => 'Only the online payment provider can change this payment. Nothing was changed.',
     ],
 
     // Refunds R3 part 2: the cancel / return dialog's money part, the facts panel, the money-only action.
@@ -609,6 +611,7 @@ return [
 
     'refusal_reasons' => [
         'bank_transfer_not_settled' => 'This order\'s bank transfer has not been recorded as settled yet.',
+        'online_payment_not_received' => 'The online payment for this order has not been received yet.',
         'order_not_cancellable' => 'This order cannot be cancelled from its current status.',
         'order_not_returnable' => 'A return cannot be recorded against this order in its current status.',
     ],
@@ -722,6 +725,7 @@ return [
         'edit_not_editable_status_body' => 'Order :id can no longer be edited: it is :status, and editing is only possible while an order is placed or confirmed.',
         'edit_not_editable_anonymised_body' => 'Order :id was anonymised after the retention period and cannot be edited.',
         'edit_not_editable_payment_body' => 'Order :id can no longer be edited: a payment for it has already settled. Use cancel or return instead.',
+        'edit_not_editable_online_body' => 'Order :id is paid online and cannot be edited.',
         'edit_promotion_invalid_body' => 'The promotion code ":code" cannot be applied to this order: :reason. Nothing was saved - change the quantities, or remove the code, and try again.',
     ],
 
@@ -855,6 +859,7 @@ return [
             'price_changed' => 'The price changed to :price. Check it and save again.',
             'payment_method_unavailable' => 'The payment method is not offered for this delivery.',
             'payment_not_answered' => 'The payment of this order cannot be issued again, so the total cannot change.',
+            'online_payment_unpaid' => 'The online payment for this order has not been received yet, so the total cannot change.',
             'stale' => 'Order :id was changed by someone else after this form was opened. Nothing was saved - close this and open it again.',
             'price_not_allowed' => 'You are not allowed to change the delivery price.',
             'price_invalid' => 'Enter an amount, 0 or more.',

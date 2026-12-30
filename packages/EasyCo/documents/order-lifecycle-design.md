@@ -360,6 +360,14 @@ the shipment would block the only way the goods ever leave. The refusal is a
 named, translatable reason (§8.3), so the panel shows a sentence an operator can
 act on rather than a status it has to interpret.
 
+> **Note, 2026-12-30 (PAY-2).** The guard no longer asks for the method's name.
+> Shipping (and a waybill) is allowed when a payment is settled or the order's
+> method is collected on delivery (`App\Orders\PaymentMethodRules`), and for an
+> order with no payment row; otherwise it is refused. `placed` → `confirmed` is
+> now refused too, while a payment only its provider can speak for (an online
+> method, or a code nothing describes) is not settled. An unpaid bank transfer
+> may still be confirmed.
+
 **R10 — Cash on delivery is confirmed at delivery.** `shipped` → `delivered`
 attempts the payment confirmation *inside the same transaction*, through the same
 `App\Services\OrderPaymentConfirmer` (§4.3) the manual bank-transfer confirmation
@@ -367,6 +375,13 @@ uses: one implementation, two callers, no second confirmation path, and the
 payment fact and the goods fact recorded together because they happened
 together. When the payment is not confirmable the delivery is still recorded and
 the panel says what the payment's own row says (§4.5, §14 Q1).
+
+> **Note, 2026-12-30 (PAY-2).** The delivery settles the open payment only when its
+> method is collected on delivery. A bank transfer or an online payment that is
+> still open stays open. A provider-only payment is settled by no door of
+> `OrderPaymentConfirmer`, and it is never voided and charged again from here: an
+> edit of such an order is refused, and so is a delivery change that alters the
+> total while it is unpaid.
 
 **R11 — A promotion redemption is released only when the order becomes
 `cancelled`.** Never on a return after delivery, and never on a refund: the

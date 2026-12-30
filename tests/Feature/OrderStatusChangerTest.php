@@ -673,7 +673,7 @@ class OrderStatusChangerTest extends TestCase
 
         // Bounded, not exact — a real number is reported above for review;
         // these assertions only guard against an accidental N+1 regression.
-        $this->assertLessThanOrEqual(4, $confirmCount);
+        $this->assertLessThanOrEqual(5, $confirmCount); // PAY-2: one read of the payments, after the order lock
         $this->assertLessThanOrEqual(6, $shipUnguardedCount);
         $this->assertLessThanOrEqual(6, $shipGuardedCount);
         $this->assertLessThanOrEqual(15, $deliverConfirmsCount);

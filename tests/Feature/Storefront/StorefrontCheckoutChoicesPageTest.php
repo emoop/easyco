@@ -9,6 +9,7 @@ use EasyCo\Extensibility\Hook;
 use EasyCo\Payment\Adapters\CashOnDeliveryPaymentMethodAdapter;
 use EasyCo\Payment\Registry\PaymentMethodDescriptor;
 use EasyCo\Payment\Registry\PaymentMethodRegistry;
+use EasyCo\Payment\Registry\PaymentSettlement;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\View;
 use Livewire\Features\SupportAutoInjectedAssets\SupportAutoInjectedAssets;
@@ -219,6 +220,7 @@ class StorefrontCheckoutChoicesPageTest extends TestCase
             'icon' => 'https://cdn.test/card.svg',
             'placeOrderLabel' => fn (string $locale): ?string => 'Place order and pay by card',
             'sortOrder' => 5,
+            'settlement' => PaymentSettlement::ON_DELIVERY,
         ], $override)));
         $this->app->bind('payment.adapter.'.$code, CashOnDeliveryPaymentMethodAdapter::class);
     }

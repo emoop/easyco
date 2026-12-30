@@ -32,6 +32,7 @@ final class OrderNotEditableException extends RuntimeException
         private readonly OrderStatus $status,
         private readonly bool $becauseOfSettledPayment = false,
         private readonly bool $becauseAnonymised = false,
+        private readonly bool $becauseOnlinePayment = false,
     ) {
         parent::__construct($message);
     }
@@ -62,6 +63,21 @@ final class OrderNotEditableException extends RuntimeException
         );
     }
 
+
+    /** PAY-2: the order is paid online, so its amount cannot be changed here. status() is the order's own current status. */
+    public static function becauseOnlinePayment(OrderStatus $status): self
+    {
+        return new self(
+            'Order cannot be edited: it is paid online.',
+            $status,
+            becauseOnlinePayment: true,
+        );
+    }
+
+    public function isBecauseOfOnlinePayment(): bool
+    {
+        return $this->becauseOnlinePayment;
+    }
 
     /** ACC-4b: an anonymised order is never edited again (its personal data is gone for good). The stable reason is `order_anonymised`. */
     public static function becauseAnonymised(OrderStatus $status): self

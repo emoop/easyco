@@ -7,6 +7,7 @@ use App\Settings\Contracts\SiteSettingsRepository;
 use EasyCo\Payment\Adapters\CashOnDeliveryPaymentMethodAdapter;
 use EasyCo\Payment\Registry\PaymentMethodDescriptor;
 use EasyCo\Payment\Registry\PaymentMethodRegistry;
+use EasyCo\Payment\Registry\PaymentSettlement;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Features\SupportAutoInjectedAssets\SupportAutoInjectedAssets;
 use Tests\TestCase;
@@ -37,7 +38,7 @@ class StorefrontCheckoutChoicesFlowTest extends TestCase
 
         // A TEST-ONLY extension: a method with its own order-button label, sorted first so it is the preselected one.
         app(PaymentMethodRegistry::class)->register(new PaymentMethodDescriptor(
-            code: 'test_card', label: fn (string $locale): string => 'Test card', placeOrderLabel: fn (string $locale): string => 'Place order and pay by card', sortOrder: 1,
+            code: 'test_card', label: fn (string $locale): string => 'Test card', placeOrderLabel: fn (string $locale): string => 'Place order and pay by card', sortOrder: 1, settlement: PaymentSettlement::ON_DELIVERY,
         ));
         $this->app->bind('payment.adapter.test_card', CashOnDeliveryPaymentMethodAdapter::class);
     }

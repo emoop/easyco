@@ -30,6 +30,9 @@ enum OrderRefusalReason: string
 {
     case BANK_TRANSFER_NOT_SETTLED = 'bank_transfer_not_settled';
 
+    /** PAY-2: confirm() or ship() while only an online provider can say the money is in, and it has not. */
+    case ONLINE_PAYMENT_NOT_RECEIVED = 'online_payment_not_received';
+
     /**
      * cancel() called while the order's locked status is not one of
      * placed/confirmed/shipped — a status-set guard the aggregate itself
